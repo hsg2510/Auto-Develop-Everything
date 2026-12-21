@@ -4,3 +4,9 @@ pnpm-workspace.yaml
 
 # Standalone architecture document with embedded styles and scripts.
 docs/architecture.html
+
+.ade/
+test-results/
+playwright-report/
+coverage/
+dist/

@@ -1,0 +1,32 @@
+{
+    "extends": "../../../tsconfig.base.json",
+    "compilerOptions": {
+        "noEmit": false,
+        "composite": true,
+        "declaration": true,
+        "outDir": "dist",
+        "rootDir": ".",
+        "tsBuildInfoFile": "dist/build.tsbuildinfo",
+        "module": "NodeNext",
+        "moduleResolution": "NodeNext"
+    },
+    "include": ["**/*.ts"],
+    "exclude": ["dist", "node_modules"],
+    "references": [
+        {
+            "path": "../ports"
+        },
+        {
+            "path": "../../contracts"
+        },
+        {
+            "path": "../../domain/knowledge"
+        },
+        {
+            "path": "../../domain/scenarios"
+        },
+        {
+            "path": "../../domain/exploration"
+        }
+    ]
+}

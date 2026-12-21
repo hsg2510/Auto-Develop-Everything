@@ -1,0 +1,19 @@
+{
+    "name": "@ade/use-cases",
+    "version": "0.1.0",
+    "private": true,
+    "type": "module",
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "default": "./dist/index.js"
+        }
+    },
+    "dependencies": {
+        "@ade/ports": "workspace:*",
+        "@ade/orchestration": "workspace:*",
+        "@ade/contracts": "workspace:*",
+        "@ade/exploration": "workspace:*",
+        "zod": "4.6.7"
+    }
+}

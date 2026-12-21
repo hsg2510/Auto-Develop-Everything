@@ -1,0 +1,23 @@
+{
+    "name": "@ade/bootstrap",
+    "version": "0.1.0",
+    "private": true,
+    "type": "module",
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "default": "./dist/index.js"
+        }
+    },
+    "dependencies": {
+        "@ade/use-cases": "workspace:*",
+        "@ade/sdk": "workspace:*",
+        "@ade/ports": "workspace:*",
+        "@ade/sqlite": "workspace:*",
+        "@ade/filesystem": "workspace:*",
+        "@ade/playwright-adapter": "workspace:*",
+        "@ade/codex-cli": "workspace:*",
+        "@ade/reporting": "workspace:*",
+        "@ade/analysis": "workspace:*"
+    }
+}

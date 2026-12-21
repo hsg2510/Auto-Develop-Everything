@@ -6,3 +6,7 @@ dist/
 .worktrees/
 worktrees/
 .claude/worktrees/
+.ade/
+test-results/
+playwright-report/
+coverage/

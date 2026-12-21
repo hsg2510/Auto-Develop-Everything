@@ -1,0 +1,19 @@
+{
+    "name": "@ade/orchestration",
+    "version": "0.1.0",
+    "private": true,
+    "type": "module",
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "default": "./dist/index.js"
+        }
+    },
+    "dependencies": {
+        "@ade/ports": "workspace:*",
+        "@ade/contracts": "workspace:*",
+        "@ade/knowledge": "workspace:*",
+        "@ade/scenarios": "workspace:*",
+        "@ade/exploration": "workspace:*"
+    }
+}

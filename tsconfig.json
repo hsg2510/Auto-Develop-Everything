@@ -7,12 +7,67 @@
         "resolveJsonModule": true
     },
     "include": [
-        "**/*.ts",
-        "**/*.tsx",
-        "**/*.mts",
-        "**/*.cts",
+        "*.ts",
+        "scripts/**/*.ts",
+        "tests/**/*.ts",
         "eslint.config.mjs",
         "scripts/eslint/*.mjs"
     ],
-    "exclude": ["**/node_modules", "**/dist", "**/worktrees", "**/.worktrees"]
+    "exclude": ["**/node_modules", "**/dist", "**/worktrees", "**/.worktrees"],
+    "references": [
+        {
+            "path": "packages/contracts"
+        },
+        {
+            "path": "packages/application/ports"
+        },
+        {
+            "path": "packages/domain/knowledge"
+        },
+        {
+            "path": "packages/domain/exploration"
+        },
+        {
+            "path": "packages/domain/scenarios"
+        },
+        {
+            "path": "packages/application/analysis"
+        },
+        {
+            "path": "packages/application/orchestration"
+        },
+        {
+            "path": "packages/application/use-cases"
+        },
+        {
+            "path": "packages/sdk"
+        },
+        {
+            "path": "packages/bootstrap"
+        },
+        {
+            "path": "packages/adapters/playwright"
+        },
+        {
+            "path": "packages/adapters/sqlite"
+        },
+        {
+            "path": "packages/adapters/filesystem"
+        },
+        {
+            "path": "packages/adapters/codex-cli"
+        },
+        {
+            "path": "packages/reporting"
+        },
+        {
+            "path": "apps/cli"
+        },
+        {
+            "path": "benchmarks/fixture-web"
+        },
+        {
+            "path": "benchmarks/evaluator"
+        }
+    ]
 }

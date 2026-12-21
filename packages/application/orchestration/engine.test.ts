@@ -1,0 +1,209 @@
+import { describe, it, expect, vi } from 'vitest';
+import type { Scope, Observation, UIState, Attempt, ActionSpec } from '@ade/contracts';
+import {
+    BreadthFirstStrategy,
+    DepthFirstStrategy,
+    profiles,
+    ExecutionPolicy,
+} from '@ade/exploration';
+import { StateIndex, difference, templateOf } from './state.js';
+import { CommandExecutor } from './command.js';
+import { TaskScheduler } from './scheduler.js';
+
+const scope: Scope = {
+    origin: 'https://store.test',
+    role: 'guest',
+    serviceId: 'svc',
+    environment: 'unknown',
+    isolated: false,
+    ai: false,
+    screenshots: false,
+    policyVersion: 1,
+    allow: ['ui', 'read'],
+};
+const action: ActionSpec = {
+    id: 'open',
+    name: 'Open details',
+    role: 'button',
+    kind: 'click',
+    disabled: false,
+    sensitive: false,
+    ambiguous: false,
+    context: 'main',
+};
+const o: Observation = {
+    revision: 'r',
+    url: scope.origin + '/products/31',
+    actions: [action],
+    stable: true,
+    dialogs: [],
+    title: '',
+    headings: [],
+    summary: '',
+    network: [],
+};
+const state: UIState = {
+    id: 's1',
+    path: [],
+    instances: [o.url],
+    observation: o,
+    template: '/products/:id',
+    evidenceIds: ['e'],
+};
+describe('state and task selection', () => {
+    it('compares canonical actions and joins page instances without collapsing a changed condition', () => {
+        const index = new StateIndex(scope);
+        const other = {
+            ...o,
+            url: scope.origin + '/products/42',
+            summary: '12:30',
+            revision: 'r2',
+        };
+        expect(index.identify(other)).toBe(index.identify(o));
+        index.capture(o, [], ['e']);
+        index.capture(other, ['next'], ['e2']);
+        expect(index.all()[0]?.instances).toEqual([o.url, other.url]);
+        expect(() => templateOf('/bad')).toThrow();
+    });
+    it('distinguishes role, modal, availability and hash routing', () => {
+        const index = new StateIndex(scope);
+        const changed = { ...o, actions: [{ ...action, disabled: true }] };
+        for (const input of [
+            changed,
+            { ...o, dialogs: ['profile'] },
+            { ...o, url: o.url + '#/info' },
+        ])
+            expect(index.identify(o)).not.toBe(index.identify(input));
+        expect(index.identify(o)).not.toBe(
+            new StateIndex({ ...scope, role: 'member' }).identify(o)
+        );
+        expect(difference(o, changed)).toContain('− Open details');
+        expect(templateOf(scope.origin + '/2024')).toBe('/2024');
+    });
+    it('keeps the profile ceilings and stable strategy tie breaks', () => {
+        expect(profiles.deep).toMatchObject({
+            maxActions: 15_000,
+            maxAi: 1500,
+            maxDepth: 50,
+            maxDurationMs: 14_400_000,
+            stagnation: 500,
+            workers: 3,
+        });
+        const items = [
+            { seq: 3, depth: 1, score: 2 },
+            { seq: 2, depth: 1, score: 2 },
+            { seq: 1, depth: 3, score: 2 },
+        ];
+        expect(new BreadthFirstStrategy().select(items)).toBe(items[1]);
+        expect(new DepthFirstStrategy().select(items)).toBe(items[2]);
+        expect(new DepthFirstStrategy().select<(typeof items)[number]>([])).toBeUndefined();
+        expect(items[0]?.seq).toBe(3);
+    });
+    it('keeps another route fresh after a restoration failure', () => {
+        const scheduler = new TaskScheduler(new ExecutionPolicy(scope), 'bfs', 4);
+        scheduler.offer(state, [], []);
+        scheduler.offer({ ...state, id: 's2' }, [], []);
+        const first = scheduler.next('s1');
+        expect(first?.stateId).toBe('s1');
+        scheduler.hold({ stateId: 's1', actionId: action.id, reason: 'restore-unavailable' });
+        expect(scheduler.hasFreshWork()).toBe(true);
+        const second = scheduler.next('s2');
+        if (!second) throw new Error('Lost alternate route');
+        scheduler.completed(second);
+        expect(scheduler.hasFreshWork()).toBe(false);
+    });
+    it('deduplicates proposals per state and parks policy decisions before priority assignment', () => {
+        const scheduler = new TaskScheduler(new ExecutionPolicy(scope), 'mixed', 2);
+        const other = { ...action, id: 'tab', role: 'tab' };
+        const s = {
+            ...state,
+            observation: {
+                ...o,
+                actions: [action, other, { ...action, id: 'blocked', name: 'Delete' }],
+            },
+        };
+        scheduler.offer(s, [], ['blocked', 'tab']);
+        scheduler.offer(s, [], []);
+        expect(scheduler.next('s1')?.actionId).toBe('tab');
+        expect(scheduler.next('s1')?.actionId).toBe('open');
+        expect(scheduler.next('s1')).toBeUndefined();
+        expect(scheduler.pending()).toEqual([
+            { actionId: 'blocked', stateId: 's1', reason: 'isolation-required' },
+        ]);
+    });
+});
+function decide(a: Partial<ActionSpec>, s: Partial<Scope> = {}) {
+    const candidate = { ...action, ...a };
+    return new ExecutionPolicy({ ...scope, ...s }).evaluate(candidate, {
+        ...o,
+        actions: [candidate],
+    }).kind;
+}
+describe('dispatch guard', () => {
+    it('requires sandbox isolation and per-effect permission, even with a matching name', () => {
+        const changes = { name: '삭제' };
+        const permission = { allow: ['delete'] as const, isolated: true };
+        for (const environment of ['unknown', 'production', 'staging'] as const)
+            expect(decide(changes, { ...permission, environment })).toBe('Ask');
+        expect(decide(changes, { ...permission, environment: 'sandbox' })).toBe('Allow');
+        for (const a of [
+            { sensitive: true },
+            { ambiguous: true },
+            { name: 'Invite' },
+            { href: 'https://other.test' },
+            { href: '/delete/2' },
+        ])
+            expect(decide(a)).toBe('Deny');
+        expect(decide({ submit: true })).toBe('Ask');
+        expect(decide({ name: 'Save' })).toBe('Ask');
+        expect(decide({ kind: 'fill' })).toBe('Ask');
+    });
+    it('does not replay a form submit through Enter', () => {
+        const press = { ...action, kind: 'press', key: 'Enter', submit: true } as const;
+        const submit = { ...action, id: 'button', name: 'Create item', submit: true };
+        const policy = new ExecutionPolicy({
+            ...scope,
+            isolated: true,
+            environment: 'sandbox',
+            allow: ['create', 'update'],
+        });
+        const form = { ...o, actions: [press, submit] };
+        expect(policy.evaluate(press, form)).toMatchObject({
+            kind: 'Deny',
+            reason: 'explicit-submit-present',
+        });
+        expect(policy.evaluate(submit, form)).toEqual({ kind: 'Allow', effect: 'create' });
+    });
+    it('never dispatches a permit twice or a stale or changed attempt', async () => {
+        const dispatch = vi.fn().mockRejectedValue(new Error('no response'));
+        const executor = new CommandExecutor(
+            { dispatch },
+            { now: () => 20_000 },
+            new ExecutionPolicy(scope)
+        );
+        const attempt: Attempt = {
+            id: 'a',
+            kind: 'explore',
+            actionId: action.id,
+            from: state.id,
+            effect: 'ui',
+            featureId: 'f',
+            status: 'Dispatching',
+            startedAt: 19_000,
+            reason: null,
+            evidenceIds: [],
+        };
+        await expect(executor.dispatchOnce(attempt, state, action)).resolves.toMatchObject({
+            status: 'unknown',
+        });
+        for (const a of [
+            attempt,
+            { ...attempt, id: 'b', startedAt: 0 },
+            { ...attempt, id: 'c', from: 's2' },
+        ])
+            await expect(executor.dispatchOnce(a, state, action)).resolves.toMatchObject({
+                status: 'rejected',
+            });
+        expect(dispatch).toHaveBeenCalledTimes(1);
+    });
+});

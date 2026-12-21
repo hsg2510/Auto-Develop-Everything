@@ -5,7 +5,7 @@
 ## 모듈과 상태의 소유권
 
 패키지를 추가하거나 의존 방향을 바꿀 때는 [설계 03–04장](docs/architecture.html#ch03)을 확인한다.
-이 경계는 현재 ESLint가 검사하지 않으므로 설계와 리뷰에서 확인한다.
+패키지의 의존 방향과 공개 진입점, 순환 참조는 `pnpm check:deps`로 검사한다. 패키지를 추가할 때는 [검사 규칙](scripts/check-deps.ts)과 TypeScript 프로젝트 참조를 함께 갱신한다.
 
 - 다른 패키지는 공개 진입점으로만 사용한다. 순환 참조와 내부 경로 import를 피한다.
 - Domain이 상태 변경과 불변식을 소유한다. 예를 들어 실행 예산은 `ExplorationRun.reserve()`가 검사하고 변경한다. CLI나 HTTP 핸들러가 잔여량을 직접 수정하지 않는다.
@@ -32,5 +32,5 @@
 
 ## 검증
 
-첫 구현 단위가 완성되면 `pnpm typecheck`와 `pnpm lint`를 실행한다. 작업을 마칠 때 두 검사를 다시 실행하고 `pnpm format:check`와 변경 범위의 테스트도 실행한다.
+첫 구현 단위가 완성되면 `pnpm typecheck`와 `pnpm lint`를 실행한다. 작업을 마칠 때 두 검사를 다시 실행하고 `pnpm build`, `pnpm check:deps`, `pnpm format:check`와 변경 범위의 테스트도 실행한다.
 자동 검사 기준은 [ESLint 설정](eslint.config.mjs)과 [TypeScript 설정](tsconfig.base.json)을 따른다. 구조에 영향을 주는 기준이 바뀌면 이 문서도 함께 갱신한다.

@@ -5,15 +5,20 @@
     "type": "module",
     "packageManager": "pnpm@10.33.0",
     "scripts": {
-        "typecheck": "tsc --noEmit",
+        "typecheck": "tsc -b --pretty false",
         "lint": "NODE_OPTIONS=\"${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=10000\" pnpm exec eslint . --max-warnings=0",
         "lint:fix": "NODE_OPTIONS=\"${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=10000\" pnpm exec eslint . --fix --max-warnings=0",
         "format": "prettier --write . --ignore-unknown",
-        "format:check": "prettier --check . --ignore-unknown"
+        "format:check": "prettier --check . --ignore-unknown",
+        "build": "tsc -b",
+        "ade": "node apps/cli/dist/index.js",
+        "test": "pnpm build && vitest run",
+        "e2e": "pnpm build && playwright test",
+        "check:deps": "tsx scripts/check-deps.ts"
     },
     "devDependencies": {
         "@eslint/config-helpers": "^0.7.0",
-        "@types/node": "^20.19.39",
+        "@types/node": "22.20.8",
         "eslint": "^9.39.4",
         "eslint-config-prettier": "^10.1.8",
         "eslint-plugin-unicorn": "^64.0.0",
@@ -21,6 +26,18 @@
         "prettier": "^3.8.1",
         "typescript": "^5.9.2",
         "typescript-eslint": "^8.0.0",
-        "vue-eslint-parser": "^10.4.0"
+        "vue-eslint-parser": "^10.4.0",
+        "vitest": "4.1.12",
+        "@playwright/test": "1.66.1",
+        "tsx": "^4.21.0",
+        "@ade/cli": "workspace:*",
+        "@ade/bootstrap": "workspace:*",
+        "@ade/evaluator": "workspace:*",
+        "@ade/fixture-web": "workspace:*",
+        "@ade/contracts": "workspace:*",
+        "@ade/ports": "workspace:*"
+    },
+    "engines": {
+        "node": ">=24.22.1"
     }
 }

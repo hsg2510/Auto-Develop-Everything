@@ -1,0 +1,258 @@
+import type { ReportUi } from './ui.js';
+import type { ReportDetails } from './details.js';
+import type { TreeEntry } from './tree.js';
+import type { FeatureRecord } from '@ade/contracts';
+
+export class ReportExplorer {
+    readonly #catalog = document.createElement('aside');
+    readonly #panel = document.createElement('article');
+    readonly #search = document.createElement('input');
+    readonly #level = document.createElement('select');
+    readonly #count = document.createElement('span');
+    readonly #tabs = new Map<string, HTMLButtonElement>();
+    #tab = 'tree';
+    #selected = '';
+    constructor(
+        private readonly u: ReportUi,
+        private readonly detail: ReportDetails,
+        private readonly tree: readonly TreeEntry[]
+    ) {
+        u.navigate = (name, id) => {
+            this.open(name, id);
+        };
+        const root = document.querySelector('#workspace');
+        if (!root) throw new Error('Missing report mount');
+        const grid = u.element('div', '', 'grid');
+        grid.append(this.#catalog, this.#panel);
+        root.append(this.navigation(), this.filters(), grid);
+        this.render();
+    }
+    private navigation(): HTMLElement {
+        const nav = this.u.element('nav');
+        const titles = {
+            tree: '기능 트리',
+            graph: '기능 관계',
+            states: '상태 전이',
+            actions: '행동 기록',
+            pending: '보류와 실패',
+            evidence: '근거',
+        };
+        for (const [key, title] of Object.entries(titles)) {
+            const button = this.u.button(title, () => {
+                this.open(key, '');
+            });
+            button.dataset['tab'] = key;
+            this.#tabs.set(key, button);
+            nav.append(button);
+        }
+        return nav;
+    }
+    private filters(): HTMLElement {
+        const u = this.u;
+        const bar = u.element('div', '', 'bar');
+        this.#search.type = 'search';
+        this.#search.placeholder = '기능 검색';
+        this.#search.setAttribute('aria-label', '검색');
+        this.#level.setAttribute('aria-label', '근거 수준');
+        this.#level.append(new Option('모든 근거 수준', ''));
+        for (const [level, name] of Object.entries(u.levels))
+            this.#level.append(new Option(name, level));
+        this.#level.append(new Option('미실행 기능', 'pending'));
+        this.#count.setAttribute('aria-live', 'polite');
+        this.#search.addEventListener('input', () => {
+            this.#catalog.scrollTop = 0;
+            this.render();
+        });
+        this.#level.addEventListener('change', () => {
+            this.#catalog.scrollTop = 0;
+            this.render();
+        });
+        bar.append(this.#search, this.#level, this.#count);
+        return bar;
+    }
+    private open(name: string, id: string): void {
+        this.#tab = name;
+        this.#selected = id;
+        this.#search.value = '';
+        this.#level.value = '';
+        this.render();
+        const focused = this.#catalog.querySelector('[aria-current=true]');
+        if (!id) this.#catalog.scrollTop = 0;
+        else if (focused)
+            this.#catalog.scrollTop =
+                focused.getBoundingClientRect().top -
+                this.#catalog.getBoundingClientRect().top +
+                this.#catalog.scrollTop -
+                56;
+        if (id) this.#panel.scrollIntoView({ block: 'start' });
+    }
+    private matches(...terms: string[]): boolean {
+        return terms.join(' ').toLowerCase().includes(this.#search.value.trim().toLowerCase());
+    }
+    private render(): void {
+        this.#catalog.replaceChildren();
+        this.#panel.replaceChildren();
+        this.#panel.scrollTop = 0;
+        this.#level.hidden = this.#tab !== 'tree' && this.#tab !== 'graph';
+        this.#catalog.hidden = !['tree', 'graph', 'states'].includes(this.#tab);
+        this.#search.placeholder = (this.#tabs.get(this.#tab)?.textContent ?? '') + ' 검색';
+        for (const [name, button] of this.#tabs)
+            button.setAttribute('aria-pressed', String(name === this.#tab));
+        const count = this.page();
+        this.#count.textContent = String(count) + '건';
+        if (count === 0)
+            this.#panel.append(this.u.element('p', '표시할 항목이 없습니다.', 'empty'));
+    }
+    private page(): number {
+        switch (this.#tab) {
+            case 'tree':
+            case 'graph': {
+                return this.features();
+            }
+            case 'states': {
+                return this.states();
+            }
+            case 'actions': {
+                return this.activity(false);
+            }
+            case 'pending': {
+                return this.activity(true);
+            }
+            default: {
+                return this.evidence();
+            }
+        }
+    }
+    private row(id: string, sub: string, level = ''): HTMLElement {
+        const u = this.u;
+        const button = u.button(
+            '',
+            () => {
+                this.#selected = id;
+                this.render();
+                if (globalThis.innerWidth < 760) this.#panel.scrollIntoView({ block: 'start' });
+            },
+            'entry'
+        );
+        button.setAttribute('aria-current', String(this.#selected === id));
+        const name = u.element('span', u.label(id));
+        if (sub) name.append(u.element('small', sub));
+        button.append(u.element('code', u.mark(id)), name, u.element('em', level));
+        return button;
+    }
+    private filter(f: FeatureRecord): boolean {
+        const level = this.#level.value;
+        const include =
+            level === 'pending'
+                ? !f.levels.includes('Executed')
+                : !level || new Set<string>(f.levels).has(level);
+        return (
+            include &&
+            this.matches(
+                f.name,
+                f.category,
+                f.description,
+                this.u.mark(f.id),
+                f.id,
+                ...f.aliases,
+                ...f.inputs
+            )
+        );
+    }
+    private features(): number {
+        const u = this.u;
+        const list = u.data.features.filter((f) => this.filter(f));
+        const selected = list.find((f) => f.id === this.#selected) ?? list[0];
+        if (!selected) return 0;
+        this.#selected = selected.id;
+        if (list.length === u.data.features.length && this.#tab === 'tree') this.groups();
+        else
+            for (const f of list)
+                this.#catalog.append(
+                    this.row(f.id, f.context || f.category, u.levels[u.status(f)])
+                );
+        if (this.#tab === 'graph') this.detail.relationships(this.#panel, selected);
+        else this.detail.feature(this.#panel, selected);
+        return list.length;
+    }
+    private groups(): void {
+        const groups = new Map<string, HTMLElement>();
+        for (const entry of this.tree) {
+            const title = this.u.features.get(entry.id)?.category ?? '기타';
+            let group = groups.get(title);
+            if (!group) {
+                group = this.u.element('details');
+                group.setAttribute('open', '');
+                group.append(this.u.element('summary', title));
+                groups.set(title, group);
+                this.#catalog.append(group);
+            }
+            this.branch(group, entry);
+        }
+    }
+    private branch(parent: HTMLElement, entry: TreeEntry): void {
+        const f = this.u.features.get(entry.id);
+        if (!f) return;
+        const u = this.u;
+        parent.append(
+            this.row(f.id, entry.reference ? '공유 기능 ↗' : f.context, u.levels[u.status(f)])
+        );
+        if (entry.children.length === 0) return;
+        const children = u.element('div', '', 'children');
+        for (const child of entry.children) this.branch(children, child);
+        parent.append(children);
+    }
+    private states(): number {
+        const u = this.u;
+        const list = u.data.states.filter((s) =>
+            this.matches(u.label(s.id), u.mark(s.id), s.template, s.id, ...s.instances)
+        );
+        const selected = list.find((s) => s.id === this.#selected) ?? list[0];
+        if (!selected) return 0;
+        this.#selected = selected.id;
+        for (const s of list) this.#catalog.append(this.row(s.id, s.template));
+        this.detail.state(this.#panel, selected);
+        return list.length;
+    }
+    private activity(issues: boolean): number {
+        const u = this.u;
+        let count = 0;
+        for (const a of u.data.attempts) {
+            if (issues && a.status === 'Observed') continue;
+            if (!this.matches(u.action(a.actionId), a.kind, a.status, a.reason ?? '', a.id))
+                continue;
+            this.detail.attempt(this.#panel, a);
+            count++;
+        }
+        if (!issues) return count;
+        for (const p of u.data.pending) {
+            const reason = u.reason(p.reason);
+            if (!this.matches(u.action(p.actionId), reason, p.reason, u.label(p.stateId))) continue;
+            const row = u.element('div', '', 'row');
+            row.append(
+                u.element('strong', u.action(p.actionId)),
+                u.element('p', reason, 'warning'),
+                u.link('states', p.stateId)
+            );
+            this.#panel.append(row);
+            count++;
+        }
+        return count;
+    }
+    private evidence(): number {
+        const u = this.u;
+        const gallery = u.element('div', '', 'gallery');
+        const list = u.data.evidence.filter((e) =>
+            this.matches(e.kind, e.id, e.path, e.kind === 'screenshot' ? '화면' : '스냅샷')
+        );
+        for (const e of list) {
+            const card = u.element('div');
+            card.append(u.proof(e.id, true), u.element('small', e.id));
+            const state = u.data.states.find((s) => s.evidenceIds.includes(e.id));
+            if (state) card.append(u.link('states', state.id));
+            gallery.append(card);
+        }
+        this.#panel.append(gallery);
+        return list.length;
+    }
+}

@@ -1,0 +1,17 @@
+{
+    "name": "@ade/codex-cli",
+    "version": "0.1.0",
+    "private": true,
+    "type": "module",
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "default": "./dist/index.js"
+        }
+    },
+    "dependencies": {
+        "@ade/ports": "workspace:*",
+        "@ade/contracts": "workspace:*",
+        "zod": "4.6.7"
+    }
+}
