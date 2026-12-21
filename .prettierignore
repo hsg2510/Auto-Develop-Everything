@@ -1,0 +1,6 @@
+# pnpm manages the formatting of these files.
+pnpm-lock.yaml
+pnpm-workspace.yaml
+
+# Standalone architecture document with embedded styles and scripts.
+docs/architecture.html

@@ -1,0 +1,18 @@
+{
+    "extends": "./tsconfig.base.json",
+    "compilerOptions": {
+        "jsx": "react-jsx",
+        "allowJs": true,
+        "checkJs": true,
+        "resolveJsonModule": true
+    },
+    "include": [
+        "**/*.ts",
+        "**/*.tsx",
+        "**/*.mts",
+        "**/*.cts",
+        "eslint.config.mjs",
+        "scripts/eslint/*.mjs"
+    ],
+    "exclude": ["**/node_modules", "**/dist", "**/worktrees", "**/.worktrees"]
+}
