@@ -51,6 +51,10 @@ const state: UIState = {
     template: '/products/:id',
     evidenceIds: ['e'],
 };
+function page(id: string, ...names: string[]): UIState {
+    const actions = names.map((name) => ({ ...action, id: name }));
+    return { ...state, id, observation: { ...o, actions } };
+}
 describe('state and task selection', () => {
     it('compares canonical actions and joins page instances without collapsing a changed condition', () => {
         const index = new StateIndex(scope);
@@ -139,6 +143,49 @@ describe('state and task selection', () => {
         expect(scheduler.pending()).toEqual([
             { actionId: 'blocked', stateId: 's1', reason: 'isolation-required' },
         ]);
+    });
+    it('finishes the open page first and leaves the pages of other workers to them', () => {
+        const scheduler = new TaskScheduler(new ExecutionPolicy(scope), 'dfs', 9);
+        const step = { actionId: 'x', effect: 'read', from: 's1', to: 's2' } as const;
+        scheduler.offer(page('s1', 'open', 'near'), [], []);
+        scheduler.offer(page('s2', 'deep', 'last'), [step], []);
+        const select = (current: string) =>
+            scheduler.next({ current, crowded: ({ stateId }) => stateId === 's2' })?.actionId;
+        expect(select('s1')).toBe('open');
+        expect(select('elsewhere')).toBe('near');
+        // Nothing is left apart from the crowded page, and helping there beats standing still.
+        expect(select('s1')).toBe('deep');
+        expect(scheduler.next()?.actionId).toBe('last');
+    });
+    it('does not try a control elsewhere while another worker is trying it', () => {
+        const scheduler = new TaskScheduler(new ExecutionPolicy(scope), 'dfs', 9);
+        scheduler.offer(state, [], []);
+        scheduler.offer({ ...state, id: 's2' }, [], []);
+        const first = scheduler.next('s1');
+        expect(first?.stateId).toBe('s1');
+        expect(scheduler.next()).toBeUndefined();
+        scheduler.settle(first?.key ?? '', 'held', 'restore-unavailable');
+        const second = scheduler.next();
+        expect(second?.stateId).toBe('s2');
+        scheduler.offer({ ...state, id: 's3' }, [], []);
+        if (second) scheduler.completed(second);
+        // A known control is repeated on another screen once no new one is being tried.
+        expect(scheduler.next()?.stateId).toBe('s3');
+    });
+    it('returns finished work only when the page behind it was closed', () => {
+        const scheduler = new TaskScheduler(new ExecutionPolicy(scope), 'bfs', 4);
+        const entry = { stateId: 's1', actionId: action.id };
+        const visit = (reason: string) => {
+            const task = scheduler.next();
+            if (task) scheduler.completed(task);
+            scheduler.hold({ ...entry, reason });
+            return scheduler.release([entry]);
+        };
+        scheduler.offer(state, [], []);
+        expect(visit('forbidden')).toBe(1);
+        expect(scheduler.hasFreshWork()).toBe(true);
+        expect(visit('login-required')).toBe(0);
+        expect(scheduler.next()).toBeUndefined();
     });
     it('keeps a control that a live check released, although its stored screen still disables it', () => {
         const policy = new ExecutionPolicy(scope);

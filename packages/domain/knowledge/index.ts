@@ -15,6 +15,9 @@ import { controls, sha256, supportingAction, type Control } from './identity.js'
 import { discoveryId, featureIdOf, parseMemento, type FeatureMapMemento } from './memento.js';
 import { Relations } from './relations.js';
 export type { FeatureMapMemento, FeatureMemento } from './memento.js';
+export { Baseline, Revisit, type Occasion } from './baseline.js';
+export { compareRuns, type EarlierRun } from './comparison.js';
+export { outcomeOf } from './outcomes.js';
 
 type Discovery = ReportView['discoveries'][number];
 type Graph = Pick<ReportView, 'features' | 'relations' | 'discoveries'>;

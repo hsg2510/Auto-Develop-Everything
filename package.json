@@ -10,7 +10,7 @@
         "lint:fix": "NODE_OPTIONS=\"${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=10000\" pnpm exec eslint . --fix --max-warnings=0",
         "format": "prettier --write . --ignore-unknown",
         "format:check": "prettier --check . --ignore-unknown",
-        "build": "tsc -b",
+        "build": "tsc -b && pnpm --filter @ade/web build",
         "ade": "node apps/cli/dist/index.js",
         "test": "pnpm build && vitest run",
         "e2e": "pnpm build && playwright test",
@@ -40,7 +40,9 @@
         "@ade/use-cases": "workspace:*",
         "@ade/sqlite": "workspace:*",
         "@ade/filesystem": "workspace:*",
-        "@ade/reporting": "workspace:*"
+        "@ade/reporting": "workspace:*",
+        "@ade/sdk": "workspace:*",
+        "@ade/server": "workspace:*"
     },
     "engines": {
         "node": ">=24.22.1"

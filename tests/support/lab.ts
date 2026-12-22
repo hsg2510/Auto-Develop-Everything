@@ -11,11 +11,14 @@ import type {
 } from '@ade/contracts';
 import { FileSystemAdapter } from '@ade/filesystem';
 import { ReportBundleRenderer } from '@ade/reporting';
+import { FeatureMapAgentFacade } from '@ade/sdk';
 import { SQLiteRunStoreAdapter } from '@ade/sqlite';
 import {
+    BaselineFinder,
     BuildReportHandler,
     ResolveRequestHandler,
     ResumeExplorationHandler,
+    RunBrowser,
     RunContinuation,
     RunInspector,
     RunOwnership,
@@ -40,6 +43,9 @@ export class FakeProcess {
     readonly #stop: StopExplorationHandler;
     readonly #resolve: ResolveRequestHandler;
     readonly #inspector: RunInspector;
+    readonly browser: RunBrowser;
+    /** The same process as programs and the server use it. */
+    readonly agent: FeatureMapAgentFacade;
     #dead = false;
 
     constructor(
@@ -67,14 +73,23 @@ export class FakeProcess {
         const gone = (other: string) => lab.dead.has(other);
         const ownership = new RunOwnership(store, { id, gone }, clock);
         const report = new BuildReportHandler(store, files, new ReportBundleRenderer());
+        const baselines = new BaselineFinder(store, store);
+        this.browser = new RunBrowser(store, store, files, ownership, baselines);
         const inspector = new RunInspector(store, store, ownership);
-        const continuation = new RunContinuation(deps, guard, ownership);
+        const continuation = new RunContinuation(deps, guard, ownership, baselines);
         const shared = { control: store, ownership, inspector, continuation, report, clock };
         this.#inspector = inspector;
-        this.#start = new StartExplorationHandler(deps, guard, ownership, report);
+        this.#start = new StartExplorationHandler(deps, guard, ownership, report, baselines);
         this.#resume = new ResumeExplorationHandler(shared);
         this.#stop = new StopExplorationHandler(shared);
         this.#resolve = new ResolveRequestHandler(shared);
+        this.agent = new FeatureMapAgentFacade(this.#start, report, store, {
+            resume: this.#resume,
+            stop: this.#stop,
+            resolve: this.#resolve,
+            requests: inspector,
+            browse: this.browser,
+        });
     }
     #mortal<T extends object>(target: T): T {
         return new Proxy(target, {
@@ -112,7 +127,7 @@ export class FakeProcess {
         return this.store.load(serviceId, runId);
     }
 }
-const defaults: ExploreRequest = {
+export const defaults: ExploreRequest = {
     url: origin + '/',
     serviceId: 'shop',
     environment: 'sandbox',

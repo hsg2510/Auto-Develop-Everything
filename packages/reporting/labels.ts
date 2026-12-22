@@ -218,6 +218,7 @@ export class ReportLabels {
             'write-frozen': '앞선 쓰기 결과를 확인할 때까지 변경 중지',
             'marker-used': '이미 사용한 표식',
             leased: '다른 Worker가 처리 중',
+            'left-for-later': '기준 실행에서 이미 확인해 이번에는 건너뜀',
             'plan-blocked': '시나리오 계획이 막힘',
             'stale-lease': '작업 임대 만료로 결과 거절',
             interrupted: '실행 중단',
@@ -234,6 +235,7 @@ export class ReportLabels {
             'session-lost-repeatedly': '세션이 반복해서 끊김',
             'control-missing': '컨트롤을 찾지 못함',
             'state-mismatch': '예상한 화면이 아님',
+            'shortcut-mismatch': '주소로 바로 연 화면이 달라 원래 경로로 다시 이동',
             'form-incomplete': '필수 입력이 남음',
             'not-found': '화면에서 찾지 못함',
             'still-visible': '삭제한 뒤에도 화면에 보임',
@@ -241,6 +243,15 @@ export class ReportLabels {
             'no-permitted-delete-control': '허용된 삭제 컨트롤을 찾지 못함',
             'observation-failed': '화면을 관찰하지 못함',
             'dispatch-error': '전달 중 오류',
+            'dispatch-interrupted': '전달 중 연결이 끊김',
+            'input-refused': '입력란이 값을 받지 않음',
+            'control-disabled': '아직 비활성 상태',
+            'blocked-navigation': '허용하지 않은 이동을 막음',
+            'navigation-failed': '화면을 열지 못함',
+            'session-unavailable': '저장된 세션을 열 수 없음',
+            unreadable: '확인할 화면을 열지 못함',
+            'run-cancelled': '실행을 취소해 정리하지 않음',
+            'cleanup-disabled': '정리를 끈 실행',
         })
     );
 

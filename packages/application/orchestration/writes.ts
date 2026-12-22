@@ -113,9 +113,11 @@ export class WriteDesk {
         const read = new Set<string>();
         const result = await this.lookup.search(navigator, { role, marker, path }, lease, read);
         if (result.status === 'interrupted') return;
-        this.#checked.add(attempt.id);
+        // A screen that did not open is worth another look before the run cleans up.
+        if (result.status !== 'unreadable') this.#checked.add(attempt.id);
+        const reopened = shown !== undefined && read.has(shown.position.state.template);
         if (result.status === 'found') await this.#keep(attempt, result.finding, lease);
-        else if (result.status === 'missing' && shown && read.has(shown.position.state.template))
+        else if (result.status !== 'ambiguous' && reopened)
             await this.#transient(attempt, shown, lease);
         else record.warn(result.status === 'ambiguous' ? 'record-ambiguous' : 'record-not-found');
     }

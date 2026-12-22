@@ -25,11 +25,11 @@ import {
     type Usage,
 } from '@ade/contracts';
 import { ExecutionPolicy, ExplorationRun } from '@ade/exploration';
-import { FeatureMap } from '@ade/knowledge';
-import { boundaryInputs, scenarios } from '@ade/scenarios';
+import { FeatureMap, Revisit, outcomeOf, type Baseline } from '@ade/knowledge';
+import { boundaryInputs, scenarios, supplierFor } from '@ade/scenarios';
 import { z } from 'zod';
 import { AutonomyBook, concernsAutonomy, type AutonomyChange } from './autonomy.js';
-import { TaskScheduler, isMutation } from './scheduler.js';
+import { TaskScheduler, isMutation, type Task } from './scheduler.js';
 import { WriteLog } from './write-log.js';
 import { FINGERPRINT_VERSION, StateIndex, difference } from './state.js';
 
@@ -41,6 +41,7 @@ export type Plan = Pick<
         mode: 'autonomous' | 'interactive';
         login: LoginPlan | null;
         cleanup: boolean;
+        baseline: Baseline | null;
     }>;
 export const formats: Formats = {
     policy: 2,
@@ -66,9 +67,14 @@ const mementoSchema = z.strictObject({
     // Validated by the owners of those formats.
     scheduler: z.unknown(),
     map: z.unknown(),
-    autonomy: autonomySchema
-        .unwrap()
-        .omit({ status: true, mode: true, login: true, cleanup: true, unresolvedWrites: true }),
+    autonomy: autonomySchema.unwrap().omit({
+        status: true,
+        mode: true,
+        login: true,
+        cleanup: true,
+        baseline: true,
+        unresolvedWrites: true,
+    }),
 });
 type Change<T extends LedgerChange['type']> = Extract<LedgerChange, { type: T }>;
 type Observed = Change<'observed'>;
@@ -102,6 +108,8 @@ export class RunRecord {
     // Shortest known way to each state that changes nothing on the service.
     readonly #paths = new Map<string, readonly Step[]>();
     readonly #ideas: ScenarioIdea[] = [];
+    // Present in an incremental run only. Derived from states and transitions, never saved.
+    readonly #revisit: Revisit | undefined;
 
     constructor(
         readonly plan: Plan,
@@ -112,6 +120,7 @@ export class RunRecord {
         this.#policy = new ExecutionPolicy(plan.scope, this.#autonomy.resources);
         this.states = new StateIndex(plan.scope);
         this.writes = new WriteLog(plan.runId);
+        this.#revisit = plan.baseline ? new Revisit(plan.baseline, plan.runId) : undefined;
         this.#map = new FeatureMap(plan.scope);
         this.scheduler = new TaskScheduler(
             this.#policy,
@@ -171,7 +180,6 @@ export class RunRecord {
         const records = this.plan.cleanup ? this.#autonomy.resources.cleanupOrder().length : 0;
         return Math.min(records * 12, Math.floor(this.#run.snapshot().limits.maxActions / 5));
     }
-    /** The control has been used before, so using it again only prepares something else. */
     /** Whether the control was tried before, anywhere or on the given screen. */
     explored(actionId: string, from?: string): boolean {
         return this.attempts().some(
@@ -261,6 +269,7 @@ export class RunRecord {
         if (change.type === 'resource') this.#reconsider();
         if (change.type === 'plan') this.#schedule(change.record);
         if (change.type === 'intervention') this.#unblock(change.record);
+        if (change.type !== 'plan') this.#postpone();
     }
     #settle({ taskKey, outcome, reason }: NonNullable<Observed['settles']>): void {
         this.scheduler.settle(taskKey, outcome, reason);
@@ -337,6 +346,7 @@ export class RunRecord {
         const refs = this.evidenceOf([...change.beforeEvidenceIds, ...state.evidenceIds]);
         if (fresh) {
             this.#map.discover(state, refs, analysis?.proposals ?? []);
+            this.#visit(state);
             this.#sample(state, path, role);
         }
         this.#suggest(state.id, analysis);
@@ -345,6 +355,49 @@ export class RunRecord {
         if ((attempt?.input?.partition ?? 'valid') === 'valid')
             this.scheduler.offer(state, path, analysis?.nextActionIds ?? [], before);
         if (attempt) this.#retire(attempt);
+        this.#postpone();
+    }
+    /** Leaves confirmed features of the baseline for later, judged by what is known by now. */
+    #postpone(): void {
+        if (!this.#revisit) return;
+        const needed = this.#suppliers();
+        this.scheduler.review((task) => {
+            const featureId = this.#map.featureId(task.stateId, task.actionId);
+            return !needed.has(featureId) && this.#postponed(task);
+        });
+    }
+    /** Whether every step of a plan would only repeat what the baseline has confirmed. */
+    repeats({ role, steps }: Pick<PlanRecord, 'role' | 'steps'>): boolean {
+        if (!this.#revisit) return false;
+        const states = this.states.all();
+        return steps.every(({ stateId, actionId }) => {
+            const offered = states.find((s) => this.#map.featureId(s.id, actionId) !== null);
+            const screen = stateId ?? offered?.id;
+            return screen !== undefined && this.#postponed({ stateId: screen, actionId, role });
+        });
+    }
+    #postponed({ stateId, actionId, role }: Pick<Task, 'stateId' | 'actionId' | 'role'>): boolean {
+        const state = this.states.get(stateId);
+        const featureId = this.#map.featureId(stateId, actionId);
+        const action = state?.observation.actions.find(({ id }) => id === actionId);
+        if (!this.#revisit || !state || !action) return false;
+        // Scrolling belongs to no feature. It matters where something new may be out of sight.
+        if (featureId === null) return true;
+        const { template } = state;
+        return this.#revisit.postpones({ featureId, role, template, context: action.context });
+    }
+    /** Features that create the data which a new feature still waits for. */
+    #suppliers(): ReadonlySet<string | null> {
+        const states = this.states.all();
+        const waiting = this.#autonomy.requirements.open().filter(({ stateId, actionId, role }) => {
+            return actionId !== null && !this.#postponed({ stateId, actionId, role });
+        });
+        return new Set(
+            waiting.flatMap((item) => {
+                const from = supplierFor(item, states);
+                return from ? [this.#map.featureId(from.stateId, from.actionId)] : [];
+            })
+        );
     }
     #retire({ kind, from, actionId, input }: Attempt): void {
         if (kind === 'cleanup') this.scheduler.dismiss(actionId);
@@ -393,6 +446,21 @@ export class RunRecord {
         };
         this.#transitions.push(edge);
         this.#map.record(attempt, edge, before, after, refs);
+        this.#conclude(attempt, before, after);
+    }
+    #visit(state: UIState): void {
+        const { actions } = state.observation;
+        const controls = actions.flatMap(({ id, context, constraints = [] }) => {
+            const featureId = this.#map.featureId(state.id, id);
+            return featureId === null ? [] : [{ featureId, context, constraints }];
+        });
+        this.#revisit?.visit(state, state.role ?? this.plan.scope.role, controls);
+    }
+    #conclude({ featureId, actionId, input }: Attempt, from: UIState, to: UIState): void {
+        if (featureId === null || (input?.partition ?? 'valid') !== 'valid') return;
+        const role = from.role ?? this.plan.scope.role;
+        const outcome = outcomeOf({ featureId, actionId, role, from, to });
+        this.#revisit?.conclude(outcome, from.template);
     }
 
     replay(entry: LedgerEntry): void {
@@ -407,15 +475,18 @@ export class RunRecord {
     usage(): Usage {
         return this.#run.usage();
     }
+    #incomplete(): boolean {
+        // A direct visit that showed another screen was followed by the full way.
+        return this.attempts().some(
+            ({ status, reason }) => status !== 'Observed' && reason !== 'shortcut-mismatch'
+        );
+    }
     view(now: number): ReportView {
         const run = this.#run.snapshot();
         const states = this.states.all();
         const pending = this.scheduler.outstanding();
-        const { mode, login, cleanup, ...plan } = this.plan;
-        const attempts = this.attempts();
-        const incomplete = attempts.some((a) => a.status !== 'Observed');
-        const unresolvedWrites = this.unresolved();
-        const autonomy = { ...this.#autonomy.snapshot(), mode, login, cleanup, unresolvedWrites };
+        const { mode, login, cleanup, baseline, ...plan } = this.plan;
+        const settings = { mode, login, cleanup, ...(baseline && { baseline: baseline.ref }) };
         return {
             ...plan,
             ...this.#map.snapshot(),
@@ -428,11 +499,16 @@ export class RunRecord {
             scenarios: scenarios(states, this.#transitions),
             diagnostics: [...this.#diagnostics],
             durationMs: now - run.startedAt,
-            partial: pending.length > 0 || run.stopReason !== 'Exhausted' || incomplete,
+            partial: pending.length > 0 || run.stopReason !== 'Exhausted' || this.#incomplete(),
             evidence: [...this.#evidence.values()],
-            attempts,
+            attempts: this.attempts(),
             transitions: [...this.#transitions],
-            autonomy: { ...autonomy, status: this.#run.status },
+            autonomy: {
+                ...this.#autonomy.snapshot(),
+                ...settings,
+                unresolvedWrites: this.unresolved(),
+                status: this.#run.status,
+            },
         };
     }
 
@@ -451,6 +527,17 @@ export class RunRecord {
             map: this.#map.memento(),
             autonomy: this.#autonomy.snapshot(),
         });
+    }
+    /** Rebuilds what decides about known features. The order of the entries does not matter. */
+    #recall(): void {
+        if (!this.#revisit) return;
+        for (const state of this.states.all()) this.#visit(state);
+        for (const { attemptId, from, to } of this.#transitions) {
+            const attempt = this.#attempts.get(attemptId);
+            const before = this.states.get(from);
+            const after = this.states.get(to);
+            if (attempt && before && after) this.#conclude(attempt, before, after);
+        }
     }
     static restore(plan: Plan, payload: string): RunRecord {
         const saved = mementoSchema.parse(JSON.parse(payload));
@@ -476,6 +563,7 @@ export class RunRecord {
         record.#policy = new ExecutionPolicy(saved.scope, record.#autonomy.resources);
         // The saved queue already reflects this policy and every request resolved since.
         record.scheduler.follow(record.#policy);
+        record.#recall();
         return record;
     }
 }

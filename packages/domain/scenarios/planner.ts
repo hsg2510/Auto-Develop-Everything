@@ -47,7 +47,8 @@ interface Draft {
 class Atlas {
     readonly states: readonly UIState[];
     readonly #edges = new Map<string, Set<string>>();
-    readonly #explored = new Set<string>();
+    // Where a control led from any screen. Links lead to the same page wherever they appear.
+    readonly #targets = new Map<string, Set<string>>();
     readonly #names = new Map<string, string>();
 
     constructor(private readonly input: PlanningInput) {
@@ -55,23 +56,34 @@ class Atlas {
             (state) => state.observation.stable && !walled(state)
         );
         for (const edge of input.transitions) {
-            this.#explored.add(edge.actionId);
-            const key = JSON.stringify([edge.from, edge.actionId]);
-            this.#edges.set(key, (this.#edges.get(key) ?? new Set<string>()).add(edge.to));
+            const { from, to, actionId } = edge;
+            const key = JSON.stringify([from, actionId]);
+            this.#edges.set(key, (this.#edges.get(key) ?? new Set()).add(to));
+            this.#targets.set(actionId, (this.#targets.get(actionId) ?? new Set()).add(to));
         }
         for (const feature of input.features)
             for (const id of feature.actionIds) this.#names.set(id, feature.name);
     }
     explored(actionId: string): boolean {
-        return this.#explored.has(actionId);
+        return this.#targets.has(actionId);
     }
     leaves(state: UIState, action: ActionSpec): boolean {
         return this.#edges.has(JSON.stringify([state.id, action.id]));
     }
+    #results(stateId: string, { id, href }: ActionSpec): readonly string[] {
+        const known = this.#edges.get(JSON.stringify([stateId, id]));
+        return [...(known ?? (href === undefined ? [] : this.#targets.get(id)) ?? [])];
+    }
     /** The only known result of a step, or null while it is unknown or varies. */
-    after(stateId: string, actionId: string): string | null {
-        const results = [...(this.#edges.get(JSON.stringify([stateId, actionId])) ?? [])];
+    after(stateId: string, action: ActionSpec): string | null {
+        const results = this.#results(stateId, action);
         return results.length === 1 ? (results[0] ?? null) : null;
+    }
+    /** Screens on which a scenario can go on. Only a link is sure to leave the screen. */
+    next(state: UIState, action: ActionSpec): readonly UIState[] {
+        const results = new Set(this.#results(state.id, action));
+        if (results.size === 0) return action.href === undefined ? [state] : [];
+        return this.states.filter(({ id }) => results.has(id));
     }
     name(action: ActionSpec): string {
         return this.#names.get(action.id) ?? (action.name || action.role);
@@ -212,15 +224,44 @@ function revisitDrafts(atlas: Atlas): readonly Draft[] {
     return [...drafts.values()];
 }
 
+/** Finds each control on the screen that the steps before it lead to. */
+function walk(atlas: Atlas, start: UIState, ids: readonly string[]): readonly ActionSpec[] {
+    const actions: ActionSpec[] = [];
+    let screens: readonly UIState[] = [start];
+    for (const id of ids) {
+        const found = screens.flatMap((state) =>
+            state.observation.actions
+                .filter((a) => a.id === id)
+                .map((action) => ({ state, action }))
+        );
+        // The same control may be ready on one of the possible screens only.
+        const best = found.find(({ action }) => !action.disabled) ?? found[0];
+        if (!best) return [];
+        actions.push(best.action);
+        screens = atlas.next(best.state, best.action);
+    }
+    return actions;
+}
+function modelDrafts(atlas: Atlas, proposals: readonly PlanProposal[]): readonly Draft[] {
+    const drafts = new Map<string, Draft>();
+    for (const proposal of proposals) {
+        const draft = modelDraft(atlas, proposal);
+        if (!draft) continue;
+        // The model sees every variant of a page and often suggests the same for each of them.
+        const key = JSON.stringify([draft.start.template, proposal.actionIds]);
+        if (!drafts.has(key)) drafts.set(key, draft);
+    }
+    return [...drafts.values()];
+}
 function modelDraft(atlas: Atlas, proposal: PlanProposal): Draft | undefined {
     const start = atlas.states.find((state) => state.id === proposal.stateId);
     const goal = proposal.goal.trim().slice(0, 200);
     const ids = proposal.actionIds;
     if (!start || goal === '' || ids.length === 0 || ids.length > maxSteps) return;
     if (new Set(ids).size !== ids.length) return;
-    const actions = ids.flatMap((id) => start.observation.actions.filter((a) => a.id === id));
-    const complete = actions.length === ids.length && actions[0]?.disabled === false;
-    if (!complete || actions.some((action) => !atlas.touchable(action))) return;
+    const actions = walk(atlas, start, ids);
+    if (actions[0]?.disabled !== false || actions.some((action) => !atlas.touchable(action)))
+        return;
     if (actions.some((action) => expectedEffect(action) === 'delete')) return;
     return { rule: 'model', goal, start, actions };
 }
@@ -259,7 +300,7 @@ function record(atlas: Atlas, draft: Draft, input: PlanningInput): PlanRecord {
             effect: expectedEffect(action),
             expect: expectation(action),
         };
-        stateId = stateId === null ? null : atlas.after(stateId, action.id);
+        stateId = stateId === null ? null : atlas.after(stateId, action);
         return planned;
     });
     return {
@@ -288,7 +329,7 @@ export function planScenarios(input: PlanningInput): readonly PlanRecord[] {
         ...formDrafts(atlas),
         ...ownedDrafts(atlas),
         ...revisitDrafts(atlas),
-        ...input.proposals.flatMap((proposal) => modelDraft(atlas, proposal) ?? []),
+        ...modelDrafts(atlas, input.proposals),
     ]) {
         // A proposal that repeats a rule adds nothing.
         const key = JSON.stringify([draft.start.id, draft.actions.map((action) => action.id)]);

@@ -19,6 +19,7 @@ const input: AnalysisInput = {
             context: 'nav',
         },
     ],
+    destinations: [],
     knownFeatures: [],
     changes: [],
 };
@@ -184,4 +185,17 @@ it('returns a safe timeout code without exposing model input', async () => {
     } finally {
         fake.mockRestore();
     }
+});
+
+it('lists the controls behind a link apart from those of the current page', () => {
+    const [link] = input.candidates;
+    if (!link) throw new Error('Missing candidate');
+    const behind = { ...link, id: 'c9', name: 'Opening hours', href: 'https://private' };
+    const text = prompt({ ...input, destinations: [{ via: 'c1', candidates: [behind] }] });
+    const data: unknown = JSON.parse(text.slice(text.lastIndexOf('\n')));
+    expect(data).toMatchObject({
+        candidates: [{ id: 'c1' }],
+        destinations: [{ via: 'c1', candidates: [{ id: 'c9', name: 'Opening hours' }] }],
+    });
+    expect(text).not.toContain('https://private');
 });

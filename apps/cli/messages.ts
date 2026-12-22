@@ -10,6 +10,12 @@ const errors = new Map(
         'Restricted capability': '요청한 실행 권한은 이 환경에서 사용할 수 없습니다.',
         'Service origin mismatch': '등록된 서비스의 출처와 일치하지 않습니다.',
         'Login role must differ': '--login-role에는 --role과 다른 이름을 사용하세요.',
+        'No earlier run': '같은 주소, 환경, 역할로 끝난 이전 실행이 없습니다.',
+        'Runs must differ': '서로 다른 두 실행을 지정하세요.',
+        'Baseline does not match': '주소, 환경, 역할이 같은 실행만 기준으로 쓸 수 있습니다.',
+        'Baseline is not finished': '끝난 실행만 기준으로 쓸 수 있습니다.',
+        'Web page is not built': '관리 화면 파일이 없습니다. 먼저 pnpm build를 실행하세요.',
+        'Invalid port': '포트는 0에서 65535 사이의 정수여야 합니다.',
         'Invalid format': 'html 또는 json 형식을 사용하세요.',
         'Invalid decision':
             '--recheck, --login, --approve, --defer, --cancel 중 하나만 지정하세요.',

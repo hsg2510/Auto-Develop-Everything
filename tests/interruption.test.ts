@@ -3,7 +3,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { describe, expect, it, vi } from 'vitest';
 import type { InterventionRecord, ReportView } from '@ade/contracts';
-import { Lab, type FakeProcess } from './support/lab.js';
+import { Lab, type FakeProcess, type ProcessOptions } from './support/lab.js';
 
 function idOf(lab: Lab): string {
     const db = new DatabaseSync(path.join(lab.root, 'ade.sqlite'), { readOnly: true });
@@ -35,6 +35,7 @@ function opened(view: ReportView, name: string): boolean {
     return view.attempts.some((a) => ids.has(a.actionId) && a.status === 'Observed');
 }
 
+const patience = { timeout: 10_000, interval: 50 } as const;
 const declined = { role: 'member', account: 'primary', policy: 'never' } as const;
 
 describe('a condition that somebody else meets', () => {
@@ -58,6 +59,32 @@ describe('a condition that somebody else meets', () => {
         const view = await resumed(lab);
         expect(view.autonomy?.status).toBe('Finished');
         expect(opened(view, 'Open archive')).toBe(true);
+    });
+    it('uses the link to a closed page again once access was granted', async () => {
+        await using lab = await Lab.create();
+        lab.site.vault = 'closed';
+        const first = lab.process();
+        const receipt = await first.explore({ login: declined });
+        expect(receipt.status).toBe('Waiting');
+        const request = only(first, receipt.runId);
+        expect(request).toMatchObject({ kind: 'PermissionRequired', status: 'Waiting' });
+        lab.site.vault = 'open';
+        const answered = await lab.process().resolve(request.id, 'recheck');
+        expect(answered.requests).toMatchObject([{ status: 'Resolved' }]);
+        const resolvedAt = answered.requests[0]?.history.at(-1)?.at ?? Infinity;
+        const view = await resumed(lab);
+        expect(view.autonomy?.status).toBe('Finished');
+        expect(opened(view, 'Show ledger')).toBe(true);
+        const [blocked] = request.affected;
+        const again = view.attempts.filter(
+            ({ actionId, from, startedAt }) =>
+                actionId === blocked?.actionId &&
+                from === blocked.stateId &&
+                startedAt >= resolvedAt
+        );
+        // It is known work by now, so it never counts as explored twice.
+        expect(again.length).toBeGreaterThan(0);
+        expect(again.every((a) => a.kind === 'replay' && a.status === 'Observed')).toBe(true);
     });
     it('keeps the requests of two roles apart', async () => {
         await using lab = await Lab.create();
@@ -88,17 +115,74 @@ describe('a condition that somebody else meets', () => {
     });
 });
 
+function ticketNeed(view: ReportView) {
+    return view.autonomy?.requirements.find(({ subject }) => subject === 'ticket');
+}
+
+describe('data that a control needs', () => {
+    it('is not asked for while another worker is still confirming that it created it', async () => {
+        await using lab = await Lab.create();
+        lab.site.report = true;
+        lab.site.latencyMs = 3;
+        lab.site.lookupMs = 400;
+        const process = lab.process();
+        const view = process.view(await process.explore({ workers: 4, login: declined }));
+        expect(view.autonomy?.interventions).toEqual([]);
+        expect(ticketNeed(view)).toMatchObject({ status: 'Satisfied', source: 'synthetic' });
+        expect(opened(view, 'Open report')).toBe(true);
+        expect(view.autonomy?.status).toBe('Finished');
+        expect(lab.site.remaining).toEqual([]);
+    });
+    it('withdraws the question once the run has provided the data itself', async () => {
+        await using lab = await Lab.create();
+        lab.site.report = true;
+        const process = lab.process();
+        const run = process.explore({
+            mode: 'interactive',
+            allow: ['input', 'delete'],
+            login: declined,
+        });
+        const asked = () => process.requests(idOf(lab));
+        await vi.waitFor(() => {
+            expect(asked().status).toBe('Waiting');
+        }, patience);
+        const permission = asked().requests.find(({ kind }) => kind === 'WriteConfirmation');
+        expect(asked().requests.map(({ kind }) => kind)).toContain('DataRequired');
+        const answer = lab.process().resolve(permission?.id ?? '', 'approve');
+        await vi.waitFor(() => {
+            const data = asked().requests.find(({ kind }) => kind === 'DataRequired');
+            expect(data?.status).toBe('Resolved');
+        }, patience);
+        await answer;
+        await lab.process().stop(idOf(lab), 'cancel');
+        const view = process.view(await run);
+        const request = view.autonomy?.interventions.find(({ kind }) => kind === 'DataRequired');
+        expect(request?.history.map(({ to, actor }) => [to, actor])).toEqual([
+            ['Waiting', 'agent'],
+            ['Rechecking', 'verifier'],
+            ['Resolved', 'verifier'],
+        ]);
+        expect(ticketNeed(view)).toMatchObject({ status: 'Satisfied', source: 'synthetic' });
+        expect(opened(view, 'Open report')).toBe(true);
+    });
+    it('is still asked for when nobody can create it', async () => {
+        await using lab = await Lab.create();
+        lab.site.report = true;
+        const process = lab.process();
+        const receipt = await process.explore({ allow: ['input'], workers: 4, login: declined });
+        expect(receipt.status).toBe('Waiting');
+        expect(only(process, receipt.runId)).toMatchObject({ kind: 'DataRequired' });
+    });
+});
+
 /** Three workers that found everything except the archive, which nobody has approved yet. */
-async function waiting(lab: Lab) {
+async function waiting(lab: Lab, options: ProcessOptions = {}) {
     lab.site.archive = 'pending';
-    const process = lab.process();
+    const process = lab.process(options);
     const run = process.explore({ mode: 'interactive', workers: 3, login: declined });
-    await vi.waitFor(
-        () => {
-            expect(process.requests(idOf(lab)).status).toBe('Waiting');
-        },
-        { timeout: 10_000, interval: 50 }
-    );
+    await vi.waitFor(() => {
+        expect(process.requests(idOf(lab)).status).toBe('Waiting');
+    }, patience);
     return { process, run };
 }
 
@@ -126,6 +210,23 @@ describe('an open process that waits for answers', () => {
         const view = process.view(await run);
         expect(view.autonomy?.status).toBe('Finished');
         expect(opened(view, 'Open archive')).toBe(true);
+    });
+    it('reads the screen again when its memory says that the control is still locked', async () => {
+        // On a slow clock every worker trusts what it saw before the approval.
+        const start = Date.now();
+        const now = () => start + Math.floor((Date.now() - start) / 100);
+        for (let round = 0; round < 4; round++) {
+            await using lab = await Lab.create();
+            const { process, run } = await waiting(lab, { now });
+            const { id } = only(process, idOf(lab));
+            // Any of the workers may take an answer. Afterwards it stands on the locked screen.
+            for (let early = 0; early < 6; early++) await lab.process().resolve(id, 'recheck');
+            lab.site.archive = 'open';
+            await lab.process().resolve(id, 'recheck');
+            const view = process.view(await run);
+            expect(view.autonomy?.status).toBe('Finished');
+            expect(opened(view, 'Open archive')).toBe(true);
+        }
     });
     it('checks two answers to the same request one after the other', async () => {
         await using lab = await Lab.create();

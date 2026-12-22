@@ -302,6 +302,8 @@ export const autonomySchema = z
         login: loginSchema.nullable(),
         // Absent means the run cleans up the data it created when deletion is permitted.
         cleanup: z.boolean().optional(),
+        // Earlier run whose confirmed features this one repeats only in samples.
+        baseline: z.strictObject({ runId: id, revision: n }).readonly().optional(),
         sessions: z.array(sessionSchema).readonly(),
         interventions: z.array(interventionSchema).readonly(),
         requirements: z.array(requirementSchema).readonly(),

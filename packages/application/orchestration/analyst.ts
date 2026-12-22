@@ -9,6 +9,8 @@ import type { AnalysisInput } from '@ade/ports';
 import type { RunJournal } from './journal.js';
 
 const MAX_CANDIDATES = 50;
+const MAX_DESTINATIONS = 5;
+const MAX_BEHIND = 8;
 interface Context {
     // What the last step changed, in the words of the page.
     readonly change: string;
@@ -19,14 +21,25 @@ type Candidate = AnalysisInput['candidates'][number];
 function describe({ id, name, role, context, kind }: ActionSpec): Candidate {
     return { id, name, role, context, kind };
 }
+function harmless(action: ActionSpec): boolean {
+    return !action.sensitive && !action.ambiguous;
+}
 function references(result: Analysis): readonly string[] {
     return [
         ...result.nextActionIds,
         ...result.proposals.map((p) => p.candidateId),
-        ...result.scenarios.flatMap((s) => s.actionIds),
         ...result.domain.map((d) => d.candidateId),
         ...(result.interpretation?.followUpIds ?? []),
     ];
+}
+/** Only a scenario may go on to a screen behind one of the shown links. */
+function known(result: Analysis, { candidates, destinations }: AnalysisInput): boolean {
+    const shown = new Set(candidates.map(({ id }) => id));
+    const behind = new Set(destinations.flatMap((d) => d.candidates.map(({ id }) => id)));
+    return (
+        references(result).every((id) => shown.has(id)) &&
+        result.scenarios.every((s) => s.actionIds.every((id) => shown.has(id) || behind.has(id)))
+    );
 }
 
 /** Asks the model about new screens. The answer may only refer to controls it was shown. */
@@ -39,7 +52,7 @@ export class Analyst {
         if (!this.#available) record.warn('ai-disabled');
     }
     async analyze(state: UIState, context: Context): Promise<Analysis | null> {
-        const actions = state.observation.actions.filter((a) => !a.sensitive && !a.ambiguous);
+        const actions = state.observation.actions.filter((a) => harmless(a));
         const { signal } = this.journal.runtime;
         if (!this.#available || actions.length === 0 || signal.aborted) return null;
         if (this.#running.has(state.id) || !this.#reserve()) return null;
@@ -53,17 +66,37 @@ export class Analyst {
     }
     #input(state: UIState, actions: readonly ActionSpec[], context: Context): AnalysisInput {
         const { change, goal } = context;
-        const known = this.journal.record.map.snapshot().features;
+        const { features } = this.journal.record.map.snapshot();
+        const candidates = actions.slice(0, MAX_CANDIDATES);
         return {
             serviceId: this.journal.ref.serviceId,
             stateId: state.id,
-            candidates: actions.slice(0, MAX_CANDIDATES).map((action) => describe(action)),
-            knownFeatures: known
+            candidates: candidates.map((action) => describe(action)),
+            destinations: this.#destinations(state, candidates),
+            knownFeatures: features
                 .slice(-50)
                 .map((f) => ({ id: f.id, name: f.name, context: f.context })),
             changes: change ? [change] : [],
             ...(goal === undefined ? {} : { goal }),
         };
+    }
+    /** What earlier visits found behind the links, without the controls that both pages share. */
+    #destinations(state: UIState, shown: readonly ActionSpec[]): AnalysisInput['destinations'] {
+        const { record } = this.journal;
+        const targets = new Map(record.transitions().map(({ actionId, to }) => [actionId, to]));
+        const own = new Set(state.observation.actions.map(({ id }) => id));
+        return shown
+            .filter(({ href }) => href !== undefined)
+            .flatMap(({ id: via }) => {
+                const page = record.states.get(targets.get(via) ?? '');
+                if (!page || page.role !== state.role) return [];
+                const behind = page.observation.actions.filter(
+                    (a) => harmless(a) && !own.has(a.id)
+                );
+                const candidates = behind.slice(0, MAX_BEHIND).map((action) => describe(action));
+                return candidates.length === 0 ? [] : [{ via, candidates }];
+            })
+            .slice(0, MAX_DESTINATIONS);
     }
     #reserve(): boolean {
         const { record, runtime, ref, now } = this.journal;
@@ -82,9 +115,7 @@ export class Analyst {
             const deadline = AbortSignal.timeout(Math.max(1, remaining));
             const answer = await model.propose(input, AbortSignal.any([signal, deadline]));
             const result = analysisSchema.parse(answer);
-            const shown = new Set(input.candidates.map((a) => a.id));
-            if (references(result).some((id) => !shown.has(id)))
-                throw new Error('Unknown candidate');
+            if (!known(result, input)) throw new Error('Unknown candidate');
             return result;
         } catch {
             this.#available = false;

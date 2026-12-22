@@ -96,6 +96,8 @@ export const requestSchema = z.strictObject({
     workers: n.min(1).max(4).optional(),
     login: loginSchema.optional(),
     cleanup: z.boolean().optional(),
+    // Finished run of the same service to build on, or the most recent comparable one.
+    since: z.union([z.literal('latest'), id]).optional(),
 });
 export type ExploreRequest = z.infer<typeof requestSchema>;
 export const resumeSchema = z.strictObject({

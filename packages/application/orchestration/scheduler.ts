@@ -41,6 +41,8 @@ const taskSchema = z
         planId: id.optional(),
         plan: n.optional(),
         doubt: n.optional(),
+        // Brought back on purpose, so it runs even if an earlier run already confirmed it.
+        due: z.boolean().optional(),
     })
     .readonly();
 export type Task = z.infer<typeof taskSchema>;
@@ -58,6 +60,12 @@ const mutating: ReadonlySet<Effect> = new Set(['create', 'update', 'delete']);
 export function isMutation(effect: Effect): boolean {
     return mutating.has(effect);
 }
+/** Held by the task that changes data for a role, until its result has been looked up. */
+export function accountLock(role: string): string {
+    return 'account:' + role;
+}
+/** An incremental run sees no reason to use the control again. It is reported as open. */
+export const POSTPONED = 'left-for-later';
 const policyHeld = /^(?:permission-|isolation-required|ownership-)/u;
 function changes(path: readonly Step[]): boolean {
     return path.some((step) => isMutation(step.effect));
@@ -92,6 +100,8 @@ export interface Selection {
     // False for tasks another worker excludes: a missing session or a locked record.
     readonly claimable?: (task: Task) => boolean;
     readonly doubt?: ((task: Task) => number) | undefined;
+    // True on a page where another worker is busy. Going there means building it up again.
+    readonly crowded?: ((task: Task) => boolean) | undefined;
 }
 
 /** Owns the work queue. A task is queued, active in one worker, held with a reason, or settled. */
@@ -107,6 +117,7 @@ export class TaskScheduler {
     readonly #coverage = new CoverageStrategy();
     #policy: ExecutionPolicy;
     #seq = 0;
+    #last: Task | undefined;
     constructor(
         policy: ExecutionPolicy,
         private readonly strategy: ReportView['strategy'],
@@ -231,8 +242,10 @@ export class TaskScheduler {
         this.#park(key, entry);
     }
     #park(key: string, entry: Pending): void {
-        const task =
-            this.#active.get(key) ?? this.#queued.get(key) ?? this.#held.get(key)?.task ?? null;
+        const waiting = this.#active.get(key) ?? this.#queued.get(key) ?? this.#held.get(key)?.task;
+        // The link worked, but the page behind it was closed. It has to be used again later.
+        const closed = entry.reason === 'forbidden' && this.#last?.key === key;
+        const task = waiting ?? (closed ? this.#last : undefined) ?? null;
         this.#active.delete(key);
         this.#queued.delete(key);
         this.#held.set(key, { entry, task });
@@ -251,7 +264,10 @@ export class TaskScheduler {
                 reason: reason ?? 'held',
             };
             this.#held.set(key, { entry, task });
-        } else if (task.input === undefined) this.#tried.add(task.actionId);
+        } else if (task.input === undefined) {
+            this.#tried.add(task.actionId);
+            this.#last = task;
+        }
     }
     /** Removes a waiting task whose work was just done on the way to something else. */
     skip(stateId: string, { actionId, input }: Settled): void {
@@ -271,10 +287,24 @@ export class TaskScheduler {
             if (!task) continue;
             this.#seen.add(key);
             this.#tried.delete(actionId);
-            this.#queued.set(key, task);
+            this.#queued.set(key, { ...task, due: true });
             released++;
         }
         return released;
+    }
+    /** Parks what can be left for later, and brings it back once that is no longer true. */
+    review(postpones: (task: Task) => boolean): void {
+        for (const [key, { entry, task }] of this.#held)
+            if (entry.reason === POSTPONED && task && !postpones(task)) {
+                this.#held.delete(key);
+                this.#queued.set(key, task);
+            }
+        for (const [key, task] of this.#queued) {
+            if (task.planId !== undefined || task.due === true || !postpones(task)) continue;
+            this.#queued.delete(key);
+            const { stateId, actionId } = task;
+            this.#held.set(key, { entry: { stateId, actionId, reason: POSTPONED }, task });
+        }
     }
     /** Forgets blocked work on a record that no longer exists. */
     dismiss(actionId: string): void {
@@ -354,7 +384,7 @@ export class TaskScheduler {
     next(current?: string | Selection): Task | undefined {
         const selection = typeof current === 'object' ? current : { current };
         const tasks = this.#ready(selection);
-        const task = this.#choose(tasks);
+        const task = this.#choose(tasks, selection);
         if (task === undefined) return undefined;
         const original = this.#queued.get(task.key);
         if (!original) throw new Error('Strategy returned an unknown task');
@@ -372,20 +402,34 @@ export class TaskScheduler {
         }
         return tasks;
     }
-    #choose(tasks: readonly Task[]): Task | undefined {
-        const open = tasks.filter((t) => t.input === undefined && t.planId === undefined);
+    #choose(tasks: readonly Task[], selection: Selection): Task | undefined {
+        const active = [...this.#active.values()].filter((t) => t.input === undefined);
+        const busy = new Set(active.map(({ actionId }) => actionId));
+        const open = tasks.filter(
+            (t) => t.input === undefined && t.planId === undefined && !busy.has(t.actionId)
+        );
         const fresh = open.filter((t) => this.#fresh(t));
+        // Work in progress may reveal new controls, so repeating known ones can wait for it.
+        const repeats = active.some((t) => this.#fresh(t)) ? [] : open;
         const strategies: readonly (readonly [ExplorationStrategy, readonly Task[]])[] = [
-            [this.#wide(fresh), fresh],
+            [this.#wide(fresh), this.#near(fresh, selection)],
             [this.#scenario, tasks],
             [this.#coverage, tasks],
-            [this.#wide(open), open],
+            [this.#wide(repeats), repeats],
         ];
         for (const [strategy, candidates] of strategies) {
             const task = strategy.select(candidates);
             if (task) return task;
         }
         return undefined;
+    }
+    /** Finishes the open page first and leaves the pages of other workers to them. */
+    #near(ready: readonly Task[], { current, crowded }: Selection): readonly Task[] {
+        if (this.#wide(ready) === this.#breadth) return ready;
+        const here = ready.filter((t) => t.stateId === current);
+        if (here.length > 0) return here;
+        const apart = ready.filter((t) => crowded?.(t) !== true);
+        return apart.length > 0 ? apart : ready;
     }
     #wide(ready: readonly Task[]): ExplorationStrategy {
         return this.strategy === 'bfs' ||

@@ -11,6 +11,7 @@ import {
 import type {
     BuildReport,
     Clock,
+    Launched,
     ListRequests,
     ResolveRequest,
     ResumeExploration,
@@ -20,6 +21,7 @@ import type {
     StopExploration,
 } from '@ade/ports';
 import type { RunContinuation } from './continuation.js';
+import { launch } from './launch.js';
 import type { RunOwnership } from './ownership.js';
 
 const POLL_MS = 200;
@@ -80,18 +82,22 @@ async function ask(
 
 export class ResumeExplorationHandler implements ResumeExploration {
     constructor(private readonly deps: ControlDependencies) {}
-    async execute(
+    async execute(input: ResumeRequest, signal?: AbortSignal): Promise<Receipt> {
+        const { done } = await this.launch(input, signal);
+        return done;
+    }
+    async launch(
         input: ResumeRequest,
         signal: AbortSignal = new AbortController().signal
-    ): Promise<Receipt> {
+    ): Promise<Launched> {
         const { runId, mode, allow } = resumeSchema.parse(input);
         const run = this.deps.control.locate(runId);
-        await this.deps.continuation.execute(run, {
-            signal,
-            explore: true,
-            change: { mode, allow },
+        const { serviceId } = run;
+        return launch({ serviceId, runId }, async (observer) => {
+            const change = { mode, allow };
+            await this.deps.continuation.execute(run, { signal, observer, explore: true, change });
+            return this.deps.report.execute(serviceId, runId, ['html', 'json']);
         });
-        return this.deps.report.execute(run.serviceId, runId, ['html', 'json']);
     }
 }
 export class StopExplorationHandler implements StopExploration {

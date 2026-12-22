@@ -19,7 +19,7 @@ const rules: Record<string, string[]> = {
         'analysis',
         'zod',
     ],
-    'use-cases': ['ports', 'contracts', 'exploration', 'orchestration', 'zod'],
+    'use-cases': ['ports', 'contracts', 'exploration', 'knowledge', 'orchestration', 'zod'],
     'playwright-adapter': ['ports', 'contracts', 'playwright', 'zod'],
     'codex-cli': ['ports', 'contracts', 'zod'],
     skydive: ['ports', 'contracts', 'zod'],
@@ -40,7 +40,10 @@ const rules: Record<string, string[]> = {
         'filesystem',
         'reporting',
     ],
-    cli: ['contracts', 'ports', 'bootstrap', 'commander'],
+    // Built into files that run in a browser. It shares the wording of the reports.
+    web: ['contracts', 'reporting', 'react', 'react-dom', 'react-dom/client', 'vite', 'zod'],
+    server: ['contracts', 'sdk', 'web', 'zod'],
+    cli: ['contracts', 'ports', 'bootstrap', 'server', 'commander'],
     'fixture-web': [],
     evaluator: ['contracts'],
 };
@@ -56,7 +59,7 @@ function walk(dir: string): void {
         if (['node_modules', 'dist'].includes(f.name)) continue;
         const file = path.join(dir, f.name);
         if (f.isDirectory()) walk(file);
-        if (file.endsWith('.ts') && !file.endsWith('.test.ts')) files.add(file);
+        if (/\.tsx?$/u.test(file) && !/\.test\.tsx?$/u.test(file)) files.add(file);
         if (f.name === 'package.json') {
             const data: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
             check(
@@ -118,7 +121,8 @@ function inspect(file: string): void {
     for (const name of dependencies(file)) {
         const error = file + ' → ' + name;
         if (name.startsWith('.')) {
-            const target = path.join(path.dirname(file), name).replace(/\.js$/u, '.ts');
+            const source = path.join(path.dirname(file), name).replace(/\.js$/u, '.ts');
+            const target = files.has(source) ? source : source + 'x';
             check(target.startsWith(dir + '/') && files.has(target), error);
             edges.push(target);
         } else if (isBuiltin(name)) {

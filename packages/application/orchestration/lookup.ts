@@ -18,7 +18,7 @@ export type Lookup =
     | { readonly status: 'missing' }
     | { readonly status: 'ambiguous' }
     | { readonly status: 'interrupted' }
-    // The screen did not open, so nothing is known about the record.
+    // At least one screen did not open, so the record may still be there.
     | { readonly status: 'unreadable' };
 
 const pathOf = (url: string) => new URL(url).pathname;
@@ -62,8 +62,10 @@ export class RecordLookup {
             const stopped = outcome.status === 'lost' || this.journal.stop(true, true) !== null;
             return { status: stopped ? 'interrupted' : 'unreadable' };
         }
+        const reading = await navigator.locate(target.marker);
+        if (!reading) return { status: 'unreadable' };
         read?.add(position.state.template);
-        const { matches, regions } = await navigator.locate(target.marker);
+        const { matches, regions } = reading;
         if (matches > 1) return { status: 'ambiguous' };
         const [region] = regions;
         if (matches === 0 || region === undefined) return { status: 'missing' };
@@ -77,11 +79,13 @@ export class RecordLookup {
         read = new Set<string>()
     ): Promise<Lookup> {
         const { role, marker } = target;
+        let status: 'missing' | 'unreadable' = 'missing';
         for (const path of this.places(role, marker, target.path)) {
             const result = await this.#visit(navigator, { role, marker, path }, lease, read);
-            if (result.status !== 'missing' && result.status !== 'unreadable') return result;
+            if (result.status === 'unreadable') status = 'unreadable';
+            else if (result.status !== 'missing') return result;
         }
-        return { status: 'missing' };
+        return { status };
     }
     /** Checks one known screen only, for a record whose place is already recorded. */
     async inspect(navigator: Navigator, item: ResourceRecord): Promise<Lookup> {
@@ -98,8 +102,8 @@ export class RecordLookup {
     async shown(navigator: Navigator, marker: string): Promise<Finding | undefined> {
         const { position } = navigator;
         if (!position) return undefined;
-        const { matches, regions } = await navigator.locate(marker);
-        const [region] = regions;
-        return matches === 1 && region !== undefined ? { position, region } : undefined;
+        const reading = await navigator.locate(marker);
+        const [region] = reading?.regions ?? [];
+        return reading?.matches === 1 && region !== undefined ? { position, region } : undefined;
     }
 }

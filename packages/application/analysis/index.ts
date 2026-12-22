@@ -42,6 +42,7 @@ export class ValidatedModelProvider implements ModelProviderPort {
         const safe = redact(input);
         const candidates = new Set(safe.candidates.map((c) => c.id));
         const known = new Set(safe.knownFeatures.map((f) => f.id));
+        const behind = safe.destinations.flatMap((d) => d.candidates.map((c) => c.id));
         if (candidates.size !== safe.candidates.length || known.size !== safe.knownFeatures.length)
             throw new Error('AMBIGUOUS_MODEL_INPUT');
         if (candidates.size === 0)
@@ -54,7 +55,7 @@ export class ValidatedModelProvider implements ModelProviderPort {
             !distinctSubset(nextActionIds, candidates) ||
             !distinctSubset(claimed, candidates) ||
             !proposals.every((p) => safeClaim(p, known)) ||
-            !safeScenarios(result.data, candidates) ||
+            !safeScenarios(result.data, new Set([...candidates, ...behind])) ||
             !safeDomain(result.data, candidates) ||
             !safeInterpretation(result.data, candidates)
         )

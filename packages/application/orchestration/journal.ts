@@ -61,6 +61,13 @@ const CHECKPOINT_INTERVAL = 20;
 // Each process generation hands out lease epochs above every earlier one.
 const EPOCHS = 1_000_000;
 
+/** Work whose claim ran out, with the attempts that its holder left open. */
+export interface Abandoned {
+    readonly taskKey: string;
+    readonly workerId: string;
+    readonly attempts: readonly Attempt[];
+}
+
 /** Turns results into one atomic commit: domain change, ledger entry, read model and event. */
 export class RunJournal {
     readonly leases: LeaseBook;
@@ -192,13 +199,13 @@ export class RunJournal {
         );
     }
     /** Claims whose worker stopped responding, with the attempts it may have left behind. */
-    expired(): readonly { readonly taskKey: string; readonly attempts: readonly Attempt[] }[] {
+    expired(): readonly Abandoned[] {
         return this.leases.expire(this.now).map((lease) => {
-            const { taskKey } = lease;
+            const { taskKey, workerId } = lease;
             const attempts = this.#open.get(taskKey) ?? [];
             this.#open.delete(taskKey);
             this.runtime.store.release(this.ref, lease, this.runtime.fence);
-            return { taskKey, attempts };
+            return { taskKey, workerId, attempts };
         });
     }
     #checkpoint(kind: RunEvent['kind'], at: number): Checkpoint | undefined {

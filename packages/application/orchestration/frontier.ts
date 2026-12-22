@@ -18,6 +18,7 @@ import type { RunJournal } from './journal.js';
 import type { Navigator } from './navigator.js';
 import type { RequestDesk } from './requests.js';
 import { digest } from './rules.js';
+import { POSTPONED, accountLock } from './scheduler.js';
 
 /** Finds further work once the visible controls are used up: scenarios and missing data. */
 export class Frontier {
@@ -54,7 +55,7 @@ export class Frontier {
                     owned: record.autonomy.resources.markers(),
                     known: record.autonomy.plans.snapshot().map(({ id }) => id),
                     sent: record.writes.controls(),
-                })
+                }).filter((plan) => !record.repeats(plan))
             )
         );
         const changes = added.map((item): LedgerChange => ({ type: 'plan', record: item }));
@@ -73,31 +74,43 @@ export class Frontier {
     async supply(navigator: Navigator): Promise<boolean> {
         const { requirements } = this.journal.record.autonomy;
         for (const item of requirements.open()) {
-            if (item.status !== 'Open') continue;
-            const progress = await this.#provide(navigator, item);
-            if (progress) return true;
+            // Data can still turn up after the user was asked for it. An approval cannot.
+            if (item.status !== 'Open' && isApproval(item)) continue;
+            if (await this.#provide(navigator, item)) return true;
         }
         return false;
     }
     async #provide(navigator: Navigator, item: RequirementRecord): Promise<boolean> {
+        // Another worker may have just created the data and still be confirming it.
+        if (!this.journal.leases.available('', [accountLock(item.role)])) return false;
         const { record } = this.journal;
-        const { requirements, resources } = record.autonomy;
-        const [resource] = resources.snapshot().toReversed();
-        const count = resources.snapshot().length;
+        const count = record.autonomy.resources.snapshot().length;
         if (!this.#available(item) && count > 0 && this.#checked.get(item.id) !== count) {
             this.#checked.set(item.id, count);
             const path = record.pathTo(item.stateId);
             if (path) await navigator.travel(item.role, path);
         }
-        if (this.#available(item)) {
-            const source = resource ? 'synthetic' : 'existing';
-            const satisfied = requirements.satisfy(item.id, source, resource?.id ?? null);
-            await this.journal.commit('PlanChanged', [{ type: 'requirement', record: satisfied }]);
-            return true;
-        }
-        if (this.#creatable(item)) return false;
-        await this.#ask(item);
+        if (this.#available(item)) return this.#satisfy(item);
+        if (item.status === 'Open' && !this.#creatable(item)) await this.#ask(item);
         return false;
+    }
+    async #satisfy({ id }: RequirementRecord): Promise<boolean> {
+        const { requirements, resources, interventions } = this.journal.record.autonomy;
+        // An answer may have settled it while this browser was on its way.
+        const item = requirements.open().find((other) => other.id === id);
+        if (!item) return false;
+        const request =
+            item.requestId === null ? undefined : interventions.get(item.requestId).snapshot();
+        // An answer that is being checked, or that the user postponed, decides on its own.
+        if (request && request.status !== 'Waiting' && request.status !== 'Resolved') return false;
+        const resource = resources.snapshot().at(-1);
+        const source = resource ? 'synthetic' : 'existing';
+        const record = requirements.satisfy(id, source, resource?.id ?? null);
+        const change = { type: 'requirement', record } as const;
+        await (request?.status === 'Waiting'
+            ? this.requests.withdraw(request.id, '탐색 중 필요한 데이터를 화면에서 확인함', change)
+            : this.journal.commit('PlanChanged', [change]));
+        return true;
     }
     #available({ role, actionId, stateId, subject }: RequirementRecord): boolean {
         const { record } = this.journal;
@@ -119,11 +132,13 @@ export class Frontier {
     #creatable(item: RequirementRecord): boolean {
         const { record } = this.journal;
         const supplier = supplierFor(item, record.states.all());
-        return (
-            supplier !== undefined &&
-            record.scheduler.waits(supplier.stateId, supplier.actionId) &&
-            record.scope.isolated
-        );
+        if (!supplier || !record.scope.isolated) return false;
+        const { stateId, actionId } = supplier;
+        // The earlier run has shown what follows, so nobody needs to provide the data now.
+        const known = record.scheduler
+            .heldFor(POSTPONED)
+            .some((entry) => entry.stateId === stateId && entry.actionId === actionId);
+        return known || record.scheduler.waits(stateId, actionId);
     }
     #asked({ role, actionId }: RequirementRecord): InterventionRecord | undefined {
         const { interventions } = this.journal.record.autonomy;

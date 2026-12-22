@@ -113,6 +113,13 @@ export class FileSystemAdapter implements ArtifactStore {
         return evidence;
     }
 
+    async read(input: Evidence): Promise<Uint8Array | undefined> {
+        const { missing, serviceId, runId, path } = await this.check(input);
+        if (missing === true) return undefined;
+        const dir = await directory(this.#root, [serviceId, runId, 'evidence'], false);
+        return readFile(pathsUtil.join(dir, path.slice('evidence/'.length)));
+    }
+
     async check(input: Evidence): Promise<Evidence> {
         const evidence = evidenceSchema.parse(input);
         const { serviceId, runId, path, sha256, bytes, expiresAt } = evidence;

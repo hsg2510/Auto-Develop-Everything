@@ -64,6 +64,12 @@
             "path": "packages/reporting"
         },
         {
+            "path": "apps/server"
+        },
+        {
+            "path": "apps/web"
+        },
+        {
             "path": "apps/cli"
         },
         {

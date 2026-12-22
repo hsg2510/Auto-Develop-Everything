@@ -45,6 +45,22 @@ export class FakeSite {
     /** The next deletion is ignored, and the site cannot be reached right afterwards. */
     failNextDeletion = false;
     unreachable = 0;
+    /** The help page shows its map only to visitors who followed the link. */
+    guided = false;
+    /** The help page offers a report that needs a ticket. Items are called tickets then. */
+    report = false;
+    /** A page that opens only once somebody has granted access. */
+    vault: 'none' | 'closed' | 'open' = 'none';
+    /** More sections that the help page can show, for runs that need much work. */
+    topics = 0;
+    /** Controls that a later version of the service no longer offers. */
+    readonly removed = new Set<string>();
+    /** Where the help page sends a visitor who asks for the hours. */
+    hours: 'text' | 'page' = 'text';
+    /** Every record has a page of its own that changes it. The page ends with the record. */
+    details = false;
+    /** Time that the service takes to find a record again. */
+    lookupMs = 0;
     #writing = 0;
 
     get created(): readonly string[] {
@@ -99,6 +115,8 @@ export class FakeSite {
     }
 }
 
+const pageOf = (name: string) => '/items/' + name.toLowerCase().replaceAll(/[^a-z\d]+/gu, '-');
+
 type Draft = Omit<ActionSpec, 'id' | 'disabled' | 'sensitive' | 'ambiguous'> &
     Partial<Pick<ActionSpec, 'disabled' | 'sensitive'>>;
 type Status = DispatchResult['status'];
@@ -109,6 +127,7 @@ interface Control {
 }
 class FakeBrowser implements BrowserPort {
     #url = '/';
+    #followed = false;
     #name = '';
     #open = new Set<string>();
     #session: SessionRef | undefined;
@@ -124,16 +143,13 @@ class FakeBrowser implements BrowserPort {
         }
         this.#session = session;
         this.#go(new URL(url).pathname);
+        this.#followed = false;
     }
     async observe(): Promise<Observation> {
         await delay(this.site.latencyMs);
         this.#revision = randomUUID();
         const wall = this.#url === '/desk' && !this.#signedIn();
-        const access = this.#signedIn()
-            ? ({ kind: 'signed-in' } as const)
-            : wall
-              ? ({ kind: 'login-required', loginUrl: origin + '/login' } as const)
-              : ({ kind: 'anonymous', loginUrl: origin + '/login' } as const);
+        const notices = this.#notices();
         return {
             revision: this.#revision,
             url: origin + this.#url,
@@ -143,25 +159,38 @@ class FakeBrowser implements BrowserPort {
             summary: '',
             stable: true,
             network: [],
-            actions: this.#controls().map(({ spec }) => spec),
-            access,
-            ...(this.#url === '/help' && this.site.archive === 'pending'
-                ? { notices: ['Administrator approval is required.'] }
-                : {}),
+            actions: this.#offered().map(({ spec }) => spec),
+            access: this.#access(wall),
+            ...(notices.length > 0 ? { notices } : {}),
         };
+    }
+    #access(wall: boolean): Observation['access'] {
+        if (this.#url === '/vault' && this.site.vault === 'closed') return { kind: 'forbidden' };
+        if (this.#signedIn()) return { kind: 'signed-in' };
+        return { kind: wall ? 'login-required' : 'anonymous', loginUrl: origin + '/login' };
+    }
+    #notices(): readonly string[] {
+        if (this.#url !== '/help') return [];
+        return [
+            ...(this.site.archive === 'pending' ? ['Administrator approval is required.'] : []),
+            ...(this.site.report && this.site.remaining.length === 0
+                ? ['Create a ticket first.']
+                : []),
+        ];
     }
     async screenshot(): Promise<undefined> {
         await delay(0);
     }
-    locate(marker: string): Promise<MarkerReading> {
-        const regions =
-            this.#url === '/items'
-                ? this.site.items.map(({ name }) => name).filter((name) => name.includes(marker))
-                : [];
-        return Promise.resolve({ matches: regions.length, regions });
+    async locate(marker: string): Promise<MarkerReading> {
+        await delay(this.site.lookupMs);
+        const names = this.site.items.map(({ name }) => name);
+        const listed =
+            this.#url === '/items' ? names : names.filter((n) => pageOf(n) === this.#url);
+        const regions = listed.filter((name) => name.includes(marker));
+        return { matches: regions.length, regions };
     }
     async dispatch(spec: ActionSpec, permit: Permit): Promise<DispatchResult> {
-        const control = this.#controls().find((item) => item.spec.id === spec.id);
+        const control = this.#offered().find((item) => item.spec.id === spec.id);
         if (!control || permit.revision !== this.#revision)
             return { status: 'rejected', reason: 'stale-target' };
         await delay(this.site.latencyMs);
@@ -176,6 +205,7 @@ class FakeBrowser implements BrowserPort {
     }
     #go(url: string): void {
         this.#url = url;
+        this.#followed = true;
         this.#name = '';
         this.#open = new Set();
     }
@@ -196,32 +226,48 @@ class FakeBrowser implements BrowserPort {
     #toggle(name: string, disabled = false): Control {
         const draft = { name, kind: 'click', role: 'button', context: 'main' } as const;
         return this.#control({ ...draft, disabled }, () => {
-            this.#open.add(name + ' text');
+            if (name === 'Show hours' && this.site.hours === 'page') this.#go('/hours');
+            else this.#open.add(name + ' text');
             return sent;
         });
+    }
+    #offered(): readonly Control[] {
+        return this.#controls().filter(({ spec }) => !this.site.removed.has(spec.name));
     }
     #controls(): readonly Control[] {
         const links = [
             this.#link('Items', '/items'),
             this.#link('Help', '/help'),
             this.#link('Desk', '/desk'),
+            ...(this.site.vault === 'none' ? [] : [this.#link('Vault', '/vault')]),
         ];
+        if (this.#url === '/vault')
+            return this.site.vault === 'open' ? [...links, this.#toggle('Show ledger')] : links;
         if (this.#url === '/help')
             return [
                 ...links,
                 this.#toggle('Show hours'),
-                this.#toggle('Show map'),
+                ...(this.site.guided && !this.#followed ? [] : [this.#toggle('Show map')]),
                 ...(this.site.archive === 'none'
                     ? []
                     : [this.#toggle('Open archive', this.site.archive === 'pending')]),
+                ...Array.from({ length: this.site.topics }, (_, index) =>
+                    this.#toggle('Show topic ' + String.fromCodePoint(65 + index))
+                ),
+                ...(this.site.report
+                    ? [this.#toggle('Open report', this.site.remaining.length === 0)]
+                    : []),
             ];
         if (this.#url === '/desk')
             return this.#signedIn() ? [...links, this.#toggle('Show shifts')] : links;
+        const own = this.site.items.find(({ name }) => pageOf(name) === this.#url);
+        if (own) return [...links, this.#update(own, 'section Item / row ' + own.name)];
         const items = this.#url === '/items' && (this.#signedIn() || !this.site.privateItems);
         return items ? [...links, ...this.#form(), ...this.#rows()] : links;
     }
     #form(): readonly Control[] {
-        const context = 'form New item';
+        const noun = this.site.report ? 'ticket' : 'item';
+        const context = 'form New ' + noun;
         const field = {
             name: 'Item name',
             kind: 'fill',
@@ -232,7 +278,7 @@ class FakeBrowser implements BrowserPort {
             context,
         } as const;
         const submit = {
-            name: 'Create item',
+            name: 'Create ' + noun,
             kind: 'click',
             role: 'button',
             submit: true,
@@ -260,21 +306,33 @@ class FakeBrowser implements BrowserPort {
         this.site.expireNext = false;
         return loss === 'after' ? 'unknown' : 'sent';
     }
+    #update(item: Item, context: string): Control {
+        const button = { kind: 'click', role: 'button', context } as const;
+        return this.#control(
+            { ...button, name: 'Update status', disabled: item.done },
+            async () => {
+                await this.site.write(() => {
+                    item.done = true;
+                    this.site.log.push('update ' + item.name);
+                });
+                return sent;
+            }
+        );
+    }
     #rows(): readonly Control[] {
         return this.site.items.flatMap((item) => {
             const context = 'section Items / row ' + item.name;
             const button = { kind: 'click', role: 'button', context } as const;
+            const link = this.#control(
+                { ...button, name: 'Open', role: 'link', href: origin + pageOf(item.name) },
+                () => {
+                    this.#go(pageOf(item.name));
+                    return sent;
+                }
+            );
             return [
-                this.#control(
-                    { ...button, name: 'Update status', disabled: item.done },
-                    async () => {
-                        await this.site.write(() => {
-                            item.done = true;
-                            this.site.log.push('update ' + item.name);
-                        });
-                        return sent;
-                    }
-                ),
+                ...(this.site.details ? [link] : []),
+                this.#update(item, context),
                 this.#control({ ...button, name: 'Delete' }, async () => {
                     if (this.site.failNextDeletion) {
                         this.site.failNextDeletion = false;

@@ -12,7 +12,9 @@ import { RecoveryDesk } from './recovery.js';
 import { RequestDesk } from './requests.js';
 import { RequestResolver } from './resolver.js';
 import { ExplorationRules } from './rules.js';
+import { POSTPONED } from './scheduler.js';
 import { SessionDesk } from './sessions.js';
+import { Shortcuts } from './shortcuts.js';
 import { Worker } from './worker.js';
 import { RecordLookup } from './lookup.js';
 import { WriteDesk } from './writes.js';
@@ -57,11 +59,14 @@ export class ExplorationOrchestrator {
         this.#desks = { requests, sessions, writes, resolver, frontier };
         this.#lookup = lookup;
         this.#cleanup = new CleanupDesk(journal, lookup);
-        const rules = new ExplorationRules(journal, requests);
-        const analyst = new Analyst(journal);
+        const aids = {
+            rules: new ExplorationRules(journal, requests),
+            analyst: new Analyst(journal),
+            shortcuts: new Shortcuts(record),
+        };
         const hire = (index: number) => {
             const id = 'w' + String(index + 1);
-            const navigator = new Navigator(id, runtime.browser(), journal, rules, analyst);
+            const navigator = new Navigator(id, runtime.browser(), journal, aids);
             return new Worker(id, navigator, journal, { sessions, writes });
         };
         this.#lead = hire(0);
@@ -141,7 +146,9 @@ export class ExplorationOrchestrator {
             await this.#cleanup.run(this.#lead.navigator);
         } else await this.#cleanup.keep('cleanup-disabled');
         // Removing its own records can leave nothing behind that still waits.
-        const pending = this.record.scheduler.pending().length > 0;
+        const pending = this.record.scheduler
+            .pending()
+            .some(({ reason: why }) => why !== POSTPONED);
         const final = reason === 'Waiting' && !pending ? 'Exhausted' : reason;
         await this.#journal.commit('RunFinished', [
             ...this.#summaries(),

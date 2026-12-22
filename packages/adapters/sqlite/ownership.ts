@@ -123,12 +123,13 @@ export function requireLease(db: DatabaseSync, ref: RunRef, lease: Lease): void 
     if (!row) throw new Error('Stale lease');
 }
 
-const overview = `SELECT r.service_id,r.id,r.revision,r.stopped,c.status,
+/** Status and owner of runs, to be narrowed by a condition. */
+export const overview = `SELECT r.service_id,r.id,r.revision,r.stopped,c.status,
     o.owner_id,o.epoch,o.lease_until,o.relinquished
     FROM run r LEFT JOIN run_control c ON c.service_id=r.service_id AND c.run_id=r.id
     LEFT JOIN run_owner o ON o.service_id=r.service_id AND o.run_id=r.id`;
 
-function describe(row: Row): RunOverview {
+export function describe(row: Row): RunOverview {
     const idle = row['status'] === null ? 'Unsupported' : runStatusSchema.parse(row['status']);
     return {
         serviceId: readText(row, 'service_id'),

@@ -60,8 +60,10 @@ export class Worker {
                 ? (after: UIState, attempt: Done['attempt']) =>
                       experiment(this.journal, { state, action }, after, attempt)
                 : undefined;
+        // Only a request that was answered brings finished work back.
+        const again = !input && this.journal.record.explored(task.actionId, task.stateId);
         const outcome = await this.navigator.act(task.actionId, {
-            kind: 'explore',
+            kind: again ? 'replay' : 'explore',
             settles: task.key,
             input,
             lease,
@@ -131,11 +133,23 @@ export class Worker {
         await this.journal.commit('PlanChanged', begun, lease);
         const blocked = await this.navigator.restore(task, lease);
         const changes: Done[] = [];
-        const reason = blocked
-            ? this.#reason(blocked)
-            : await this.#steps(work, id, (done) => changes.push(done));
+        const reason =
+            blocked && !this.#startable(task)
+                ? this.#reason(blocked)
+                : await this.#steps(work, id, (done) => changes.push(done));
         if (reason !== undefined) await this.#block(work, id, reason);
         for (const done of changes) await this.#confirm(work, done);
+    }
+    /** The page may look different by now. A plan only needs its first control to be there. */
+    #startable({ stateId, actionId }: Work['task']): boolean {
+        const now = this.navigator.position?.state;
+        const start = this.journal.record.states.get(stateId);
+        return (
+            now !== undefined &&
+            now.template === start?.template &&
+            now.role === start.role &&
+            now.observation.actions.some((a) => a.id === actionId && !a.disabled)
+        );
     }
     #reason(outcome: Outcome): string {
         return outcome.status === 'held' || outcome.status === 'uncertain'

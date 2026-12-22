@@ -24,6 +24,9 @@
         },
         {
             "path": "../../domain/exploration"
+        },
+        {
+            "path": "../../domain/knowledge"
         }
     ]
 }

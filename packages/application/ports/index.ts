@@ -3,6 +3,7 @@ import type {
     AnalysisDraft,
     Attempt,
     Checkpoint,
+    Comparison,
     Decision,
     Effect,
     Evidence,
@@ -10,6 +11,7 @@ import type {
     Format,
     InputChoice,
     InterventionKind,
+    InterventionRecord,
     Lease,
     LedgerEntry,
     LoginPlan,
@@ -18,7 +20,9 @@ import type {
     ReportFile,
     ReportView,
     ResumeRequest,
+    RunCard,
     RunCommand,
+    RunDetail,
     RunEvent,
     RunStatus,
     RunSummary,
@@ -110,10 +114,16 @@ export interface CredentialSource {
         login: LoginPlan
     ): { readonly id: string; readonly secret: string } | undefined;
 }
+type AnalysisCandidate = Pick<ActionSpec, 'id' | 'name' | 'role' | 'context' | 'kind'>;
 export interface AnalysisInput {
     readonly serviceId: string;
     readonly stateId: string;
-    readonly candidates: readonly Pick<ActionSpec, 'id' | 'name' | 'role' | 'context' | 'kind'>[];
+    readonly candidates: readonly AnalysisCandidate[];
+    /** Further controls behind a candidate link that was followed before. Only scenarios use them. */
+    readonly destinations: readonly {
+        readonly via: string;
+        readonly candidates: readonly AnalysisCandidate[];
+    }[];
     /** The context decides whether a name may be sent. It is never sent itself. */
     readonly knownFeatures: readonly { id: string; name: string; context?: string | undefined }[];
     readonly changes: readonly string[];
@@ -180,9 +190,20 @@ export interface RunStore extends UnitOfWork {
     claim(ref: RunRef, lease: Lease, fence: Fence): void;
     release(ref: RunRef, lease: Lease, fence: Fence): void;
     load(serviceId: string, runId: string): ReportView;
-    events(serviceId: string, runId: string): readonly RunEvent[];
+    /** Committed events in order, optionally only those after a sequence number. */
+    events(serviceId: string, runId: string, after?: number): readonly RunEvent[];
     history(ref: RunRef): RunHistory;
     close(): void;
+}
+/** A stored run without the judgement whether its owner is still alive. */
+export type RunListing = Omit<RunCard, 'status' | 'active'> & RunOverview;
+/** Fast answers about all runs. Nothing here reads the contents of a run as a whole. */
+export interface RunCatalog {
+    // Newest first.
+    list(): readonly RunListing[];
+    listing(runId: string): RunListing;
+    requests(ref: RunRef): readonly InterventionRecord[];
+    featureIds(ref: RunRef): readonly string[];
 }
 /** Ownership and cross-process requests, separate from the run contents. */
 export interface RunControl {
@@ -217,6 +238,8 @@ export interface ArtifactStore {
         capturedAt: number;
     }): Promise<Evidence>;
     check(evidence: Evidence): Promise<Evidence>;
+    /** The stored bytes, or undefined when the file is gone, damaged or expired. */
+    read(evidence: Evidence): Promise<Uint8Array | undefined>;
     publish(
         serviceId: string,
         runId: string,
@@ -233,14 +256,35 @@ export interface Clock {
     now(): number;
 }
 
+/** A run that has stored its first step. `done` settles when the process stops working on it. */
+export interface Launched {
+    readonly ref: RunRef;
+    readonly done: Promise<Receipt>;
+}
 export interface StartExploration {
     execute(request: ExploreRequest, signal?: AbortSignal): Promise<Receipt>;
+    launch(request: ExploreRequest, signal?: AbortSignal): Promise<Launched>;
 }
 export interface BuildReport {
     execute(serviceId: string, runId: string, formats: readonly Format[]): Promise<Receipt>;
 }
 export interface ResumeExploration {
     execute(request: ResumeRequest, signal?: AbortSignal): Promise<Receipt>;
+    launch(request: ResumeRequest, signal?: AbortSignal): Promise<Launched>;
+}
+/** Reads stored runs. Never changes one. */
+export interface BrowseRuns {
+    list(): readonly RunCard[];
+    detail(runId: string): RunDetail;
+    // Without the text that identifies the account.
+    view(ref: RunRef): ReportView;
+    // Without a base, the previous run with the same target is used.
+    compare(serviceId: string, headRunId: string, baseRunId?: string): Comparison;
+    evidence(ref: RunRef, evidenceId: string): Promise<StoredEvidence | undefined>;
+}
+export interface StoredEvidence {
+    readonly evidence: Evidence;
+    readonly data: Uint8Array;
 }
 /** Works on a live run through its owner, and on a stopped one directly. */
 export interface StopExploration {

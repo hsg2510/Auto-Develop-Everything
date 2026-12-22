@@ -14,7 +14,8 @@ import {
     type Continuation,
     type Plan,
 } from '@ade/orchestration';
-import type { RunOverview, TargetGuard } from '@ade/ports';
+import type { RunObserver, RunOverview, TargetGuard } from '@ade/ports';
+import type { BaselineFinder } from './baselines.js';
 import type { RunOwnership } from './ownership.js';
 import type { RunDependencies } from './start.js';
 
@@ -23,6 +24,7 @@ export interface NextStep {
     readonly explore: boolean;
     readonly change?: Pick<ResumeRequest, 'mode' | 'allow'>;
     readonly signal: AbortSignal;
+    readonly observer?: RunObserver;
 }
 // Replaying the ledger applies every amendment again, so it has to start before the first one.
 function original(scope: Scope, amendments: AutonomyView['amendments']): Scope {
@@ -33,7 +35,7 @@ function original(scope: Scope, amendments: AutonomyView['amendments']): Scope {
     }
     return { ...scope, allow };
 }
-function planOf(view: ReportView, change: NextStep['change']): Plan {
+function planOf(view: ReportView, change: NextStep['change'], baselines: BaselineFinder): Plan {
     const { autonomy, scope, serviceId, runId, url, profile, strategy } = view;
     if (!autonomy) throw new Error('Run cannot be resumed');
     return {
@@ -46,6 +48,9 @@ function planOf(view: ReportView, change: NextStep['change']): Plan {
         mode: change?.mode ?? autonomy.mode,
         login: autonomy.login,
         cleanup: autonomy.cleanup ?? true,
+        baseline: autonomy.baseline
+            ? baselines.load({ serviceId, runId: autonomy.baseline.runId })
+            : null,
     };
 }
 function amendments(scope: Scope, wanted: readonly Effect[] | undefined) {
@@ -72,7 +77,8 @@ export class RunContinuation {
     constructor(
         private readonly deps: RunDependencies,
         private readonly guard: TargetGuard,
-        private readonly ownership: RunOwnership
+        private readonly ownership: RunOwnership,
+        private readonly baselines: BaselineFinder
     ) {}
     async execute(run: RunOverview, step: NextStep): Promise<void> {
         const cause = causes[run.status];
@@ -90,6 +96,7 @@ export class RunContinuation {
             await this.guard.check(new URL(url), true);
             const orchestrator = new ExplorationOrchestrator(record, {
                 ...this.deps,
+                observers: [...this.deps.observers, ...(step.observer ? [step.observer] : [])],
                 fence,
                 signal,
             });
@@ -100,7 +107,7 @@ export class RunContinuation {
         const { store } = this.deps;
         const view = store.load(run.serviceId, run.runId);
         const history = store.history(run);
-        const plan = planOf(view, step.change);
+        const plan = planOf(view, step.change, this.baselines);
         const found = reconstruct(plan, view.run, history);
         assertMatches(found.record, { ...view, ...modeOf(view, plan) });
         const continuation: Continuation = {

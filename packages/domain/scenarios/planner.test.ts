@@ -274,6 +274,56 @@ describe('model proposals', () => {
     ])('refuses %s', (_, actionIds, goal, stateId) => {
         expect(propose(actionIds, goal, stateId)).toEqual([]);
     });
+    describe('across screens', () => {
+        const link = (id: string) =>
+            control(id, id, { role: 'link', href: 'https://example.test/' + id });
+        const start = screen('start', [link('guide'), link('news'), control('open', '열기')]);
+        const guide = screen('guide', [link('news'), control('hours', '운영 시간')]);
+        const other = screen('other', [link('guide')]);
+        const states = [start, guide, other];
+        const across = (actionIds: string[], transitions = [edge('start', 'guide', 'guide')]) =>
+            plans({
+                states,
+                transitions,
+                proposals: [{ goal: '운영 시간을 확인한다', actionIds, stateId: 'start' }],
+            });
+        it('continues with a control of the page behind a known link', () => {
+            expect(across(['guide', 'hours'])).toMatchObject([
+                {
+                    origin: 'model',
+                    steps: [
+                        { actionId: 'guide', stateId: 'start' },
+                        { actionId: 'hours', stateId: 'guide' },
+                    ],
+                },
+            ]);
+        });
+        it('knows a link that was followed from another page', () => {
+            const [plan] = across(['guide', 'hours'], [edge('other', 'guide', 'guide')]);
+            expect(plan?.steps.map(({ stateId }) => stateId)).toEqual(['start', 'guide']);
+        });
+        it('drops steps that the page behind the link does not offer', () => {
+            expect(across(['guide', 'open'])).toEqual([]);
+            expect(across(['guide', 'news'])).toHaveLength(1);
+        });
+        it('makes one plan for all variants of a page', () => {
+            const variant = { ...start, id: 'variant' };
+            const proposal = { goal: '운영 시간을 확인한다', actionIds: ['guide', 'hours'] };
+            const made = plans({
+                states: [...states, variant],
+                transitions: [edge('start', 'guide', 'guide')],
+                proposals: [
+                    { ...proposal, stateId: 'start' },
+                    { ...proposal, stateId: 'variant' },
+                ],
+            });
+            expect(made.map(({ steps }) => steps[0]?.stateId)).toEqual(['start']);
+        });
+        it('waits until the page behind the link is known', () => {
+            expect(across(['news', 'open'])).toEqual([]);
+            expect(across(['open', 'news'])).toHaveLength(1);
+        });
+    });
     it('does not repeat a plan that a rule already made', () => {
         const proposals = [
             { goal: '작업 추가', actionIds: ['title', 'memo', 'save'], stateId: 'form' },

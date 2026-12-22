@@ -8,14 +8,17 @@ import type {
     BuildReport,
     LoginAssistPort,
     ModelProviderPort,
+    RunCatalog,
     RunObserver,
     TargetGuard,
 } from '@ade/ports';
 import { FeatureMapAgentFacade, type RunCommands } from '@ade/sdk';
 import {
+    BaselineFinder,
     BuildReportHandler,
     ResolveRequestHandler,
     ResumeExplorationHandler,
+    RunBrowser,
     RunContinuation,
     RunInspector,
     RunOwnership,
@@ -69,17 +72,21 @@ interface Shared {
     readonly report: BuildReport;
     readonly guard: TargetGuard;
     readonly ownership: RunOwnership;
+    readonly baselines: BaselineFinder;
+    readonly catalog: RunCatalog;
 }
-function commandsFor({ deps, report, guard, ownership }: Shared): RunCommands {
-    const { store, control, clock } = deps;
+function commandsFor(parts: Shared): RunCommands {
+    const { deps, report, guard, ownership, baselines, catalog } = parts;
+    const { store, control, clock, files } = deps;
     const inspector = new RunInspector(store, control, ownership);
-    const continuation = new RunContinuation(deps, guard, ownership);
+    const continuation = new RunContinuation(deps, guard, ownership, baselines);
     const shared = { control, ownership, inspector, continuation, report, clock };
     return {
         resume: new ResumeExplorationHandler(shared),
         stop: new StopExplorationHandler(shared),
         requests: inspector,
         resolve: new ResolveRequestHandler(shared),
+        browse: new RunBrowser(store, catalog, files, ownership, baselines),
     };
 }
 export function createAgent(options: AgentOptions = {}): FeatureMapAgentFacade {
@@ -103,7 +110,9 @@ export function createAgent(options: AgentOptions = {}): FeatureMapAgentFacade {
     };
     const ownership = new RunOwnership(store, new ProcessIdentity(), clock);
     const report = new BuildReportHandler(store, files, new ReportBundleRenderer());
-    const start = new StartExplorationHandler(deps, guard, ownership, report);
-    const commands = commandsFor({ deps, report, guard, ownership });
+    const baselines = new BaselineFinder(store, store);
+    const start = new StartExplorationHandler(deps, guard, ownership, report, baselines);
+    const shared = { deps, report, guard, ownership, baselines, catalog: store };
+    const commands = commandsFor(shared);
     return new FeatureMapAgentFacade(start, report, store, commands, () => browsers.close());
 }

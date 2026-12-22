@@ -1,10 +1,10 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Decision, RunCommand, StopReason } from '@ade/contracts';
 import type { Frontier } from './frontier.js';
-import type { RunJournal, Work } from './journal.js';
+import type { Abandoned, RunJournal, Work } from './journal.js';
 import type { RequestDesk } from './requests.js';
 import type { RequestResolver } from './resolver.js';
-import { isMutation, type Task } from './scheduler.js';
+import { POSTPONED, accountLock, isMutation, type Task } from './scheduler.js';
 import type { Desks, Worker } from './worker.js';
 
 export type Ending =
@@ -31,6 +31,8 @@ export class WorkerPool {
     #closing = false;
     readonly #answers: Answer[] = [];
     #answering = false;
+    // Workers whose lost change is still being looked up by somebody else.
+    readonly #abandoned = new Set<string>();
     #deepening = false;
     #deepenedAt = -1;
     #wake = signal();
@@ -88,7 +90,7 @@ export class WorkerPool {
     async #next(worker: Worker): Promise<Work | undefined> {
         const { scheduler } = this.journal.record;
         for (;;) {
-            if (this.#closing) {
+            if (this.#closing || this.#abandoned.has(worker.id)) {
                 await this.#idle();
                 continue;
             }
@@ -139,6 +141,8 @@ export class WorkerPool {
     async #extend(worker: Worker): Promise<boolean> {
         // Without anything new since the last attempt, the workers would take turns for ever.
         if (this.#deepening || this.#deepenedAt === this.#sequence) return false;
+        // The change that is being looked up may be the data that seems to be missing.
+        if (this.#abandoned.size > 0) return false;
         this.#deepening = true;
         try {
             return await this.#occupied(async () => this.#deepen(worker));
@@ -159,12 +163,20 @@ export class WorkerPool {
             claimable: (item) =>
                 sessions.ready(item.role) && leases.available(item.key, this.#locks(item)),
             doubt: this.#doubt(),
+            crowded: this.#crowded(),
         });
         return task && this.journal.claim(worker.id, task, this.#locks(task));
     }
     // One change at a time per account. Reading never waits.
     #locks(task: Task): readonly string[] {
-        return isMutation(task.effect) ? ['account:' + task.role] : [];
+        return isMutation(task.effect) ? [accountLock(task.role)] : [];
+    }
+    #crowded(): (task: Task) => boolean {
+        const { scheduler, states } = this.journal.record;
+        const page = ({ stateId, role }: Task) =>
+            role + ' ' + (states.get(stateId)?.template ?? '');
+        const taken = new Set(scheduler.active().map((task) => page(task)));
+        return (task) => taken.has(page(task));
     }
     #doubt(): ((task: Task) => number) | undefined {
         const { scheduler, map } = this.journal.record;
@@ -188,7 +200,8 @@ export class WorkerPool {
             else this.#end({ type: 'wait' });
             return;
         }
-        const reason = halted ?? (scheduler.pending().length > 0 ? 'Waiting' : 'Exhausted');
+        const waiting = scheduler.pending().some(({ reason }) => reason !== POSTPONED);
+        const reason = halted ?? (waiting ? 'Waiting' : 'Exhausted');
         this.#end({ type: 'finish', reason });
     }
     /** Keeps the process open for answers. The active clock stands still meanwhile. */
@@ -205,10 +218,20 @@ export class WorkerPool {
 
     async #intake(worker: Worker): Promise<void> {
         this.#collect();
+        await this.#recover(worker);
         await this.desks.frontier.askApprovals();
         await this.#answer(worker);
-        for (const lease of this.journal.expired())
-            await this.#occupied(async () => this.#recoverLease(worker, lease));
+    }
+    /** The previous holder may come back at any time, but not before its attempts are closed. */
+    async #recover(worker: Worker): Promise<void> {
+        const leases = this.journal.expired();
+        for (const { workerId } of leases) this.#abandoned.add(workerId);
+        try {
+            for (const lease of leases)
+                await this.#occupied(async () => this.#recoverLease(worker, lease));
+        } finally {
+            for (const { workerId } of leases) this.#abandoned.delete(workerId);
+        }
     }
     /** Stopping takes effect at once. Answers wait for their turn. */
     #collect(): void {
@@ -260,4 +283,3 @@ export class WorkerPool {
         await this.journal.commit('TaskSettled', [{ type: 'settled', settles }]);
     }
 }
-type Abandoned = ReturnType<RunJournal['expired']>[number];

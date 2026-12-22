@@ -14,6 +14,7 @@ const input: AnalysisInput = {
     serviceId: 'svc-X',
     stateId: 's1',
     candidates: [action],
+    destinations: [],
     knownFeatures: [{ id: 'f1', name: 'Move item' }],
     changes: ['이동 https://example.test/private · + user@example.test'],
 };
@@ -89,6 +90,49 @@ it('sends no name of a record, because it may be the name of a person', async ()
         { id: 'f3', name: 'Customers' },
     ]);
     expect(JSON.stringify(sent)).not.toMatch(/홍길동|Jane/u);
+});
+it('applies the same rules to the controls behind a link', async () => {
+    const model = { propose: vi.fn((_input: AnalysisInput) => Promise.resolve(answer)) };
+    const behind = (id: string, name: string, context = 'nav') => ({
+        ...action,
+        id,
+        name,
+        context,
+    });
+    const mixed = {
+        ...input,
+        candidates: [action, behind('mail', 'test@example.test')],
+        destinations: [
+            {
+                via: 'c1',
+                candidates: [
+                    behind('d1', 'Opening hours', 'section Visit / form Dates'),
+                    behind('d2', '홍길동', 'section 고객 / tr 홍길동'),
+                    behind('d3', '인증번호 123456'),
+                ],
+            },
+            { via: 'mail', candidates: [behind('d4', 'Help')] },
+            { via: 'c1', candidates: [behind('d5', 'password')] },
+        ],
+    };
+    await new ValidatedModelProvider(model).propose(mixed);
+    expect(model.propose.mock.calls[0]?.[0].destinations).toEqual([
+        { via: 'c1', candidates: [behind('d1', 'Opening hours', 'section / form')] },
+    ]);
+});
+it('lets only a scenario continue on the page behind a link', async () => {
+    const hours = { ...action, id: 'd1', name: 'Opening hours', context: 'nav' };
+    const wider = { ...input, destinations: [{ via: 'c1', candidates: [hours] }] };
+    const scenarios = [{ goal: '운영 시간을 확인한다', actionIds: ['c1', 'd1'] }];
+    await expect(provider({ ...answer, scenarios }).propose(wider)).resolves.toMatchObject({
+        scenarios,
+    });
+    await expect(provider({ ...answer, scenarios }).propose(input)).rejects.toThrow(
+        'UNTRUSTED_PROPOSAL'
+    );
+    await expect(provider({ ...answer, nextActionIds: ['d1'] }).propose(wider)).rejects.toThrow(
+        'UNTRUSTED_PROPOSAL'
+    );
 });
 it('does not send an empty or ambiguous observation', async () => {
     const model = { propose: vi.fn(() => Promise.resolve(answer)) };

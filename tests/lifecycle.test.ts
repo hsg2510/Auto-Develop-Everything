@@ -280,6 +280,58 @@ describe('damaged or changed conditions', () => {
     });
 });
 
+function links(view: ReportView): ReadonlySet<string> {
+    const actions = view.states.flatMap(({ observation }) => observation.actions);
+    return new Set(actions.flatMap(({ id, href }) => (href === undefined ? [] : [id])));
+}
+function missed(view: ReportView): readonly Attempt[] {
+    return view.attempts.filter(({ reason }) => reason === 'shortcut-mismatch');
+}
+describe('returning to a screen', () => {
+    const reading = { allow: ['input'], maxActions: 400, profile: 'quick' } as const;
+    it('opens the address of a known link instead of clicking through every page', async () => {
+        await using lab = await Lab.create();
+        const process = lab.process();
+        const view = process.view(await process.explore(reading));
+        const known = links(view);
+        const back = view.attempts.filter(({ kind }) => kind === 'restore');
+        expect(back.some(({ actionId }) => known.has(actionId))).toBe(true);
+        expect(back.every(({ from }) => from === null)).toBe(true);
+        const again = view.attempts.filter((a) => a.kind === 'replay' && known.has(a.actionId));
+        // Only the way that ended at the login wall is walked once more after signing in.
+        expect(again.map(({ actionId }) => actionId)).toEqual([used(view, 'Desk')[0]?.actionId]);
+        expect(missed(view)).toEqual([]);
+    });
+    it('takes the full way where a page depends on how it was reached', async () => {
+        await using lab = await Lab.create();
+        lab.site.guided = true;
+        const process = lab.process();
+        const view = process.view(await process.explore(reading));
+        expect(used(view, 'Show map').length).toBeGreaterThan(0);
+        // One visit per role is enough to learn that the address alone does not lead there.
+        const roles = missed(view).map(({ role }) => role ?? 'guest');
+        expect(roles.length).toBeGreaterThan(0);
+        expect(roles).toHaveLength(new Set(roles).size);
+        expect(missed(view).every((a) => a.evidenceIds.length === 0)).toBe(true);
+        // The screen without the map belongs to no recorded way, so it is no finding.
+        const help = view.states.filter(({ template }) => template === '/help');
+        const maps = help.map((s) => s.observation.actions.some((a) => a.name === 'Show map'));
+        expect(maps).not.toContain(false);
+    });
+    it('accepts a page that changed since, once the full way shows the same', async () => {
+        await using lab = await Lab.create();
+        const runId = await killed(lab, 30);
+        lab.site.renamed.set('Show hours', 'Show times');
+        const view = await finish(lab, { runId, allow: ['input'] });
+        const [first] = missed(view);
+        if (!first) throw new Error('No direct visit saw the changed page');
+        const later = view.attempts.slice(view.attempts.indexOf(first) + 1);
+        const direct = later.filter((a) => a.kind === 'restore' && a.actionId === first.actionId);
+        expect(direct.map(({ status }) => status)).toContain('Observed');
+        expect(used(view, 'Show times').length).toBeGreaterThan(0);
+    });
+});
+
 describe('parallel workers', () => {
     it('share one budget, never overlap changes and divide the work', async () => {
         await using lab = await Lab.create();
@@ -310,7 +362,7 @@ describe('parallel workers', () => {
                 },
             },
         });
-        const request = { workers: 4, maxActions: 100, ai: true, profile: 'quick' } as const;
+        const request = { workers: 4, maxActions: 65, ai: true, profile: 'quick' } as const;
         const view = process.view(await process.explore(request));
         expect(view.run.stopReason).toBe('ActionLimit');
         expect(view.autonomy?.plans).toContainEqual(
@@ -320,6 +372,36 @@ describe('parallel workers', () => {
             .filter(({ kind, status }) => kind === 'explore' && status === 'Observed')
             .map((a) => [a.from, a.actionId, a.role, a.input?.partition].join('/'));
         expect(work).toHaveLength(new Set(work).size);
+    });
+    it('carry a suggested scenario from one page to the next', async () => {
+        await using lab = await Lab.create();
+        lab.site.latencyMs = 3;
+        const goal = 'Look up the opening hours';
+        const process = lab.process({
+            model: {
+                propose: ({ candidates, destinations }) => {
+                    const link = candidates.find(({ name }) => name === 'Help');
+                    const behind = destinations.find(({ via }) => via === link?.id)?.candidates;
+                    const hours = behind?.find(({ name }) => name === 'Show hours');
+                    const steps = link && hours ? [link.id, hours.id] : [];
+                    const scenarios = steps.length > 0 ? [{ goal, actionIds: steps }] : [];
+                    return Promise.resolve({ proposals: [], nextActionIds: [], scenarios });
+                },
+            },
+        });
+        const request = { workers: 2, maxActions: 200, ai: true, profile: 'quick' } as const;
+        const view = process.view(await process.explore(request));
+        const plan = view.autonomy?.plans.find((item) => item.goal === goal);
+        expect(plan).toMatchObject({
+            origin: 'model',
+            status: 'Completed',
+            steps: [{ name: 'Help' }, { name: 'Show hours' }],
+        });
+        const [first, second] = plan?.steps.map(
+            ({ stateId }) => view.states.find(({ id }) => id === stateId)?.template
+        ) ?? ['', ''];
+        expect(first).not.toBe('/help');
+        expect(second).toBe('/help');
     });
     it('stop exactly at the global limit', async () => {
         await using lab = await Lab.create();
@@ -358,5 +440,97 @@ describe('parallel workers', () => {
         expect(used(view, 'Show map').length).toBeGreaterThan(0);
         expect(view.run.used).toBe(view.attempts.length);
         expect(lab.site.created).toHaveLength(1);
+    });
+    it('let a worker return while another one still looks its change up', async () => {
+        await using lab = await Lab.create();
+        let returned = 0;
+        const browser = lab.site.browser.bind(lab.site);
+        lab.site.browser = () => {
+            const page = browser();
+            const dispatch = page.dispatch.bind(page);
+            page.dispatch = async (spec, permit) => {
+                const result = await dispatch(spec, permit);
+                if (spec.name !== 'Create item' || returned > 0) return result;
+                // The lookup by another worker starts after 150 ms and takes longer than this.
+                lab.site.lookupMs = 600;
+                await delay(250);
+                lab.site.lookupMs = 0;
+                returned = Date.now();
+                return result;
+            };
+            return page;
+        };
+        lab.site.latencyMs = 25;
+        lab.site.topics = 20;
+        const process = lab.process({ leaseMs: 150 });
+        const view = process.view(await process.explore({ workers: 3 }));
+        expect(view.autonomy?.status).toBe('Finished');
+        const creation = view.attempts.find(({ effect }) => effect === 'create');
+        expect(creation).toMatchObject({ status: 'Observed', reason: 'reconciled' });
+        const again = view.attempts.filter(
+            ({ workerId, startedAt }) => workerId === creation?.workerId && startedAt > returned
+        );
+        expect(again.length).toBeGreaterThan(0);
+        expect(lab.site.created).toHaveLength(1);
+        expect(lab.site.remaining).toEqual([]);
+    });
+});
+
+/** Fails the readings that `missed` picks. They are counted from 1 once `after` items exist. */
+function blink(lab: Lab, missed: (reading: number) => boolean, after = 0): void {
+    const browser = lab.site.browser.bind(lab.site);
+    let readings = 0;
+    lab.site.browser = () => {
+        const page = browser();
+        const observe = page.observe.bind(page);
+        page.observe = async () => {
+            const observation = await observe();
+            if (lab.site.created.length >= after && missed(++readings))
+                throw new Error('observation-failed');
+            return observation;
+        };
+        return page;
+    };
+}
+
+describe('a page that cannot be read for a moment', () => {
+    it('is read again before anything is given up', async () => {
+        await using lab = await Lab.create();
+        blink(lab, (reading) => reading % 3 === 0);
+        const process = lab.process();
+        const view = process.view(await process.explore());
+        expect(view.autonomy?.status).toBe('Finished');
+        expect(view.attempts.filter(({ reason }) => reason === 'observation-failed')).toEqual([]);
+        expect(view.diagnostics).not.toContain('observation-failed');
+        expect(lab.site.remaining).toEqual([]);
+    });
+    it('does not hide a created record from the cleanup', async () => {
+        await using lab = await Lab.create();
+        // The first reading shows the creation itself, the next two belong to its lookup.
+        blink(lab, (reading) => reading === 2 || reading === 3, 1);
+        const process = lab.process();
+        const view = process.view(await process.explore());
+        expect(view.diagnostics).toEqual(
+            expect.arrayContaining(['observation-failed', 'record-not-found'])
+        );
+        expect(view.autonomy?.resources).toMatchObject([{ cleanup: { status: 'Cleaned' } }]);
+        expect(lab.site.created).toHaveLength(1);
+        expect(lab.site.remaining).toEqual([]);
+    });
+});
+
+describe('a record with a page of its own', () => {
+    it('counts as cleaned up although that page is gone with it', async () => {
+        await using lab = await Lab.create();
+        lab.site.details = true;
+        const process = lab.process();
+        const view = process.view(await process.explore());
+        const [resource] = view.autonomy?.resources ?? [];
+        const place = view.states.find(({ id }) => id === resource?.location.stateId);
+        // The run changed the record there, so this is where it was last seen.
+        expect(place?.observation.url).toContain('/items/');
+        expect(resource?.cleanup).toMatchObject({ status: 'Cleaned', reason: null });
+        expect(lab.site.remaining).toEqual([]);
+        expect(lab.site.human).toHaveLength(2);
     });
 });

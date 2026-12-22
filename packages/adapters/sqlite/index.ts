@@ -7,6 +7,7 @@ import {
     reportSchema,
     scopeSchema,
     type Attempt,
+    type InterventionRecord,
     type Lease,
     type ReportView,
     type RunCommand,
@@ -17,12 +18,15 @@ import type {
     CommitDetail,
     Fence,
     OwnerClaim,
+    RunCatalog,
     RunControl,
     RunHistory,
+    RunListing,
     RunOverview,
     RunRef,
     RunStore,
 } from '@ade/ports';
+import { Catalog } from './catalog.js';
 import {
     countAiCalls,
     countAttempt,
@@ -115,8 +119,9 @@ function advance(
     );
 }
 
-export class SQLiteRunStoreAdapter implements RunStore, RunControl {
+export class SQLiteRunStoreAdapter implements RunStore, RunControl, RunCatalog {
     readonly #db: DatabaseSync;
+    readonly #catalog: Catalog;
 
     constructor(root: string) {
         mkdirSync(root, { recursive: true, mode: 0o700 });
@@ -128,6 +133,7 @@ export class SQLiteRunStoreAdapter implements RunStore, RunControl {
             this.close();
             throw error;
         }
+        this.#catalog = new Catalog(this.#db);
     }
 
     reserve(
@@ -205,13 +211,29 @@ export class SQLiteRunStoreAdapter implements RunStore, RunControl {
         return report;
     }
 
-    events(serviceId: string, runId: string): readonly RunEvent[] {
+    list(): readonly RunListing[] {
+        return this.#catalog.list();
+    }
+
+    listing(runId: string): RunListing {
+        return this.#catalog.listing(runId);
+    }
+
+    requests(ref: RunRef): readonly InterventionRecord[] {
+        return this.#catalog.requests(ref);
+    }
+
+    featureIds(ref: RunRef): readonly string[] {
+        return this.#catalog.featureIds(ref);
+    }
+
+    events(serviceId: string, runId: string, after = 0): readonly RunEvent[] {
         const rows = this.#db
             .prepare(
                 `SELECT seq,payload FROM outbox
-            WHERE service_id=? AND run_id=? ORDER BY seq`
+            WHERE service_id=? AND run_id=? AND seq>? ORDER BY seq`
             )
-            .all(serviceId, runId);
+            .all(serviceId, runId, after);
         return rows.map((row) => {
             const event = eventSchema.parse(readJson(row, 'payload'));
             if (

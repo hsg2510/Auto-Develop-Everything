@@ -24,6 +24,7 @@ const requestSchema = z.object({
     serviceId: id,
     stateId: id,
     candidates: z.array(candidate).max(50),
+    destinations: z.array(z.object({ via: id, candidates: z.array(candidate).max(8) })).max(5),
     knownFeatures: z.array(feature).max(50),
     changes: z.array(z.string().max(4096)).max(8),
     goal: z.string().max(4096).optional(),
@@ -47,6 +48,12 @@ function impersonal(control: { readonly name: string; readonly context?: string 
     const inside = control.context?.split(' / ').some((part) => record.test(part)) === true;
     return !inside || plain.test(control.name.trim());
 }
+type Candidate = z.infer<typeof candidate>;
+function shareable(candidates: readonly Candidate[]): Candidate[] {
+    return candidates
+        .filter((c) => permitted(c.name, 100) && permitted(c.role, 32) && impersonal(c))
+        .map((c) => ({ ...c, context: landmarks(c.context) }));
+}
 function changeTypes(change: string): string[] {
     const types = ['이동', '+', '−', '대화상자', '화면 문구 변경', '컨트롤 상태 변경'];
     const parts = change.split(' · ');
@@ -55,14 +62,17 @@ function changeTypes(change: string): string[] {
 export function redact(input: AnalysisInput): AnalysisInput {
     const request = requestSchema.safeParse(input);
     if (!request.success) throw new Error('INVALID_MODEL_INPUT');
-    const { serviceId, stateId, candidates, knownFeatures, changes, goal } = request.data;
-    const safe = candidates.filter(
-        (c) => permitted(c.name, 100) && permitted(c.role, 32) && impersonal(c)
-    );
+    const { serviceId, stateId, knownFeatures, changes, goal } = request.data;
+    const candidates = shareable(request.data.candidates);
+    const links = new Set(candidates.map((c) => c.id));
     return {
         serviceId,
         stateId,
-        candidates: safe.map((c) => ({ ...c, context: landmarks(c.context) })),
+        candidates,
+        destinations: request.data.destinations
+            .filter(({ via }) => links.has(via))
+            .map((d) => ({ via: d.via, candidates: shareable(d.candidates) }))
+            .filter((d) => d.candidates.length > 0),
         knownFeatures: knownFeatures
             .filter((f) => permitted(f.name, 100) && impersonal(f))
             .map((f) => ({ id: f.id, name: f.name })),

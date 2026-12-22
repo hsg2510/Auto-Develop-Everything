@@ -133,6 +133,14 @@ export class RequestDesk {
         item.resolve(this.journal.now, basis);
         await this.#save(item.snapshot(), more);
     }
+    /** The condition was seen to hold before anyone answered. One commit leaves no open check. */
+    async withdraw(id: string, basis: string, change: LedgerChange): Promise<void> {
+        const item = this.journal.record.autonomy.interventions.get(id);
+        const { now } = this.journal;
+        item.recheck(now);
+        item.resolve(now, basis);
+        await this.#save(item.snapshot(), [change]);
+    }
     async reject(id: string, reason: string): Promise<void> {
         const item = this.journal.record.autonomy.interventions.get(id);
         item.reject(this.journal.now, reason);

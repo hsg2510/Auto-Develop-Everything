@@ -11,6 +11,7 @@ import {
     type RunSummary,
 } from '@ade/contracts';
 import type { RunObserver } from '@ade/ports';
+import { startServer } from '@ade/server';
 import { describeRun, explain } from './messages.js';
 
 type Agent = ReturnType<typeof createAgent>;
@@ -23,6 +24,9 @@ class ProgressObserver implements RunObserver {
         }
         return Promise.resolve();
     }
+}
+function log(line: string): void {
+    process.stderr.write(line + '\n');
 }
 function split(value: string): string[] {
     return value.split(',').map((v) => v.trim());
@@ -106,6 +110,7 @@ const explore = cli
     .option('--account-label <text>', 'text the signed-in page shows for the expected account')
     .option('--no-login', 'never ask for or restore a signed-in session')
     .option('--workers <n>', 'parallel browser workers (1-4)', Number)
+    .option('--since <run-id>', 'skip what an earlier run confirmed (a run id or "latest")')
     .option('--no-cleanup', 'keep test data that this run created')
     .option('--allow-local', 'permit an explicit loopback seed')
     .option('--isolated', 'confirm sandbox isolation, test data ownership and disposable changes')
@@ -211,6 +216,44 @@ report.action(async (serviceId: string) => {
     const { run: runId, format } = report.opts<{ run: string; format: string }>();
     await run(async (client) => {
         output(await client.report(serviceId, runId, formats(format)));
+    });
+});
+cli.command('runs')
+    .description('list stored runs, newest first')
+    .action(async () => {
+        await run((client) => {
+            print(client.list());
+        });
+    });
+const compare = cli
+    .command('compare <service-id>')
+    .description('show what a later run saw differently')
+    .requiredOption('--head <run-id>', 'the later run')
+    .option('--base <run-id>', 'the earlier run (default: the previous one with the same target)');
+compare.action(async (serviceId: string) => {
+    const { head, base } = compare.opts<{ head: string; base?: string }>();
+    await run((client) => {
+        print(client.compare(serviceId, head, base));
+    });
+});
+const serve = cli
+    .command('serve')
+    .description('open the management page for this computer only')
+    .option('--port <n>', 'port on 127.0.0.1 (default: a free one)', Number, 0);
+serve.action(async () => {
+    const { port } = serve.opts<{ port: number }>();
+    if (!Number.isInteger(port) || port < 0 || port > 65_535) throw new Error('Invalid port');
+    await run(async (agent, signal) => {
+        const server = await startServer({ agent, port, log });
+        print({ url: server.entry });
+        log('ade: 이 주소는 접속 권한을 포함하므로 공유하지 마세요. Ctrl+C로 끝냅니다.');
+        await new Promise<void>((resolve) => {
+            signal.addEventListener('abort', () => {
+                resolve();
+            });
+        });
+        log('ade: 진행 중인 탐색을 일시정지하고 저장합니다.');
+        await server.close();
     });
 });
 try {

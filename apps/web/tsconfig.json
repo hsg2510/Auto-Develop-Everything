@@ -1,0 +1,25 @@
+{
+    "extends": "../../tsconfig.base.json",
+    "compilerOptions": {
+        "noEmit": false,
+        "composite": true,
+        "declaration": true,
+        "emitDeclarationOnly": true,
+        "outDir": "dist/types",
+        "rootDir": ".",
+        "tsBuildInfoFile": "dist/build.tsbuildinfo",
+        "module": "NodeNext",
+        "moduleResolution": "NodeNext",
+        "jsx": "react-jsx"
+    },
+    "include": ["**/*.ts", "**/*.tsx"],
+    "exclude": ["dist", "node_modules"],
+    "references": [
+        {
+            "path": "../../packages/contracts"
+        },
+        {
+            "path": "../../packages/reporting"
+        }
+    ]
+}

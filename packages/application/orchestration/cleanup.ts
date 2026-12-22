@@ -57,8 +57,9 @@ export class CleanupDesk {
         const control = await this.#control(navigator, item);
         if (!control)
             return resources.block(item.id, 'no-permitted-delete-control', this.journal.now);
+        const { position } = navigator;
         const reason = await this.#delete(navigator, item, control);
-        return this.#verify(navigator, item, reason);
+        return this.#verify(navigator, item, position, reason);
     }
     #absent({ id }: ResourceRecord, status: Exclude<Lookup['status'], 'found'>): ResourceRecord {
         const { resources } = this.journal.record.autonomy;
@@ -76,13 +77,30 @@ export class CleanupDesk {
             }
         }
     }
+    /**
+     * The own page of a record goes away together with it, so nothing can be read there. Then the
+     * screen that offered the deletion decides, because it still showed the record a moment ago.
+     */
+    async #look(
+        navigator: Navigator,
+        item: ResourceRecord,
+        shown: Position | undefined
+    ): Promise<Lookup> {
+        const after = await this.lookup.inspect(navigator, item);
+        if (after.status !== 'unreadable' || !shown) return after;
+        const { state, role, path } = shown;
+        if (state.id === item.location.stateId) return after;
+        const location = { role, stateId: state.id, path };
+        return this.lookup.inspect(navigator, { ...item, location });
+    }
     async #verify(
         navigator: Navigator,
         item: ResourceRecord,
+        shown: Position | undefined,
         reason: string | undefined
     ): Promise<ResourceRecord> {
         const { resources } = this.journal.record.autonomy;
-        const after = await this.lookup.inspect(navigator, item);
+        const after = await this.#look(navigator, item, shown);
         const { now } = this.journal;
         const begun = resources.byMarker(item.marker)?.cleanup.status === 'InProgress';
         if (after.status === 'missing' && begun) return resources.cleaned(item.id, now);

@@ -18,6 +18,7 @@ import type { Analyst } from './analyst.js';
 import { CommandExecutor } from './command.js';
 import type { RunJournal } from './journal.js';
 import { isMutation } from './scheduler.js';
+import type { Shortcut, Shortcuts } from './shortcuts.js';
 import { difference } from './state.js';
 
 export interface Position {
@@ -69,11 +70,30 @@ export interface How {
     readonly extra?: ((after: UIState, attempt: Attempt) => readonly LedgerChange[]) | undefined;
 }
 type Settle = Settlement['outcome'];
+/** What the browsers of one run have in common. */
+export interface Aids {
+    readonly rules: ActionRules;
+    readonly analyst: Analyst;
+    readonly shortcuts: Shortcuts;
+}
+interface Trip {
+    readonly role: string;
+    readonly path: readonly Step[];
+    readonly lease: Lease | undefined;
+    readonly purpose: 'replay' | 'reconcile';
+}
 interface Issued {
     readonly attempt: Attempt;
     readonly how: How;
     readonly role: string;
     readonly before?: Position;
+    // Set when a link was opened by its address instead of being clicked.
+    readonly shortcut?: Shortcut | undefined;
+}
+/** The control is there, but it cannot be used or told apart. */
+function locked({ actions }: Observation, actionId: string): boolean {
+    const found = actions.filter(({ id }) => id === actionId);
+    return found.length > 1 || found.some(({ disabled, ambiguous }) => disabled || ambiguous);
 }
 // The adapter compares the page with this reading once more before it acts.
 const RECENT_MS = 1000;
@@ -92,8 +112,7 @@ export class Navigator {
         readonly id: string,
         private readonly browser: BrowserPort,
         private readonly journal: RunJournal,
-        private readonly rules: ActionRules,
-        private readonly analyst: Analyst
+        private readonly aids: Aids
     ) {
         const { record, runtime } = journal;
         this.#service = new Service(record.plan.scope);
@@ -116,18 +135,27 @@ export class Navigator {
         this.#position = undefined;
         await this.browser.close();
     }
-    async locate(marker: string): Promise<MarkerReading> {
-        return this.browser.locate(marker);
+    /** Nothing when the page could not be read, which says nothing about the record. */
+    async locate(marker: string): Promise<MarkerReading | undefined> {
+        const read = async (): Promise<MarkerReading | undefined> => {
+            try {
+                return await this.browser.locate(marker);
+            } catch {
+                return undefined;
+            }
+        };
+        return (await read()) ?? (await read());
     }
 
     /** Starts a clean context in the role. Only a verified session can open another role. */
-    async open(role: string, how: How): Promise<Outcome> {
+    async open(role: string, how: How, shortcut?: Shortcut): Promise<Outcome> {
         const { record } = this.journal;
         const session = record.autonomy.session(role);
         const { scope, url } = record.plan;
         if (role !== scope.role && !session) return held('login-required');
+        const actionId = shortcut?.link ?? 'seed';
         const attempt = this.journal.reserve(
-            this.#intent(how, { actionId: 'seed', from: null, effect: 'read', role }),
+            this.#intent(how, { actionId, from: null, effect: 'read', role }),
             how.lease
         );
         if (!attempt) return held('budget');
@@ -135,10 +163,10 @@ export class Navigator {
         const ref = role === scope.role ? undefined : session;
         this.#session = ref?.id;
         const result = await this.#commands.open(attempt, () =>
-            this.browser.open(url, record.scope, ref && { id: ref.id, role })
+            this.browser.open(shortcut?.url ?? url, record.scope, ref && { id: ref.id, role })
         );
         this.journal.runtime.probe?.('dispatched', attempt);
-        return this.#conclude(result, { attempt, how, role });
+        return this.#conclude(result, { attempt, how, role, shortcut });
     }
     #intent(
         how: How,
@@ -163,7 +191,7 @@ export class Navigator {
         };
     }
 
-    /** Replays a path from the seed. Steps that change data are refused before anything opens. */
+    /** Goes the recorded way again. Steps that change data are refused before anything opens. */
     async travel(
         role: string,
         path: readonly Step[],
@@ -171,8 +199,26 @@ export class Navigator {
         purpose: 'replay' | 'reconcile' = 'replay'
     ): Promise<Outcome> {
         if (path.some((step) => isMutation(step.effect))) return held('restore-unavailable');
+        const trip = { role, path, lease, purpose };
+        const { shortcuts } = this.aids;
+        const shortcut = shortcuts.along(role, path);
+        if (!shortcut) return this.#follow(trip);
+        const { way } = shortcut;
+        const opened = await this.#follow({ ...trip, path: path.slice(way.length) }, shortcut);
+        if (opened.status !== 'held' || opened.reason !== 'shortcut-mismatch') return opened;
+        // The page looked different, so the full way decides what belongs there.
+        const arrived = await this.#follow({ ...trip, path: way });
+        if (arrived.status !== 'done') return arrived;
+        shortcuts.compare(shortcut, arrived.after.state.id);
+        return this.#repeat({ ...trip, path: path.slice(way.length) }, arrived);
+    }
+    async #follow(trip: Trip, shortcut?: Shortcut): Promise<Outcome> {
+        const { role, lease, purpose } = trip;
         const kind = purpose === 'replay' ? 'restore' : purpose;
-        let outcome = await this.open(role, { kind, lease });
+        return this.#repeat(trip, await this.open(role, { kind, lease }, shortcut));
+    }
+    async #repeat({ path, lease, purpose }: Trip, start: Outcome): Promise<Outcome> {
+        let outcome = start;
         for (const step of path) {
             if (outcome.status !== 'done') return outcome;
             const how = { kind: purpose, input: step.input, lease, tolerant: true } as const;
@@ -200,7 +246,7 @@ export class Navigator {
         const decision = this.journal.record.policy.evaluate(action, before.state.observation);
         if (decision.kind !== 'Allow') return held(decision.reason);
         const moment = { ...before, action, effect: decision.effect, kind: how.kind };
-        const refusal = this.rules.refuse(moment);
+        const refusal = this.aids.rules.refuse(moment);
         if (refusal !== undefined) return held(refusal);
         const attempt = this.journal.reserve(this.#plan(moment, how), how.lease);
         if (!attempt) return held('budget');
@@ -210,8 +256,9 @@ export class Navigator {
     }
     #plan(moment: Moment, how: How): Attempt {
         const { action, effect, role, state } = moment;
-        const input = how.input ?? (action.kind === 'fill' ? this.rules.input(moment) : undefined);
-        const marker = this.rules.marker(moment);
+        const input =
+            how.input ?? (action.kind === 'fill' ? this.aids.rules.input(moment) : undefined);
+        const marker = this.aids.rules.marker(moment);
         return {
             ...this.#intent(how, { actionId: action.id, from: state.id, effect, role }),
             ...(input === undefined ? {} : { input }),
@@ -225,8 +272,10 @@ export class Navigator {
     ): Promise<Outcome | (Position & { action: ActionSpec })> {
         const position = this.#position;
         if (!position) return held('state-mismatch');
+        const memory = position.state.observation;
         const recent = this.journal.now - this.#seenAt < RECENT_MS;
-        const o = recent ? position.state.observation : await this.#observe();
+        // Somebody may have unlocked the control since this worker last looked.
+        const o = recent && !locked(memory, actionId) ? memory : await this.#observe();
         if (!o) {
             this.#position = undefined;
             return held('state-changed');
@@ -238,6 +287,7 @@ export class Navigator {
             if (how.tolerant !== true) return held('state-changed');
         }
         if (!o.actions.some((a) => a.id === actionId)) return held('control-missing');
+        if (locked(o, actionId)) return held('control-disabled');
         return { ...position, state, action: ExplorationAction.bind(actionId, state) };
     }
     #lose(): Outcome {
@@ -249,14 +299,21 @@ export class Navigator {
         return access?.kind === 'login-required' || access?.kind === 'anonymous';
     }
     async #observe(): Promise<Observation | undefined> {
-        try {
-            const observation = observationSchema.parse(await this.browser.observe());
-            this.#seenAt = this.journal.now;
-            if (this.#service.contains(observation.url)) return observation;
-        } catch {
+        // Reading changes nothing, and one slow moment is enough to miss a time limit.
+        const observation = (await this.#read()) ?? (await this.#read());
+        if (!observation) {
             this.journal.record.warn('observation-failed');
+            return undefined;
         }
-        return undefined;
+        this.#seenAt = this.journal.now;
+        return this.#service.contains(observation.url) ? observation : undefined;
+    }
+    async #read(): Promise<Observation | undefined> {
+        try {
+            return observationSchema.parse(await this.browser.observe());
+        } catch {
+            return undefined;
+        }
     }
     // A late UI change is an independent observation. Do not invent an action or a transition.
     async #replan(o: Observation, { path, role }: Position, lease?: Lease): Promise<UIState> {
@@ -305,6 +362,10 @@ export class Navigator {
                 ? { status: 'lost', settled: outcome.settled }
                 : outcome;
         }
+        const { shortcut, role } = issued;
+        const id = this.journal.record.states.identify(o, role);
+        if (shortcut && !this.aids.shortcuts.reaches(shortcut, id))
+            return this.#fail(issued, 'Unknown', 'shortcut-mismatch');
         return this.#succeed(issued, o);
     }
     #verdict({ attempt }: Issued, reason: string): Settle {
@@ -343,7 +404,9 @@ export class Navigator {
         const state = states.describe(o, steps, ids, role);
         const change = before ? difference(before.state.observation, o) : '';
         const { goal, lease } = how;
-        const analysis = fresh ? await this.analyst.analyze(state, { change, goal, lease }) : null;
+        const analysis = fresh
+            ? await this.aids.analyst.analyze(state, { change, goal, lease })
+            : null;
         const finished: Attempt = { ...attempt, status: 'Observed', evidenceIds: ids };
         const observed = this.#observed({ ...issued, attempt: finished }, state, path);
         // Domain records below change before the commit, so the claim must be certain first.
@@ -351,7 +414,7 @@ export class Navigator {
         const seen = { state, path, analysis, attempt: finished };
         const changes = [
             { ...observed, evidence, analysis },
-            ...(fresh ? this.rules.examine(seen) : []),
+            ...(fresh ? this.aids.rules.examine(seen) : []),
             ...(how.extra?.(state, finished) ?? []),
         ];
         await this.journal.commit('ObservationRecorded', changes, lease);
@@ -373,7 +436,8 @@ export class Navigator {
             settles: taskKey === undefined ? null : { ...settled, taskKey },
         } as const;
     }
-    #extend({ attempt, before }: Issued, to: string): readonly Step[] {
+    #extend({ attempt, before, shortcut }: Issued, to: string): readonly Step[] {
+        if (shortcut) return shortcut.way.with(-1, { ...shortcut.last, to });
         if (!before) return [];
         const { actionId, effect, input } = attempt;
         const step = { actionId, effect, to, from: before.state.id };

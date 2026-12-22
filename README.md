@@ -4,6 +4,8 @@ HTTP(S) 주소 하나로 Chromium을 열고 화면의 컨트롤을 찾아 기능
 
 로그인이나 권한이 필요한 화면을 만나면 요청을 남기고 나머지를 계속 탐색합니다. 실행은 일시 정지하거나 프로세스가 갑자기 종료된 뒤에도 이어갈 수 있습니다. 격리된 테스트 환경에서는 필요한 데이터를 직접 만들고, 자신이 만든 것으로 확인된 데이터만 정리합니다.
 
+`ade serve`를 실행하면 브라우저에서 탐색을 시작하고 멈추고 결과를 비교하는 관리 화면이 열립니다. 이전 실행을 기준으로 달라진 곳만 다시 탐색할 수도 있습니다.
+
 ## 설치와 첫 실행
 
 Node.js 24.22.1, pnpm 10.33.0을 기준으로 검증했습니다. 아래 명령은 저장소 루트에서 실행합니다. `nvm`이 없다면 먼저 [Node.js](https://nodejs.org/)를 설치하세요.
@@ -19,7 +21,7 @@ export PATH="$PWD/node_modules/.bin:$PATH"
 ade --help
 ```
 
-Corepack이 없는 환경에서는 `npm install --global pnpm@10.33.0`으로 준비할 수 있습니다. PATH를 바꾸지 않아도 `pnpm exec ade` 또는 `pnpm ade`로 실행할 수 있습니다. TypeScript 코드를 바꾸면 `pnpm build`로 다시 빌드하세요.
+Corepack이 없는 환경에서는 `npm install --global pnpm@10.33.0`으로 준비할 수 있습니다. PATH를 바꾸지 않아도 `pnpm exec ade` 또는 `pnpm ade`로 실행할 수 있습니다. 코드를 바꾸면 `pnpm build`로 다시 빌드하세요. 관리 화면도 이 명령으로 함께 만들어집니다.
 
 ### Codex 설정
 
@@ -51,6 +53,52 @@ ade report <service-id> --run <run-id> --format html,json
 ```
 
 꺾쇠를 포함한 자리표시자를 실제 ID로 바꿉니다. `--data-dir <폴더>`를 지정했다면 모든 명령에서 같은 폴더를 사용하세요. stdout은 실행 결과 한 건, `--progress`는 커밋된 이벤트를 stderr로 출력합니다. 입력 거부·저장 실패·시작 페이지 열기 실패는 종료 코드 1로 표시합니다.
+
+### 관리 화면
+
+```sh
+ade serve
+```
+
+출력된 JSON의 `url`을 브라우저에서 여세요. 이 컴퓨터에서만 접속할 수 있고, 주소에 들어 있는 접속 토큰은 서버를 다시 시작할 때마다 바뀝니다. 주소를 다른 사람에게 보내지 마세요. 포트를 고정하려면 `--port 4173`처럼 지정합니다.
+
+- 탐색을 시작하고, 일시정지하고, 이어서 탐색하거나 끝냅니다. 한 서버에서 동시에 두 개까지 탐색합니다.
+- 진행 상황이 실시간으로 바뀝니다. 연결이 끊기면 다시 연결해 놓친 부분부터 받습니다.
+- 기능, 화면 지도, 진행 기록, 남긴 항목을 봅니다. 마스킹된 스크린샷도 함께 표시합니다.
+- 사용자가 해야 할 일에 답합니다. 답한 뒤에는 ‘이어서 탐색’을 눌러야 막혔던 기능을 확인합니다.
+- CLI로 시작한 실행도 같은 `--data-dir`이면 목록에 나옵니다.
+
+Ctrl+C로 끝내면 이 서버가 진행하던 탐색을 일시정지하고 저장합니다. 테스트 계정 환경 변수는 관리 화면에 입력하지 않고 `ade serve`를 실행하는 터미널에서 지정합니다.
+
+### 실행 비교
+
+```sh
+ade runs
+ade compare <service-id> --head <run-id> --base <이전-run-id>
+```
+
+`--base`를 생략하면 같은 주소·환경·역할의 바로 이전 실행과 비교합니다. 결과는 기능별 판단과 이유, 역할별 기능 수입니다.
+
+| 판단          | 뜻                                                                                  |
+| ------------- | ----------------------------------------------------------------------------------- |
+| `Added`       | 이번에 처음 봤습니다. 이전에 없었다는 뜻은 아닙니다.                                |
+| `Modified`    | 이름, 입력 항목, 입력 조건, 실행 결과 중 하나가 달라졌습니다.                       |
+| `Unchanged`   | 같은 역할로 같은 화면에서 실행해 같은 결과를 봤습니다.                              |
+| `NotObserved` | 이번에 보지 못했습니다. 화면에 들어가지 않은 경우 등 이유를 함께 표시합니다.        |
+| `Reappeared`  | 비교한 이전 실행에는 없지만 그보다 더 이전 실행에서 본 기능입니다.                  |
+| `Unconfirmed` | 두 실행에 모두 있지만 한쪽에서 동작 결과를 보지 못해 달라졌는지 판단할 수 없습니다. |
+
+삭제됐다고 단정하는 판단은 없습니다. 주소나 환경, 기본 역할이 다른 실행은 비교하지 않습니다.
+
+### 달라진 곳만 다시 탐색
+
+```sh
+ade explore https://example.com --since latest
+```
+
+이전 실행에서 결과까지 확인한 기능은 건너뛰고, 새로 보이거나 달라진 곳을 확인합니다. `latest` 대신 실행 ID를 지정할 수 있습니다. 기준은 같은 주소·환경·역할로 끝난 실행이어야 합니다.
+
+건너뛴 기능도 약 5개 중 1개는 매번 다르게 골라 다시 실행합니다. 화면에 새 컨트롤이 보이거나 결과가 기준과 다르면 그 화면의 나머지 기능도 다시 확인합니다. 그래도 화면에 드러나지 않은 채 동작만 바뀐 기능은 놓칠 수 있습니다. 전부 확인하려면 `--since` 없이 실행하세요.
 
 ### 멈추고 이어가기
 
@@ -164,7 +212,7 @@ try {
 }
 ```
 
-같은 객체의 `pause`, `cancel`, `resume`, `requests`, `resolve`는 CLI 명령과 같은 유스케이스를 호출합니다.
+같은 객체의 `pause`, `cancel`, `resume`, `requests`, `resolve`, `list`, `compare`는 CLI 명령과 같은 유스케이스를 호출합니다.
 
 ```ts
 const summary = agent.requests(run.runId);
@@ -187,18 +235,19 @@ const next = await agent.resume({ runId: run.runId });
 
 ## 코드와 검증
 
-| 경로                                                         | 구현 및 테스트                                             |
-| ------------------------------------------------------------ | ---------------------------------------------------------- |
-| `packages/contracts`, `packages/application/ports`           | 런타임 스키마, DTO, 브라우저·저장·분석 계약                |
-| `packages/domain/{knowledge,exploration,scenarios}`          | 기능 그래프, 등급, 정책, 예산, 시나리오와 인접 단위 테스트 |
-| `packages/application/{orchestration,use-cases,analysis}`    | 상태 지문, 작업 큐, Command 실행, 실행 원장, 모델 검증     |
-| `packages/adapters/{playwright,codex-cli,sqlite,filesystem}` | 실제 외부 연동 및 인접 계약·통합 테스트                    |
-| `packages/adapters/skydive`                                  | 로그인 창을 앞으로 가져오는 선택적 보조 도구               |
-| `packages/reporting`                                         | 오프라인 HTML, JSON, 트리와 그래프                         |
-| `packages/sdk`, `packages/bootstrap`, `apps/cli`             | 공개 API, 의존성 주입, Commander 진입점                    |
-| `benchmarks/fixture-web`, `benchmarks/evaluator`             | 독립 서비스와 평가 프로세스 전용 정답·채점기               |
-| `tests/*.test.ts`                                            | SDK 통합, 실제 SQLite 위의 복구·개입·병렬 시나리오         |
-| `tests/e2e`, `tests/benchmark`                               | 실제 CLI와 Chromium, 강제 종료, 로그인 포털 채점           |
+| 경로                                                         | 구현 및 테스트                                               |
+| ------------------------------------------------------------ | ------------------------------------------------------------ |
+| `packages/contracts`, `packages/application/ports`           | 런타임 스키마, DTO, 브라우저·저장·분석 계약                  |
+| `packages/domain/{knowledge,exploration,scenarios}`          | 기능 그래프, 등급, 정책, 예산, 시나리오와 인접 단위 테스트   |
+| `packages/application/{orchestration,use-cases,analysis}`    | 상태 지문, 작업 큐, Command 실행, 실행 원장, 모델 검증       |
+| `packages/adapters/{playwright,codex-cli,sqlite,filesystem}` | 실제 외부 연동 및 인접 계약·통합 테스트                      |
+| `packages/adapters/skydive`                                  | 로그인 창을 앞으로 가져오는 선택적 보조 도구                 |
+| `packages/reporting`                                         | 오프라인 HTML, JSON, 트리와 그래프                           |
+| `packages/sdk`, `packages/bootstrap`, `apps/cli`             | 공개 API, 의존성 주입, Commander 진입점                      |
+| `apps/server`, `apps/web`                                    | 이 컴퓨터 전용 HTTP API와 React 관리 화면                    |
+| `benchmarks/fixture-web`, `benchmarks/evaluator`             | 독립 서비스와 평가 프로세스 전용 정답·채점기                 |
+| `tests/*.test.ts`                                            | SDK 통합, 실제 SQLite 위의 복구·개입·병렬·비교·서버 시나리오 |
+| `tests/e2e`, `tests/benchmark`                               | 실제 CLI와 Chromium, 관리 화면, 강제 종료, 로그인 포털 채점  |
 
 ```sh
 pnpm typecheck

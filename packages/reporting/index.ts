@@ -4,6 +4,8 @@ import { projectTree, type TreeEntry } from './tree.js';
 import { renderHtml } from './html.js';
 import { validateReport } from './validate.js';
 
+export { ReportLabels } from './labels.js';
+
 export class ReportBundleBuilder {
     readonly #parts = new Map<Format, ReportFile>();
     readonly #view: ReportView;

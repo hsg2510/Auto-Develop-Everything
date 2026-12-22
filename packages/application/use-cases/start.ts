@@ -9,7 +9,9 @@ import {
 } from '@ade/contracts';
 import { ExplorationRun, profiles, unsafeUrl } from '@ade/exploration';
 import { ExplorationOrchestrator, RunRecord, type Plan, type Runtime } from '@ade/orchestration';
-import type { BuildReport, StartExploration, TargetGuard } from '@ade/ports';
+import type { BuildReport, Launched, RunObserver, StartExploration, TargetGuard } from '@ade/ports';
+import type { BaselineFinder } from './baselines.js';
+import { launch } from './launch.js';
 import type { RunOwnership } from './ownership.js';
 
 function seed(raw: string): URL {
@@ -72,34 +74,56 @@ export class StartExplorationHandler implements StartExploration {
         private readonly deps: RunDependencies,
         private readonly guard: TargetGuard,
         private readonly ownership: RunOwnership,
-        private readonly report: BuildReport
+        private readonly report: BuildReport,
+        private readonly baselines: BaselineFinder
     ) {}
-    async execute(
+    async execute(input: ExploreRequest, signal?: AbortSignal): Promise<Receipt> {
+        const { done } = await this.launch(input, signal);
+        return done;
+    }
+    async launch(
         input: ExploreRequest,
         signal: AbortSignal = new AbortController().signal
-    ): Promise<Receipt> {
+    ): Promise<Launched> {
         const request = requestSchema.parse(input);
         const url = seed(request.url);
         const scope = scopeFor(request, url);
         await this.guard.check(url, request.allowLocal ?? false);
-        const plan: Plan = {
+        const plan = this.#plan(request, url, scope);
+        const { serviceId, runId } = plan;
+        return launch({ serviceId, runId }, async (observer) =>
+            this.#run(plan, request, observer, signal)
+        );
+    }
+    #plan(request: ExploreRequest, url: URL, scope: Scope): Plan {
+        const { profile, strategy, mode, login, cleanup, since } = request;
+        return {
             url: url.href,
             scope,
             serviceId: scope.serviceId,
             runId: 'run-' + randomUUID(),
-            profile: request.profile ?? 'deep',
-            strategy: request.strategy ?? 'mixed',
-            mode: request.mode ?? 'autonomous',
-            login: request.login ?? null,
-            cleanup: request.cleanup ?? true,
+            profile: profile ?? 'deep',
+            strategy: strategy ?? 'mixed',
+            mode: mode ?? 'autonomous',
+            login: login ?? null,
+            cleanup: cleanup ?? true,
+            baseline: since === undefined ? null : this.baselines.choose(scope, since),
         };
+    }
+    async #run(
+        plan: Plan,
+        request: ExploreRequest,
+        observer: RunObserver,
+        signal: AbortSignal
+    ): Promise<Receipt> {
         const { serviceId, runId } = plan;
         const limits = limitsFor(request);
+        const observers = [...this.deps.observers, observer];
         const run = new ExplorationRun(runId, serviceId, limits, this.deps.clock.now());
         const record = new RunRecord(plan, run);
         const fence = this.ownership.first();
         await this.ownership.guard({ serviceId, runId }, fence, signal, async (active) => {
-            const runtime = { ...this.deps, fence, signal: active };
+            const runtime = { ...this.deps, observers, fence, signal: active };
             await new ExplorationOrchestrator(record, runtime).start();
         });
         return this.report.execute(serviceId, runId, ['html', 'json']);
