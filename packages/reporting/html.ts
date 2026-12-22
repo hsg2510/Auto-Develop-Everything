@@ -7,6 +7,8 @@ import { ReportDetails } from './details.js';
 import { ReportExecution } from './execution.js';
 import { ReportAutonomy } from './autonomy.js';
 import { ReportInsight } from './insight.js';
+import { ReportSource } from './source.js';
+import { SourceDigest } from './digest.js';
 import { escapeText, summary } from './summary.js';
 import { style } from './style.js';
 
@@ -20,11 +22,14 @@ function client(): string {
     return `'use strict';
  const words=new (${ReportLabels.toString()})();
  const ui=new (${ReportUi.toString()})(JSON.parse(document.getElementById("report-data").textContent),words);
- const detail=new (${ReportDetails.toString()})(ui);
+ const digest=ui.data.source?new (${SourceDigest.toString()})(ui.data.source,ui.data,words):undefined;
+ const detail=new (${ReportDetails.toString()})(ui,digest);
  const execution=new (${ReportExecution.toString()})(ui,detail);
  const autonomy=new (${ReportAutonomy.toString()})(ui,execution);
  const insight=new (${ReportInsight.toString()})(ui);
- new (${ReportExplorer.toString()})(ui,detail,new Map([["autonomy",autonomy],["insight",insight]]),JSON.parse(document.getElementById("tree-data").textContent));
+ const books=new Map([["autonomy",autonomy],["insight",insight]]);
+ if(digest)books.set("source",new (${ReportSource.toString()})(ui,digest));
+ new (${ReportExplorer.toString()})(ui,detail,books,JSON.parse(document.getElementById("tree-data").textContent));
  document.getElementById("print").addEventListener("click",()=>window.print());`;
 }
 

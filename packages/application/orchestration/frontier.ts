@@ -3,6 +3,7 @@ import type {
     ExperimentRecord,
     InterventionRecord,
     LedgerChange,
+    PlanRecord,
     RequirementRecord,
     UIState,
     Attempt,
@@ -12,8 +13,11 @@ import {
     findRequirements,
     isApproval,
     planScenarios,
+    statesFor,
     supplierFor,
+    type PlanProposal,
 } from '@ade/scenarios';
+import { ideasFrom } from '@ade/source';
 import type { RunJournal } from './journal.js';
 import type { Navigator } from './navigator.js';
 import type { RequestDesk } from './requests.js';
@@ -35,32 +39,39 @@ export class Frontier {
             ...new Set(record.states.all().map((state) => state.role ?? record.plan.scope.role)),
         ];
     }
+    /** Settings that the code of the service asks for together. */
+    #premises(role: string): readonly PlanProposal[] {
+        const { states, plan } = this.journal.record;
+        return plan.source ? ideasFrom(plan.source, statesFor(role, states.all())) : [];
+    }
+    #scenarios(role: string): readonly PlanRecord[] {
+        const { record } = this.journal;
+        return planScenarios({
+            runId: record.plan.runId,
+            role,
+            states: record.states.all(),
+            transitions: record.transitions(),
+            features: record.map.snapshot().features,
+            proposals: record.ideas(),
+            premises: this.#premises(role),
+            owned: record.autonomy.resources.markers(),
+            known: record.autonomy.plans.snapshot().map(({ id }) => id),
+            sent: record.writes.controls(),
+            harmless: record.writes.harmless(),
+            experiments: record.plan.profile !== 'quick',
+        });
+    }
     /** Plans again only when something was discovered since the last time. */
     async plan(): Promise<boolean> {
         const { record } = this.journal;
         const states = record.states.all();
-        const view = record.map.snapshot();
         // A finished experiment can ask for the next one without having found anything new.
         const done = record.autonomy.plans.snapshot().filter((p) => p.status !== 'Planned');
         const seen = states.length + record.autonomy.resources.snapshot().length + done.length;
         if (seen === this.#plannedAt) return false;
         this.#plannedAt = seen;
         const added = this.#roles().flatMap((role) =>
-            record.autonomy.plans.add(
-                planScenarios({
-                    runId: record.plan.runId,
-                    role,
-                    states,
-                    transitions: record.transitions(),
-                    features: view.features,
-                    proposals: record.ideas(),
-                    owned: record.autonomy.resources.markers(),
-                    known: record.autonomy.plans.snapshot().map(({ id }) => id),
-                    sent: record.writes.controls(),
-                    harmless: record.writes.harmless(),
-                    experiments: record.plan.profile !== 'quick',
-                }).filter((plan) => !record.repeats(plan))
-            )
+            record.autonomy.plans.add(this.#scenarios(role).filter((plan) => !record.repeats(plan)))
         );
         const changes = added.map((item): LedgerChange => ({ type: 'plan', record: item }));
         if (changes.length === 0) return false;

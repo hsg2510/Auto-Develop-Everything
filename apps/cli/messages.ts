@@ -14,6 +14,10 @@ const errors = new Map(
         'Runs must differ': '서로 다른 두 실행을 지정하세요.',
         'Baseline does not match': '주소, 환경, 역할이 같은 실행만 기준으로 쓸 수 있습니다.',
         'Baseline is not finished': '끝난 실행만 기준으로 쓸 수 있습니다.',
+        'Source folder not found': '--source에 지정한 폴더를 찾을 수 없습니다.',
+        'Source folder is too broad':
+            '--source에는 디스크 전체가 아니라 프로젝트 폴더를 지정하세요.',
+        'Source folder missing': '--source-build는 --source와 함께 사용하세요.',
         'Web page is not built': '관리 화면 파일이 없습니다. 먼저 pnpm build를 실행하세요.',
         'Invalid port': '포트는 0에서 65535 사이의 정수여야 합니다.',
         'Invalid format': 'html 또는 json 형식을 사용하세요.',

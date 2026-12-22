@@ -34,6 +34,9 @@
             "path": "packages/domain/insight"
         },
         {
+            "path": "packages/domain/source"
+        },
+        {
             "path": "packages/application/analysis"
         },
         {
@@ -64,6 +67,9 @@
             "path": "packages/adapters/skydive"
         },
         {
+            "path": "packages/adapters/source"
+        },
+        {
             "path": "packages/reporting"
         },
         {
@@ -77,6 +83,9 @@
         },
         {
             "path": "benchmarks/fixture-web"
+        },
+        {
+            "path": "benchmarks/fixture-source"
         },
         {
             "path": "benchmarks/evaluator"

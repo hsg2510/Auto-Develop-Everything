@@ -13,6 +13,7 @@ import { ReportLabels } from './labels.js';
 import { projectTree } from './tree.js';
 import { hostile, poison } from './testing/hostile.js';
 import { sampleView } from './testing/sample.js';
+import { source, withSource } from './testing/source.js';
 
 const serviceId = 'sample',
     runId = 'run',
@@ -234,6 +235,35 @@ it('rejects derived results that point to absent records', () => {
         ],
     };
     expect(change({})).not.toThrow();
+    for (const [kind, attempts] of Object.entries(cases))
+        for (const attempt of attempts) expect(attempt, kind).toThrow(kind);
+});
+const claim = (patch: Parameters<typeof withSource>[0]) => () =>
+    new ReportBundleBuilder(withSource(patch));
+it('rejects findings about the code that point to absent records', () => {
+    const { links, candidates, conflicts, premises } = source;
+    const [link, candidate] = [first(links), first(candidates)];
+    const [conflict, premise] = [first(conflicts), first(premises)];
+    const cases = {
+        // The analysis itself has to be a source, not a snapshot of a page.
+        source: [claim({ evidenceId: 'absent' }), claim({ evidenceId: 'e-tasks' })],
+        fact: [
+            claim({ links: [{ ...link, factId: 'absent' }] }),
+            claim({ links: [{ ...link, via: 'absent' }] }),
+            claim({ candidates: [{ ...candidate, factId: 'absent' }] }),
+            claim({ catalog: { ...source.catalog, facts: [] } }),
+        ],
+        feature: [
+            claim({ links: [{ ...link, featureId: 'absent' }] }),
+            claim({ premises: [{ ...premise, featureId: 'absent' }] }),
+            claim({ unmatched: ['absent'] }),
+        ],
+        state: [claim({ conflicts: [{ ...conflict, stateIds: ['absent'] }] })],
+        evidence: [claim({ conflicts: [{ ...conflict, evidenceIds: ['absent'] }] })],
+        condition: [claim({ premises: [{ ...premise, conditionId: 'absent' }] })],
+        observed: [claim({ candidates: [{ ...candidate, factId: link.factId }] })],
+    };
+    expect(claim({})).not.toThrow();
     for (const [kind, attempts] of Object.entries(cases))
         for (const attempt of attempts) expect(attempt, kind).toThrow(kind);
 });

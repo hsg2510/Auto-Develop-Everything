@@ -29,6 +29,8 @@ import type {
     RunSummary,
     Scope,
     SessionRecord,
+    SourceCatalog,
+    SourceRequest,
 } from '@ade/contracts';
 
 export interface Permit {
@@ -236,7 +238,7 @@ export interface ArtifactStore {
     save(input: {
         serviceId: string;
         runId: string;
-        kind: 'snapshot' | 'screenshot';
+        kind: Evidence['kind'];
         data: Uint8Array;
         capturedAt: number;
     }): Promise<Evidence>;
@@ -280,7 +282,7 @@ export interface BrowseRuns {
     list(): readonly RunCard[];
     detail(runId: string): RunDetail;
     // Without the text that identifies the account.
-    view(ref: RunRef): ReportView;
+    view(ref: RunRef): Promise<ReportView>;
     // Without a base, the previous run with the same target is used.
     compare(serviceId: string, headRunId: string, baseRunId?: string): Comparison;
     evidence(ref: RunRef, evidenceId: string): Promise<StoredEvidence | undefined>;
@@ -301,4 +303,9 @@ export interface ResolveRequest {
 }
 export interface TargetGuard {
     check(url: URL, allowLocal: boolean): Promise<void>;
+}
+
+/** Reads a project that the user approved. It runs nothing there and changes nothing. */
+export interface SourceAnalyzer {
+    analyze(request: SourceRequest): Promise<SourceCatalog>;
 }

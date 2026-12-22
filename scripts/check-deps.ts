@@ -9,6 +9,7 @@ const rules: Record<string, string[]> = {
     exploration: ['contracts'],
     scenarios: ['contracts'],
     insight: ['contracts', 'scenarios'],
+    source: ['contracts', 'scenarios'],
     ports: ['contracts'],
     analysis: ['ports', 'contracts', 'zod'],
     orchestration: [
@@ -17,6 +18,7 @@ const rules: Record<string, string[]> = {
         'knowledge',
         'exploration',
         'scenarios',
+        'source',
         'analysis',
         'zod',
     ],
@@ -26,12 +28,15 @@ const rules: Record<string, string[]> = {
         'exploration',
         'knowledge',
         'insight',
+        'source',
         'orchestration',
         'zod',
     ],
     'playwright-adapter': ['ports', 'contracts', 'playwright', 'zod'],
     'codex-cli': ['ports', 'contracts', 'zod'],
     skydive: ['ports', 'contracts', 'zod'],
+    // Reads the files of an approved project. It never runs them.
+    'source-analyzer': ['ports', 'contracts', 'typescript'],
     sqlite: ['contracts', 'ports', 'zod'],
     filesystem: ['contracts', 'ports'],
     reporting: ['contracts', 'ports'],
@@ -47,6 +52,7 @@ const rules: Record<string, string[]> = {
         'skydive',
         'sqlite',
         'filesystem',
+        'source-analyzer',
         'reporting',
     ],
     // Built into files that run in a browser. It shares the wording of the reports.
@@ -54,6 +60,7 @@ const rules: Record<string, string[]> = {
     server: ['contracts', 'sdk', 'web', 'zod'],
     cli: ['contracts', 'ports', 'bootstrap', 'server', 'commander'],
     'fixture-web': [],
+    'fixture-source': ['react', 'react-dom', 'react-dom/client', 'vite'],
     evaluator: ['contracts'],
 };
 function check(condition: boolean, reason: string): asserts condition {
@@ -135,7 +142,7 @@ function inspect(file: string): void {
             check(target.startsWith(dir + '/') && files.has(target), error);
             edges.push(target);
         } else if (isBuiltin(name)) {
-            if (['knowledge', 'exploration', 'scenarios'].includes(key))
+            if (['knowledge', 'exploration', 'scenarios', 'source'].includes(key))
                 check(name === 'node:crypto', error);
         } else {
             const target = name.replace(/^@ade\//u, '');

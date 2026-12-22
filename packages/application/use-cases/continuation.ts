@@ -17,6 +17,7 @@ import {
 import type { RunObserver, RunOverview, TargetGuard } from '@ade/ports';
 import type { BaselineFinder } from './baselines.js';
 import type { RunOwnership } from './ownership.js';
+import { sourceOf, type StoredSource } from './reader.js';
 import type { RunDependencies } from './start.js';
 
 export interface NextStep {
@@ -35,7 +36,8 @@ function original(scope: Scope, amendments: AutonomyView['amendments']): Scope {
     }
     return { ...scope, allow };
 }
-function planOf(view: ReportView, change: NextStep['change'], baselines: BaselineFinder): Plan {
+type Known = Readonly<{ baselines: BaselineFinder; source: StoredSource | undefined }>;
+function planOf(view: ReportView, change: NextStep['change'], known: Known): Plan {
     const { autonomy, scope, serviceId, runId, url, profile, strategy } = view;
     if (!autonomy) throw new Error('Run cannot be resumed');
     return {
@@ -49,8 +51,9 @@ function planOf(view: ReportView, change: NextStep['change'], baselines: Baselin
         login: autonomy.login,
         cleanup: autonomy.cleanup ?? true,
         baseline: autonomy.baseline
-            ? baselines.load({ serviceId, runId: autonomy.baseline.runId })
+            ? known.baselines.load({ serviceId, runId: autonomy.baseline.runId })
             : null,
+        source: known.source?.catalog ?? null,
     };
 }
 function amendments(scope: Scope, wanted: readonly Effect[] | undefined) {
@@ -91,7 +94,7 @@ export class RunContinuation {
         // Commands to the previous owner. Whoever sent them carries them out without it.
         this.deps.control.drain(run, fence);
         await this.ownership.guard({ serviceId, runId }, fence, step.signal, async (signal) => {
-            const { record, continuation, url } = this.#restore(run, step, cause);
+            const { record, continuation, url } = await this.#restore(run, step, cause);
             // The address may point somewhere else than when the run was started.
             await this.guard.check(new URL(url), true);
             const orchestrator = new ExplorationOrchestrator(record, {
@@ -103,11 +106,12 @@ export class RunContinuation {
             await orchestrator.resume(continuation);
         });
     }
-    #restore(run: RunOverview, step: NextStep, cause: RecoveryRecord['cause']) {
-        const { store } = this.deps;
+    async #restore(run: RunOverview, step: NextStep, cause: RecoveryRecord['cause']) {
+        const { store, files } = this.deps;
         const view = store.load(run.serviceId, run.runId);
         const history = store.history(run);
-        const plan = planOf(view, step.change, this.baselines);
+        const source = await sourceOf(view, files);
+        const plan = planOf(view, step.change, { baselines: this.baselines, source });
         const found = reconstruct(plan, view.run, history);
         assertMatches(found.record, { ...view, ...modeOf(view, plan) });
         const continuation: Continuation = {
@@ -117,6 +121,7 @@ export class RunContinuation {
             commands: step.commands ?? [],
             amendments: amendments(view.scope, step.change?.allow),
             explore: step.explore,
+            warnings: source?.catalog === null ? ['source-unavailable'] : [],
         };
         return { record: found.record, continuation, url: view.url };
     }

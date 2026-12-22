@@ -1,3 +1,4 @@
+import type { SourceDigest } from './digest.js';
 import type { ReportUi } from './ui.js';
 import type {
     Attempt,
@@ -12,7 +13,10 @@ import type {
 type Edge = Readonly<{ from: string; to: string; caption: string }>;
 
 export class ReportDetails {
-    constructor(private readonly ui: ReportUi) {}
+    constructor(
+        private readonly ui: ReportUi,
+        private readonly digest: SourceDigest | undefined
+    ) {}
     feature(target: HTMLElement, f: FeatureRecord): void {
         const u = this.ui;
         target.append(
@@ -55,6 +59,8 @@ export class ReportDetails {
         u.field(target, '관찰 결과', f.observedEffects);
         u.field(target, '부수 효과', f.sideEffects);
         u.field(target, '다른 이름', f.aliases);
+        for (const [name, values] of this.digest?.feature(f.id)?.lines ?? [])
+            u.field(target, '코드 · ' + name, values);
     }
     private blocked(target: HTMLElement, f: FeatureRecord): void {
         const u = this.ui;

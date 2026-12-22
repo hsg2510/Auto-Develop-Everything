@@ -20,6 +20,7 @@
         "@ade/reporting": "workspace:*",
         "@ade/analysis": "workspace:*",
         "@ade/skydive": "workspace:*",
-        "@ade/contracts": "workspace:*"
+        "@ade/contracts": "workspace:*",
+        "@ade/source-analyzer": "workspace:*"
     }
 }

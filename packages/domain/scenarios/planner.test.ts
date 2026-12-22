@@ -332,6 +332,38 @@ describe('model proposals', () => {
     });
 });
 
+const premise = (actionIds: string[]) => ({ goal: '조건 확인', actionIds, stateId: 'home' });
+describe('what the code asks for', () => {
+    const state = screen('home', [
+        pick('kind', '종류', '단체'),
+        field('seats', '인원'),
+        control('secret', '토큰', { sensitive: true }),
+        control('wipe', '삭제'),
+    ]);
+    const propose = (actionIds: string[], experiments = true) =>
+        plans({ states: [state], premises: [premise(actionIds)], experiments }).filter(
+            ({ origin }) => origin === 'source'
+        );
+    it('is tried like an experiment of the exploration', () => {
+        expect(propose(['kind', 'seats'])).toMatchObject([
+            { goal: '조건 확인', steps: [{ actionId: 'kind' }, { actionId: 'seats' }] },
+        ]);
+        expect(propose(['kind', 'seats'], false)).toEqual([]);
+    });
+    it('never justifies a step that would not be allowed otherwise', () => {
+        expect(propose(['kind', 'secret'])).toEqual([]);
+        expect(propose(['kind', 'wipe'])).toEqual([]);
+        expect(propose(['kind', 'gone'])).toEqual([]);
+    });
+    it('is left out when another rule already plans the same', () => {
+        const same = premise(['kind', 'seats']);
+        const both = { states: [state], proposals: [same], premises: [same], experiments: true };
+        expect(plans(both).filter(({ goal }) => goal === '조건 확인')).toMatchObject([
+            { origin: 'model' },
+        ]);
+    });
+});
+
 describe('plan selection', () => {
     const buttons = Array.from({ length: 20 }, (_, i) =>
         control('b' + String(i), '보기 ' + String(i))

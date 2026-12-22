@@ -257,7 +257,7 @@ export const planSchema = z
     .strictObject({
         id,
         goal: text,
-        origin: z.enum(['observed', 'rule', 'model']),
+        origin: z.enum(['observed', 'rule', 'model', 'source']),
         role: id,
         // Requirement IDs that must be satisfied first.
         requires: ids,

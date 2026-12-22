@@ -35,6 +35,7 @@
         "@ade/bootstrap": "workspace:*",
         "@ade/evaluator": "workspace:*",
         "@ade/fixture-web": "workspace:*",
+        "@ade/fixture-source": "workspace:*",
         "@ade/contracts": "workspace:*",
         "@ade/ports": "workspace:*",
         "@ade/use-cases": "workspace:*",

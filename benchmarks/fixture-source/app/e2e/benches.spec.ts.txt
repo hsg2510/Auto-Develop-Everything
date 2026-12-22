@@ -1,0 +1,23 @@
+import { expect, test } from '@playwright/test';
+
+test.describe('작업대', () => {
+    test.beforeEach(async ({ page }) => {
+        await page.goto('/benches');
+    });
+
+    test('종류와 시간대를 고르면 남은 자리를 볼 수 있다', async ({ page }) => {
+        const look = page.getByRole('button', { name: '남은 자리 보기' });
+        await expect(look).toBeDisabled();
+        await page.getByLabel('작업대 종류').selectOption({ label: '목공 작업대' });
+        await page.getByLabel('시간대').selectOption({ label: '오후' });
+        await look.click();
+        await expect(page.getByText('남은 자리 3곳')).toBeVisible();
+    });
+
+    // 도우미 시간이 바뀌는 중이라 잠시 끈다.
+    test.skip('금속 작업대는 오전에 도우미를 부를 수 있다', async ({ page }) => {
+        await page.getByLabel('작업대 종류').selectOption({ label: '금속 작업대' });
+        await page.getByLabel('시간대').selectOption({ label: '오전' });
+        await expect(page.getByRole('button', { name: '용접 도우미 부르기' })).toBeVisible();
+    });
+});

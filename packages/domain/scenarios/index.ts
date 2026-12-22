@@ -3,7 +3,9 @@ export {
     expectedEffect,
     formsOf,
     labelOf,
+    realOption,
     regions,
+    statesFor,
     type Field,
     type FormGroup,
 } from './controls.js';

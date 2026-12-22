@@ -34,6 +34,7 @@ export interface ProcessOptions {
     readonly leaseMs?: number;
     readonly now?: () => number;
     readonly model?: RunDependencies['model'];
+    readonly analyzer?: RunDependencies['analyzer'];
 }
 /** One explorer process. After `kill` nothing it still does can reach the disk or the site. */
 export class FakeProcess {
@@ -63,6 +64,9 @@ export class FakeProcess {
             clock,
             control: store,
             model: options.model ?? { propose: () => Promise.reject(new Error('No model')) },
+            analyzer: options.analyzer ?? {
+                analyze: () => Promise.reject(new Error('No source')),
+            },
             observers: [],
             sessions: lab.site.sessionPort(),
             browser: () => this.#mortal(lab.site.browser()),

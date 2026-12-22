@@ -18,6 +18,8 @@ export * from './autonomy.js';
 export * from './recovery.js';
 export * from './studio-oracle.js';
 export * from './studio.js';
+export * from './source-oracle.js';
+export * from './source.js';
 
 export interface Score {
     readonly recall: Measurement;

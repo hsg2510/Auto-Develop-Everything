@@ -43,6 +43,8 @@ export class ReportExplorer {
             pending: '보류와 실패',
             autonomy: '자율 실행',
             insight: '심층 분석',
+            // Only for a run that was given the project of the service.
+            ...(this.books.has('source') ? { source: '소스' } : {}),
             evidence: '근거',
         };
         for (const [key, title] of Object.entries(titles)) {
@@ -321,7 +323,7 @@ export class ReportExplorer {
         const u = this.u;
         const gallery = u.element('div', '', 'gallery');
         const list = u.data.evidence.filter((e) =>
-            this.matches(e.kind, e.id, e.path, e.kind === 'screenshot' ? '화면' : '스냅샷')
+            this.matches(e.kind, e.id, e.path, u.words.proofs[e.kind])
         );
         for (const e of list) {
             const card = u.element('div');

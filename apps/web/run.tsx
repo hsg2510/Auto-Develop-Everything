@@ -5,6 +5,7 @@ import { FeatureList } from './features.js';
 import { RunFeed, type FeedState } from './feed.js';
 import { PageGraph } from './graph.js';
 import { InsightView } from './insight.js';
+import { SourceTab } from './source.js';
 import { Chip, Choices, Notice, Tile, useLoaded } from './pieces.js';
 import { Pending, Progress } from './progress.js';
 import { comparable } from './request.js';
@@ -236,7 +237,7 @@ const connections: Readonly<Record<FeedState['link'], string>> = {
     ended: '끝난 실행',
     refused: '연결할 수 없음',
 };
-const tabs = ['features', 'map', 'insight', 'progress', 'pending'] as const;
+const tabs = ['features', 'map', 'insight', 'source', 'progress', 'pending'] as const;
 type Tab = (typeof tabs)[number];
 
 function Contents({ state }: { state: FeedState }): ReactElement | null {
@@ -247,10 +248,13 @@ function Contents({ state }: { state: FeedState }): ReactElement | null {
         features: '기능',
         map: '화면 지도',
         insight: '심층 분석',
+        source: '소스',
         progress: '진행 기록',
         pending: '남긴 항목',
     };
-    const items = tabs.map((value) => ({
+    // Only a run that was given the project of the service has something to show there.
+    const shown = tabs.filter((value) => value !== 'source' || view.source !== undefined);
+    const items = shown.map((value) => ({
         value,
         text: names[value],
         ...(value === 'features' ? { count: view.features.length } : {}),
@@ -264,6 +268,7 @@ function Contents({ state }: { state: FeedState }): ReactElement | null {
             {tab === 'features' && <FeatureList view={view} />}
             {tab === 'map' && <PageGraph view={view} />}
             {tab === 'insight' && <InsightView view={view} />}
+            {tab === 'source' && view.source && <SourceTab source={view.source} view={view} />}
             {tab === 'progress' && <Progress view={view} />}
             {tab === 'pending' && <Pending view={view} />}
         </>

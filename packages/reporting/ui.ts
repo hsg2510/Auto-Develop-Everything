@@ -189,7 +189,7 @@ export class ReportUi {
             image.src = e.path;
             a.append(image);
         }
-        a.append((picture ? '화면' : '스냅샷') + ' ↗ ' + e.sha256.slice(0, 8));
+        a.append(this.words.proofs[e.kind] + ' ↗ ' + e.sha256.slice(0, 8));
         return a;
     }
     proofs(target: HTMLElement, ids: readonly string[]): void {

@@ -62,6 +62,14 @@ it('publishes offline artifacts alongside their evidence and returns absolute pa
     expect(await readFile(path.join(run, shot.path))).toEqual(Buffer.from([1, 2, 3]));
 });
 
+it('names who collected the evidence', async () => {
+    const own = await files.save({ ...input, kind: 'source' });
+    expect(own).toMatchObject({ kind: 'source', collector: 'source-v1' });
+    expect(own.path).toMatch(/\.json$/u);
+    expect(await files.read(own)).toEqual(Buffer.from(input.data));
+    expect(await files.save(input)).toMatchObject({ collector: 'playwright-v1' });
+});
+
 it('rejects traversal, symlinks, unmasked evidence and duplicate report paths', async () => {
     const a = await files.save(input);
     await expect(files.save({ ...input, serviceId: '..' })).rejects.toThrow();

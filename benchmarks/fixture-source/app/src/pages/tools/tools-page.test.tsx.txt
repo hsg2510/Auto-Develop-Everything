@@ -1,0 +1,38 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BrowserRouter } from '../../router/index.js';
+import { ToolsPage } from './tools-page.js';
+
+const tools = [
+    { id: 1, name: '충전 드릴', kind: 'power', about: '', available: true },
+    { id: 2, name: '원형 톱', kind: 'power', about: '', available: false },
+];
+const answer = () => Promise.resolve(new Response(JSON.stringify(tools)));
+
+describe('공구 목록', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('빌릴 수 있는 공구만 남긴다', async () => {
+        vi.stubGlobal('fetch', vi.fn(answer));
+        render(
+            <BrowserRouter>
+                <ToolsPage />
+            </BrowserRouter>
+        );
+        await screen.findByText('원형 톱');
+        fireEvent.click(screen.getByRole('checkbox', { name: '빌릴 수 있는 것만' }));
+        expect(screen.queryByText('원형 톱')).toBeNull();
+    });
+
+    it.skip('이름으로 찾는다', async () => {
+        vi.stubGlobal('fetch', vi.fn(answer));
+        render(
+            <BrowserRouter>
+                <ToolsPage />
+            </BrowserRouter>
+        );
+        await screen.findByText('원형 톱');
+        fireEvent.change(screen.getByLabelText('공구 이름'), { target: { value: '드릴' } });
+        expect(screen.queryByText('원형 톱')).toBeNull();
+    });
+});

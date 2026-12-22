@@ -5,6 +5,7 @@ import { renderHtml } from './html.js';
 import { validateReport } from './validate.js';
 
 export { ReportLabels } from './labels.js';
+export { SourceDigest, type DigestItem } from './digest.js';
 
 export class ReportBundleBuilder {
     readonly #parts = new Map<Format, ReportFile>();

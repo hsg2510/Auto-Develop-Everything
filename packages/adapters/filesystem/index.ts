@@ -80,7 +80,7 @@ async function entries(path: Promise<string>): Promise<readonly string[]> {
 
 function metadata({ serviceId, runId, kind, capturedAt, data }: Capture): Evidence {
     const sha256 = digest(data);
-    const extension = kind === 'snapshot' ? 'json' : 'png';
+    const extension = kind === 'screenshot' ? 'png' : 'json';
     return evidenceSchema.parse({
         id: `e-${randomUUID()}`,
         serviceId,
@@ -90,7 +90,7 @@ function metadata({ serviceId, runId, kind, capturedAt, data }: Capture): Eviden
         sha256,
         path: `evidence/${sha256}.${extension}`,
         bytes: data.byteLength,
-        collector: 'playwright-v1',
+        collector: kind === 'source' ? 'source-v1' : 'playwright-v1',
         masked: true,
         expiresAt: null,
     });
@@ -103,7 +103,7 @@ export class FileSystemAdapter implements ArtifactStore {
         this.#root = pathsUtil.resolve(root);
     }
 
-    // The browser removes sensitive material before capture. Only masked bytes cross this port.
+    // Browser and analyzer remove sensitive material first. Only masked bytes cross this port.
     async save(input: Capture): Promise<Evidence> {
         const evidence = metadata(input);
         const run = await directory(this.#root, [input.serviceId, input.runId], true);

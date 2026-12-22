@@ -96,7 +96,7 @@ export class FeatureMapAgentFacade {
     detail(runId: string): RunDetail {
         return this.runs.browse.detail(runId);
     }
-    view(serviceId: string, runId: string): ReportView {
+    view(serviceId: string, runId: string): Promise<ReportView> {
         return this.runs.browse.view({ serviceId, runId });
     }
     /** What a later run of the same service saw differently. */

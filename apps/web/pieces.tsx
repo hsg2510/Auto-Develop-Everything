@@ -40,6 +40,49 @@ export function Tile({
         </div>
     );
 }
+/** Values under one name. Nothing at all when there are none. */
+export function Lines({
+    name,
+    items,
+}: {
+    name: string;
+    items: readonly string[];
+}): ReactElement | null {
+    if (items.length === 0) return null;
+    return (
+        <>
+            <dt>{name}</dt>
+            <dd>
+                {items.map((item) => (
+                    <div key={item}>{item}</div>
+                ))}
+            </dd>
+        </>
+    );
+}
+/** One finding with what is known about it. */
+export function Item({
+    title,
+    chips,
+    children,
+}: {
+    title: string;
+    chips: readonly (readonly [text: string, tone: Tone])[];
+    children: ReactNode;
+}): ReactElement {
+    return (
+        <div className="row">
+            <strong>{title}</strong>{' '}
+            {chips.map(([text, tone]) => (
+                <Chip key={text} tone={tone}>
+                    {text}
+                </Chip>
+            ))}
+            {children}
+        </div>
+    );
+}
+
 export interface Choice<T extends string> {
     readonly value: T;
     readonly text: string;

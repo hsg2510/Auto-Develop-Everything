@@ -112,6 +112,8 @@ const explore = cli
     .option('--workers <n>', 'parallel browser workers (1-4)', Number)
     .option('--since <run-id>', 'skip what an earlier run confirmed (a run id or "latest")')
     .option('--no-cleanup', 'keep test data that this run created')
+    .option('--source <folder>', 'also read the code of the service in this folder (never sent)')
+    .option('--source-build <commit>', 'commit that the explored service was built from')
     .option('--allow-local', 'permit an explicit loopback seed')
     .option('--isolated', 'confirm sandbox isolation, test data ownership and disposable changes')
     .option('--allow <actions>', 'sandbox capabilities (input,unknown,create,update,delete)', split)
@@ -123,6 +125,19 @@ const explore = cli
     .option('--max-depth <n>', 'cap path depth', Number)
     .option('--max-duration-ms <n>', 'cap active time', Number)
     .option('--stagnation <n>', 'stop after attempts without a new feature', Number);
+interface SourceOptions {
+    readonly source?: string;
+    readonly sourceBuild?: string;
+}
+function sourcePlan({ source, sourceBuild }: SourceOptions) {
+    if (source === undefined) {
+        if (sourceBuild !== undefined) throw new Error('Source folder missing');
+        return {};
+    }
+    return {
+        source: { path: source, ...(sourceBuild === undefined ? {} : { build: sourceBuild }) },
+    };
+}
 interface LoginOptions {
     readonly login: boolean;
     readonly loginRole?: string;
@@ -143,14 +158,19 @@ function loginPlan({ login, loginRole, account, accountLabel }: LoginOptions) {
     };
 }
 explore.action(async (url: string) => {
-    const { login, loginRole, account, accountLabel, ...options } = explore.opts<LoginOptions>();
+    const { login, loginRole, account, accountLabel, source, sourceBuild, ...options } =
+        explore.opts<LoginOptions & SourceOptions>();
     const plan = loginPlan({
         login,
         ...(loginRole === undefined ? {} : { loginRole }),
         ...(account === undefined ? {} : { account }),
         ...(accountLabel === undefined ? {} : { accountLabel }),
     });
-    const request = requestSchema.parse({ ...options, ...plan, url });
+    const project = sourcePlan({
+        ...(source === undefined ? {} : { source }),
+        ...(sourceBuild === undefined ? {} : { sourceBuild }),
+    });
+    const request = requestSchema.parse({ ...options, ...plan, ...project, url });
     await run(async (client, signal) => {
         output(await client.explore(request, signal));
     });

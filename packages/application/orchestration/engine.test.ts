@@ -337,6 +337,7 @@ describe('run record', () => {
         login: null,
         cleanup: false,
         baseline: null,
+        source: null,
     };
     /** A preview that needs a title and a tick. */
     function form(title: boolean, agreed: boolean): Observation {

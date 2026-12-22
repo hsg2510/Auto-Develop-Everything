@@ -67,6 +67,9 @@ function text(value: string | undefined): string {
     return value;
 }
 
+// A page must not name folders of this computer. Only its command line can.
+const startSchema = requestSchema.omit({ source: true });
+
 /** Translates requests into use cases. It holds no state of a run and decides nothing about it. */
 export class Api {
     readonly #routes: readonly Route[];
@@ -90,9 +93,13 @@ export class Api {
             route('POST', 'runs/:name/(pause|resume|cancel)', async (call) => this.#order(call)),
             route('POST', 'runs/:name/exports', async (call) => this.#export(call)),
             route('POST', 'interventions/:name/resolve', async (call) => this.#resolve(call)),
-            route('GET', 'services/:name/maps/:name', ({ response, parts: [service, run] }) => {
-                sendJson(response, 200, agent.view(text(service), text(run)));
-            }),
+            route(
+                'GET',
+                'services/:name/maps/:name',
+                async ({ response, parts: [service, run] }) => {
+                    sendJson(response, 200, await agent.view(text(service), text(run)));
+                }
+            ),
             route('GET', 'services/:name/maps/:name/evidence/:name', async (call) =>
                 this.#evidence(call)
             ),
@@ -121,7 +128,7 @@ export class Api {
     /** The same key answers with the same run, so a lost answer never starts a second one. */
     async #start({ request, response }: Call): Promise<void> {
         const body = await readBody(request);
-        const input = requestSchema.parse(JSON.parse(body));
+        const input = startSchema.parse(JSON.parse(body));
         const key = request.headers['idempotency-key'];
         const digest = createHash('sha256').update(JSON.stringify(input)).digest('hex');
         const launch = async () => this.jobs.explore(async () => this.agent.launch(input));

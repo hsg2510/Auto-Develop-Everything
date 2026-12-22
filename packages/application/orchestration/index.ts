@@ -1,4 +1,11 @@
-import type { Attempt, Effect, LedgerChange, RecoveryRecord, RunCommand } from '@ade/contracts';
+import type {
+    Attempt,
+    Effect,
+    Evidence,
+    LedgerChange,
+    RecoveryRecord,
+    RunCommand,
+} from '@ade/contracts';
 import { Service } from '@ade/exploration';
 import { Analyst } from './analyst.js';
 import type { Reconstruction } from './checkpoint.js';
@@ -34,6 +41,8 @@ export interface Continuation {
     }[];
     // False handles the commands only and leaves the run as it was.
     readonly explore: boolean;
+    // Something that the run had before and that is not available any more.
+    readonly warnings?: readonly string[];
 }
 
 /** Runs one exploration from its first step, or from where another process left it. */
@@ -73,10 +82,14 @@ export class ExplorationOrchestrator {
         const extra = Math.max(0, record.run.snapshot().limits.workers - 1);
         this.#workers = [this.#lead, ...Array.from({ length: extra }, (_, i) => hire(i + 1))];
     }
-    async start(): Promise<void> {
+    /** The evidence of an analyzed project belongs to the run from its first step on. */
+    async start(source: Evidence | null = null): Promise<void> {
         const { plan } = this.record;
         if (!new Service(plan.scope).contains(plan.url)) throw new Error('Scope mismatch');
-        await this.#journal.commit('RunStarted', [{ type: 'started' }]);
+        await this.#journal.commit('RunStarted', [
+            { type: 'started' },
+            ...(source ? [{ type: 'sourced', evidence: source } as const] : []),
+        ]);
         await this.#guarded(async () => this.#begin());
     }
     async #begin(): Promise<Ending> {
@@ -86,7 +99,8 @@ export class ExplorationOrchestrator {
         return opened.status === 'done' ? this.#explore() : { type: 'finish', reason };
     }
     async resume(how: Continuation): Promise<void> {
-        const { found, unsettled, cause, commands, amendments, explore } = how;
+        const { found, unsettled, cause, commands, amendments, explore, warnings = [] } = how;
+        for (const message of warnings) this.record.warn(message);
         await this.#journal.commit('RunResumed', [{ type: 'resumed' }]);
         await this.#guarded(async () => {
             const changes = amendments.map((item): LedgerChange => ({ type: 'policy', ...item }));

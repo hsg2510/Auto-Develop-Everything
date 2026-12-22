@@ -1,0 +1,17 @@
+import { expect, test } from '@playwright/test';
+
+test('고장 난 물건을 맡긴다', async ({ page }) => {
+    await page.goto('/repairs');
+    await page.getByLabel('물건 이름').fill('흔들리는 의자');
+    await page.getByLabel('물건 종류').selectOption('chair');
+    await page.getByLabel('부품을 바꿔도 좋습니다').check();
+    await page.getByRole('button', { name: '수리 맡기기' }).click();
+    await expect(page.getByText('접수했습니다.')).toBeVisible();
+});
+
+test('차례를 기다리는 물건은 거둘 수 있다', async ({ page }) => {
+    await page.goto('/repairs');
+    const row = page.getByRole('row', { name: /식탁 의자/ });
+    await row.getByRole('button', { name: '접수 거두기' }).click();
+    await expect(row).toContainText('접수를 거두었습니다.');
+});

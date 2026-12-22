@@ -23,6 +23,9 @@ importers:
       '@ade/filesystem':
         specifier: workspace:*
         version: link:packages/adapters/filesystem
+      '@ade/fixture-source':
+        specifier: workspace:*
+        version: link:benchmarks/fixture-source
       '@ade/fixture-web':
         specifier: workspace:*
         version: link:benchmarks/fixture-web
@@ -151,6 +154,25 @@ importers:
         specifier: workspace:*
         version: link:../../packages/contracts
 
+  benchmarks/fixture-source:
+    dependencies:
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: 19.3.1
+        version: 19.3.1(react@19.3.1)
+      vite:
+        specifier: 8.4.5
+        version: 8.4.5(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)
+    devDependencies:
+      '@types/react':
+        specifier: 19.3.4
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: 19.3.0
+        version: 19.3.0(@types/react@19.3.4)
+
   benchmarks/fixture-web: {}
 
   packages/adapters/codex-cli:
@@ -198,6 +220,18 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
 
+  packages/adapters/source:
+    dependencies:
+      '@ade/contracts':
+        specifier: workspace:*
+        version: link:../../contracts
+      '@ade/ports':
+        specifier: workspace:*
+        version: link:../../application/ports
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
   packages/adapters/sqlite:
     dependencies:
       '@ade/contracts':
@@ -236,6 +270,9 @@ importers:
       '@ade/scenarios':
         specifier: workspace:*
         version: link:../../domain/scenarios
+      '@ade/source':
+        specifier: workspace:*
+        version: link:../../domain/source
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -266,6 +303,9 @@ importers:
       '@ade/ports':
         specifier: workspace:*
         version: link:../ports
+      '@ade/source':
+        specifier: workspace:*
+        version: link:../../domain/source
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -299,6 +339,9 @@ importers:
       '@ade/skydive':
         specifier: workspace:*
         version: link:../adapters/skydive
+      '@ade/source-analyzer':
+        specifier: workspace:*
+        version: link:../adapters/source
       '@ade/sqlite':
         specifier: workspace:*
         version: link:../adapters/sqlite
@@ -338,6 +381,15 @@ importers:
       '@ade/contracts':
         specifier: workspace:*
         version: link:../../contracts
+
+  packages/domain/source:
+    dependencies:
+      '@ade/contracts':
+        specifier: workspace:*
+        version: link:../../contracts
+      '@ade/scenarios':
+        specifier: workspace:*
+        version: link:../scenarios
 
   packages/reporting:
     dependencies:

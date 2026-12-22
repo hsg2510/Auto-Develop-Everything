@@ -30,6 +30,9 @@
         },
         {
             "path": "../../domain/insight"
+        },
+        {
+            "path": "../../domain/source"
         }
     ]
 }

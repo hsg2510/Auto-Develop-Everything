@@ -1,4 +1,11 @@
-import type { AutonomyView, Condition, Insight, Location, ReportView } from '@ade/contracts';
+import type {
+    AutonomyView,
+    Condition,
+    Insight,
+    Location,
+    ReportView,
+    SourceView,
+} from '@ade/contracts';
 
 type Known = ReadonlySet<string>;
 type Identified = Readonly<{ id: string }>;
@@ -139,10 +146,42 @@ function checkInsight(view: ReportView, insight: Insight): void {
     requireKnown(new Set(view.features.map(({ id }) => id)), features, 'feature');
 }
 
+function checkSource(view: ReportView, source: SourceView): void {
+    const { catalog, links, candidates, conflicts, premises, unmatched, evidenceId } = source;
+    // The analysis has to be stored with this run, and only what is stored may be cited.
+    const own = view.evidence.filter(({ kind }) => kind === 'source');
+    requireKnown(new Set(own.map(({ id }) => id)), [evidenceId], 'source');
+    const facts = requireUnique(catalog.facts, 'fact');
+    const cited = [...links, ...candidates, ...conflicts, ...premises];
+    requireKnown(
+        facts,
+        [...cited.map(({ factId }) => factId), ...links.map(({ via }) => via)],
+        'fact'
+    );
+    requireUnique([...conflicts, ...premises], 'finding');
+    const features = [...links, ...conflicts, ...premises].map(({ featureId }) => featureId);
+    const known = new Set(view.features.map(({ id }) => id));
+    requireKnown(known, [...features, ...unmatched], 'feature');
+    const states = conflicts.flatMap(({ stateIds }) => stateIds);
+    requireKnown(new Set(view.states.map(({ id }) => id)), states, 'state');
+    const evidence = conflicts.flatMap(({ evidenceIds }) => evidenceIds);
+    requireKnown(new Set(view.evidence.map(({ id }) => id)), evidence, 'evidence');
+    const rules = new Set((view.insight?.conditions ?? []).map(({ id }) => id));
+    requireKnown(
+        rules,
+        premises.map(({ conditionId }) => conditionId),
+        'condition'
+    );
+    // A page that nobody links to is named, but it must not count as part of the service.
+    if (candidates.some(({ factId }) => links.some((link) => link.factId === factId)))
+        throw new Error('A candidate was observed');
+}
+
 /** Rejects a view whose parts come from different runs or point to absent records. */
 export function validateReport(view: ReportView): void {
     checkScope(view);
     checkEvidence(view, checkArtifacts(view));
     if (view.autonomy) checkAutonomy(view, view.autonomy);
     if (view.insight) checkInsight(view, view.insight);
+    if (view.source) checkSource(view, view.source);
 }

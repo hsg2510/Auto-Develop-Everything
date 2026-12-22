@@ -37,6 +37,8 @@ export type Settlement = z.infer<typeof settlementSchema>;
 
 const changeSchema = z.discriminatedUnion('type', [
     z.strictObject({ type: z.literal('started') }),
+    // The project that the user approved for this run was read. The evidence holds what was found.
+    z.strictObject({ type: z.literal('sourced'), evidence: evidenceSchema }),
     z.strictObject({
         type: z.literal('observed'),
         // Null for a late UI change that no attempt caused.

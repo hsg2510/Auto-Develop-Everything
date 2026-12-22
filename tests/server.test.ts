@@ -237,6 +237,8 @@ describe('the local server', () => {
         };
         expect(await refused({ ...defaults, since: 'latest' })).toBe('no-earlier-run');
         expect(await refused({ ...defaults, password: 'x' })).toBe('invalid-request');
+        // Only the command line may name a folder of this computer.
+        expect(await refused({ ...defaults, source: { path: '/' } })).toBe('invalid-request');
         expect(await refused({ ...defaults, environment: 'production' })).toBe('expected-sandbox');
         expect(await desk.read('runs/none')).toMatchObject({ code: 'run-not-found' });
         expect(await desk.read('nothing')).toMatchObject({ code: 'not-found' });

@@ -19,6 +19,7 @@ import {
     type PlanRecord,
     type ReportView,
     type Scope,
+    type SourceCatalog,
     type Step,
     type Transition,
     type UIState,
@@ -42,6 +43,8 @@ export type Plan = Pick<
         login: LoginPlan | null;
         cleanup: boolean;
         baseline: Baseline | null;
+        // What the approved project says. It only suggests work and never counts as an observation.
+        source: SourceCatalog | null;
     }>;
 export const formats: Formats = {
     policy: 2,
@@ -236,6 +239,10 @@ export class RunRecord {
         }
         switch (change.type) {
             case 'started': {
+                return;
+            }
+            case 'sourced': {
+                this.#evidence.set(change.evidence.id, change.evidence);
                 return;
             }
             case 'observed':
@@ -510,7 +517,7 @@ export class RunRecord {
         const run = this.#run.snapshot();
         const states = this.states.all();
         const pending = this.scheduler.outstanding();
-        const { mode, login, cleanup, baseline, ...plan } = this.plan;
+        const { mode, login, cleanup, baseline, source: _source, ...plan } = this.plan;
         const settings = { mode, login, cleanup, ...(baseline && { baseline: baseline.ref }) };
         return {
             ...plan,

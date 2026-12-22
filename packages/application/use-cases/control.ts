@@ -113,11 +113,13 @@ export class StopExplorationHandler implements StopExploration {
             status === 'Finished' || (how === 'pause' && status === 'Paused');
         const summary = inspector.summary(run);
         // A waiting run already stands still. Pausing it would only hide what it waits for.
-        const still = how === 'pause' && summary.status === 'Waiting' && !summary.active;
-        if (still || (stopped(summary) && !summary.active)) return summary;
+        const still = ({ status, active }: RunSummary) =>
+            how === 'pause' && status === 'Waiting' && !active;
+        if (still(summary) || (stopped(summary) && !summary.active)) return summary;
         if (ownership.live(run)) {
             const answered = await ask(this.deps, run, { type: how }, stopped);
-            if (stopped(answered)) return answered;
+            // It may also have been resumed and come to rest again before anyone looked.
+            if (stopped(answered) || still(answered)) return answered;
         }
         const commands: readonly RunCommand[] = [{ type: how }];
         await continuation.execute(control.locate(runId), { commands, signal, explore: false });

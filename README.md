@@ -8,6 +8,8 @@ HTTP(S) 주소 하나로 Chromium을 열고 화면의 컨트롤을 찾아 기능
 
 Canvas와 WebGL 그림 속 도형, 스스로 바뀌는 영역, 여러 설정이 함께 맞아야 쓸 수 있는 컨트롤도 확인합니다. 화면의 스타일과 기능까지 가는 가장 짧은 길, 화면에서 정리한 데이터 종류도 보고서에 담습니다.
 
+프로젝트 폴더를 알려 주면 코드도 읽어, 찾은 기능이 코드의 어디에 있고 코드와 어떻게 다른지 함께 보여 줍니다. 폴더를 주지 않으면 지금까지와 똑같이 브라우저만 사용합니다.
+
 ## 설치와 첫 실행
 
 Node.js 24.22.1, pnpm 10.33.0을 기준으로 검증했습니다. 아래 명령은 저장소 루트에서 실행합니다. `nvm`이 없다면 먼저 [Node.js](https://nodejs.org/)를 설치하세요.
@@ -213,6 +215,34 @@ ade explore http://127.0.0.1:3000 --allow-local --profile deep \
 
 그림은 이 컴퓨터의 메모리에서만 읽습니다. 저장하거나 AI에 보내지 않습니다. 여섯 항목은 저장된 기록에서 계산하므로 이전 버전의 실행에서도 볼 수 있습니다. 그때 수집하지 않은 그림·실시간 영역·디자인은 비어 있습니다.
 
+### 소스 코드와 함께 보기
+
+`--source`에 프로젝트 폴더를 지정하면 탐색을 시작하기 전에 코드를 한 번 읽습니다. 결과는 보고서와 관리 화면의 ‘소스’ 탭에 나옵니다.
+
+```sh
+ade explore http://127.0.0.1:3000 --allow-local --source ../my-service --no-ai
+ade explore https://example.com --source ../my-service --source-build 4f2c1ab
+```
+
+`--source-build`에는 지금 배포된 서비스를 만든 커밋을 적습니다. 그 뒤로 바뀐 파일이 표시되므로, 코드와 화면이 다를 때 오래된 배포 때문인지 가릴 수 있습니다.
+
+| 항목                    | 내용                                                                                             |
+| ----------------------- | ------------------------------------------------------------------------------------------------ |
+| 기능과 코드             | 브라우저에서 본 기능의 파일과 줄, 서버 요청, 데이터, 관련 테스트, 마지막 변경                    |
+| 코드와 다른 관찰        | 이동하는 주소, 입력 규칙, 접근 권한, 필요한 설정이 코드와 다른 곳. 어느 쪽도 지우지 않습니다.    |
+| 코드가 요구하는 조건    | 코드가 여러 설정을 함께 요구하는 컨트롤과 브라우저에서 실험한 결과                               |
+| 코드에만 있는 후보      | 브라우저에서 보지 못한 화면과 컨트롤. 필요한 역할이나 플래그를 적고 기능으로 세지 않습니다.      |
+| 코드에서 찾지 못한 기능 | 브라우저에서는 봤지만 코드에서 찾지 못한 것                                                      |
+| 코드에 적힌 내용        | 화면 주소, 서버 요청과 입력 규칙, 데이터 구조, 테스트. 실제로 확인한 결과가 아니라고 표시합니다. |
+
+- TypeScript와 JavaScript 프로젝트를 읽습니다. 화면은 React, 서버는 Express·Hono·Fastify·Koa와 흔한 형태로 직접 만든 라우터, 데이터 구조는 SQL과 Prisma, 테스트는 Playwright와 Vitest 형식을 이해합니다. Vue나 Svelte 화면은 읽지 못하고 개수만 셉니다.
+- 프로젝트의 코드를 실행하지 않습니다. 빌드, 테스트, 의존성 설치, Git 훅도 실행하지 않습니다. 폴더 밖으로 이어지는 링크는 따라가지 않습니다.
+- `.env`, 키 파일, `node_modules`, 빌드 결과는 읽지 않습니다. 코드 원문과 폴더의 절대 경로는 저장하지 않고 파일 이름과 줄 번호만 남깁니다.
+- 코드에서 읽은 내용은 AI에 보내지 않습니다.
+- 코드에 있다는 이유로 숨은 주소를 열거나 권한을 바꾸지 않습니다. 코드가 알려 준 조건은 화면에 이미 보이는 설정으로만 실험합니다.
+
+폴더는 CLI와 Library API로만 지정할 수 있습니다. 관리 화면에서는 결과를 볼 수 있지만 폴더를 지정하지는 못합니다.
+
 ## Library API
 
 같은 워크스페이스에서 빌드한 뒤 다음과 같이 호출합니다. `createAgent`가 실제 어댑터를 조립하고 SDK의 `FeatureMapAgentFacade`를 반환합니다. 종료 시 SQLite 연결을 닫아야 합니다.
@@ -235,6 +265,8 @@ try {
     agent.close();
 }
 ```
+
+프로젝트 코드를 함께 읽으려면 `explore`에 `source: { path: '../my-service', build: '4f2c1ab' }`를 더합니다. `build`는 생략할 수 있습니다.
 
 같은 객체의 `pause`, `cancel`, `resume`, `requests`, `resolve`, `list`, `compare`는 CLI 명령과 같은 유스케이스를 호출합니다.
 
@@ -259,19 +291,20 @@ const next = await agent.resume({ runId: run.runId });
 
 ## 코드와 검증
 
-| 경로                                                         | 구현 및 테스트                                                 |
-| ------------------------------------------------------------ | -------------------------------------------------------------- |
-| `packages/contracts`, `packages/application/ports`           | 런타임 스키마, DTO, 브라우저·저장·분석 계약                    |
-| `packages/domain/{knowledge,exploration,scenarios,insight}`  | 기능 그래프, 정책, 예산, 시나리오, 심층 분석과 단위 테스트     |
-| `packages/application/{orchestration,use-cases,analysis}`    | 상태 지문, 작업 큐, Command 실행, 실행 원장, 모델 검증         |
-| `packages/adapters/{playwright,codex-cli,sqlite,filesystem}` | 실제 외부 연동 및 인접 계약·통합 테스트                        |
-| `packages/adapters/skydive`                                  | 로그인 창을 앞으로 가져오는 선택적 보조 도구                   |
-| `packages/reporting`                                         | 오프라인 HTML, JSON, 트리와 그래프                             |
-| `packages/sdk`, `packages/bootstrap`, `apps/cli`             | 공개 API, 의존성 주입, Commander 진입점                        |
-| `apps/server`, `apps/web`                                    | 이 컴퓨터 전용 HTTP API와 React 관리 화면                      |
-| `benchmarks/fixture-web`, `benchmarks/evaluator`             | 독립 서비스 세 개와 평가 프로세스 전용 정답·채점기             |
-| `tests/*.test.ts`                                            | SDK 통합, 실제 SQLite 위의 복구·개입·병렬·비교·서버 시나리오   |
-| `tests/e2e`, `tests/benchmark`                               | 실제 CLI와 Chromium, 관리 화면, 강제 종료, 포털·심층 분석 채점 |
+| 경로                                                               | 구현 및 테스트                                                           |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| `packages/contracts`, `packages/application/ports`                 | 런타임 스키마, DTO, 브라우저·저장·분석 계약                              |
+| `packages/domain/{knowledge,exploration,scenarios,insight,source}` | 기능 그래프, 정책, 예산, 시나리오, 심층 분석, 소스 연결과 단위 테스트    |
+| `packages/application/{orchestration,use-cases,analysis}`          | 상태 지문, 작업 큐, Command 실행, 실행 원장, 모델 검증                   |
+| `packages/adapters/{playwright,codex-cli,sqlite,filesystem}`       | 실제 외부 연동 및 인접 계약·통합 테스트                                  |
+| `packages/adapters/source`                                         | 프로젝트 코드를 실행하지 않고 읽는 분석기                                |
+| `packages/adapters/skydive`                                        | 로그인 창을 앞으로 가져오는 선택적 보조 도구                             |
+| `packages/reporting`                                               | 오프라인 HTML, JSON, 트리와 그래프                                       |
+| `packages/sdk`, `packages/bootstrap`, `apps/cli`                   | 공개 API, 의존성 주입, Commander 진입점                                  |
+| `apps/server`, `apps/web`                                          | 이 컴퓨터 전용 HTTP API와 React 관리 화면                                |
+| `benchmarks/fixture-web`, `benchmarks/evaluator`                   | 독립 서비스 네 개와 평가 프로세스 전용 정답·채점기                       |
+| `tests/*.test.ts`                                                  | SDK 통합, 실제 SQLite 위의 복구·개입·병렬·비교·서버·소스 시나리오        |
+| `tests/e2e`, `tests/benchmark`                                     | 실제 CLI와 Chromium, 관리 화면, 강제 종료, 포털·심층 분석·소스 분석 채점 |
 
 ```sh
 pnpm typecheck
@@ -284,7 +317,7 @@ pnpm e2e
 pnpm benchmark
 ```
 
-`pnpm test`는 Vitest로 단위·통합 테스트를 실행합니다. 기본 테스트는 실제 모델 비용을 발생시키지 않습니다. `pnpm e2e`는 게스트가 접근할 수 있는 85개 기능과 다섯 경로를 검사하고 `.ade/benchmark/<serviceId>/<runId>/benchmark.json`에 점수를 남깁니다. 직원 전용 15개는 접근 차이를 별도 확인합니다. 복구 시나리오 11개는 CLI 프로세스를 실제로 강제 종료하거나 저장을 실패시켜 확인하고 `.ade/benchmark/recovery.json`에 기록합니다. `pnpm benchmark`는 회원 포털에서 직렬·병렬 실행과 회원·직원 로그인 결과를 채점하고, 별도의 전시 준비실 서비스에서 심층 분석(그림 속 도형, 실시간 영역, 복합 조건, 디자인, 최단 경로)을 채점합니다. 모두 약 7분이 걸리며 보고서는 `.ade/benchmark/portal/`과 `.ade/benchmark/studio/`에 남습니다. 실제 AI를 작게 점검하려면 `ade explore https://example.com --profile test --max-ai 1 --max-actions 2` 실행 후 `run.aiCalls`, `diagnostics`와 `origin: "inference"`인 주장을 함께 확인하세요.
+`pnpm test`는 Vitest로 단위·통합 테스트를 실행합니다. 기본 테스트는 실제 모델 비용을 발생시키지 않습니다. `pnpm e2e`는 게스트가 접근할 수 있는 85개 기능과 다섯 경로를 검사하고 `.ade/benchmark/<serviceId>/<runId>/benchmark.json`에 점수를 남깁니다. 직원 전용 15개는 접근 차이를 별도 확인합니다. 복구 시나리오 11개는 CLI 프로세스를 실제로 강제 종료하거나 저장을 실패시켜 확인하고 `.ade/benchmark/recovery.json`에 기록합니다. `pnpm benchmark`는 회원 포털에서 직렬·병렬 실행과 회원·직원 로그인 결과를 채점하고, 별도의 전시 준비실 서비스에서 심층 분석(그림 속 도형, 실시간 영역, 복합 조건, 디자인, 최단 경로)을 채점합니다. 소스 코드가 함께 있는 공방 서비스에서는 소스 분석을 채점하고, 같은 서비스를 코드 없이 탐색해 비교합니다. 모두 약 12분이 걸리며 보고서는 `.ade/benchmark/`의 `portal/`, `studio/`, `source/`에 남습니다. 실제 AI를 작게 점검하려면 `ade explore https://example.com --profile test --max-ai 1 --max-actions 2` 실행 후 `run.aiCalls`, `diagnostics`와 `origin: "inference"`인 주장을 함께 확인하세요.
 
 설계 기준과 확장 계획은 [아키텍처 원본](docs/architecture.html), 기술 선택과 9개 패턴, 지원 범위 차이는 [구현 기록](docs/implementation.md)에 정리했습니다.
 

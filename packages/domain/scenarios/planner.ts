@@ -35,6 +35,8 @@ export interface PlanningInput {
     readonly transitions: readonly Transition[];
     readonly features: readonly FeatureRecord[];
     readonly proposals: readonly PlanProposal[];
+    // What the code of the service asks for. Tried like the experiments of the exploration.
+    readonly premises?: readonly PlanProposal[];
     // Markers of records that this run created.
     readonly owned: readonly string[];
     // Plans that already exist. They no longer take up room in the result.
@@ -49,7 +51,21 @@ export interface PlanningInput {
 
 const maxPlans = 12;
 const maxSteps = 12;
-const rules = ['form', 'owned', 'revisit', 'model', 'drawn', 'shortcut', 'condition'] as const;
+const rules = [
+    'form',
+    'owned',
+    'revisit',
+    'model',
+    'source',
+    'drawn',
+    'shortcut',
+    'condition',
+] as const;
+const origins: Partial<Record<(typeof rules)[number], PlanRecord['origin']>> = {
+    revisit: 'observed',
+    model: 'model',
+    source: 'source',
+};
 interface Draft {
     readonly rule: (typeof rules)[number];
     readonly goal: string;
@@ -269,10 +285,14 @@ function walk(atlas: Atlas, start: UIState, ids: readonly string[]): readonly Ac
     }
     return actions;
 }
-function modelDrafts(atlas: Atlas, proposals: readonly PlanProposal[]): readonly Draft[] {
+function proposedDrafts(
+    atlas: Atlas,
+    rule: 'model' | 'source',
+    proposals: readonly PlanProposal[] = []
+): readonly Draft[] {
     const drafts = new Map<string, Draft>();
     for (const proposal of proposals) {
-        const draft = modelDraft(atlas, proposal);
+        const draft = proposedDraft(atlas, rule, proposal);
         if (!draft) continue;
         // The model sees every variant of a page and often suggests the same for each of them.
         const key = JSON.stringify([draft.start.template, proposal.actionIds]);
@@ -280,7 +300,11 @@ function modelDrafts(atlas: Atlas, proposals: readonly PlanProposal[]): readonly
     }
     return [...drafts.values()];
 }
-function modelDraft(atlas: Atlas, proposal: PlanProposal): Draft | undefined {
+function proposedDraft(
+    atlas: Atlas,
+    rule: 'model' | 'source',
+    proposal: PlanProposal
+): Draft | undefined {
     const start = atlas.states.find((state) => state.id === proposal.stateId);
     const goal = proposal.goal.trim().slice(0, 200);
     const ids = proposal.actionIds;
@@ -290,7 +314,7 @@ function modelDraft(atlas: Atlas, proposal: PlanProposal): Draft | undefined {
     if (actions[0]?.disabled !== false || actions.some((action) => !atlas.touchable(action)))
         return;
     if (actions.some((action) => expectedEffect(action) === 'delete')) return;
-    return { rule: 'model', goal, start, actions };
+    return { rule, goal, start, actions };
 }
 
 function planId({ runId, role }: PlanningInput, { rule, start, actions, round }: Draft): string {
@@ -373,7 +397,7 @@ function record(atlas: Atlas, draft: Draft, input: PlanningInput): PlanRecord {
     return {
         id: planId(input, draft),
         goal: draft.goal,
-        origin: rule === 'model' ? 'model' : rule === 'revisit' ? 'observed' : 'rule',
+        origin: origins[rule] ?? 'rule',
         role: input.role,
         requires: [],
         steps,
@@ -396,7 +420,8 @@ export function planScenarios(input: PlanningInput): readonly PlanRecord[] {
         ...formDrafts(atlas),
         ...ownedDrafts(atlas),
         ...revisitDrafts(atlas),
-        ...modelDrafts(atlas, input.proposals),
+        ...proposedDrafts(atlas, 'model', input.proposals),
+        ...proposedDrafts(atlas, 'source', input.experiments === true ? input.premises : []),
         ...drawnDrafts(atlas, input),
         ...shortcutDrafts(atlas, input),
         ...conditionDrafts(atlas, input),

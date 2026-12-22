@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { Format, Receipt } from '@ade/contracts';
 import type { ArtifactStore, BuildReport, ReportRenderer, RunStore } from '@ade/ports';
-import { readRun, withInsight, withoutAccountLabel } from './reader.js';
+import { readRun, withFindings, withoutAccountLabel } from './reader.js';
 
 const formatsSchema = z
     .array(z.enum(['html', 'json']))
@@ -20,7 +20,7 @@ export class BuildReportHandler implements BuildReport {
         const view = readRun(this.store, ref);
         const evidence = [];
         for (const item of view.evidence) evidence.push(await this.files.check(item));
-        const shown = withInsight(withoutAccountLabel({ ...view, evidence }));
+        const shown = await withFindings(withoutAccountLabel({ ...view, evidence }), this.files);
         const bundle = this.renderer.render(shown, [...new Set(selected)]);
         const files = await this.files.publish(serviceId, runId, bundle);
         const { autonomy } = view;

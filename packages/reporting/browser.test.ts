@@ -8,6 +8,7 @@ import type { ReportView } from '@ade/contracts';
 import { ReportBundleRenderer } from './index.js';
 import { poison } from './testing/hostile.js';
 import { sampleView } from './testing/sample.js';
+import { withSource } from './testing/source.js';
 
 const widths = [1280, 390] as const;
 const image = Buffer.from(
@@ -71,7 +72,7 @@ async function expectNoOverflow(page: Page, place: string): Promise<void> {
     );
     expect(wide, place).toEqual([]);
 }
-async function walk(page: Page): Promise<string[]> {
+async function walk(page: Page, more: readonly string[] = []): Promise<string[]> {
     const texts: string[] = [];
     for (const tab of [
         'tree',
@@ -81,12 +82,13 @@ async function walk(page: Page): Promise<string[]> {
         'pending',
         'autonomy',
         'insight',
+        ...more,
         'evidence',
     ]) {
         await page.locator(`[data-tab=${tab}]`).click();
         expect(await page.locator('[aria-pressed=true]').getAttribute('data-tab')).toBe(tab);
         const entries = page.locator('.entry');
-        const count = ['tree', 'graph', 'states', 'autonomy', 'insight'].includes(tab)
+        const count = ['tree', 'graph', 'states', 'autonomy', 'insight', 'source'].includes(tab)
             ? await entries.count()
             : 1;
         expect(count).toBeGreaterThan(0);
@@ -124,9 +126,32 @@ for (const width of widths) {
         expect(problems).toEqual([]);
         await page.close();
     });
+    it(`shows what the code says at ${String(width)} px`, async () => {
+        const { page, problems } = await open('source', withSource(), width);
+        const texts = await walk(page, ['source']);
+        const text = texts.join('\n');
+        for (const expected of [
+            'src/new-task.tsx:41 · NewTask',
+            'POST /api/tasks — server/tasks.ts:18',
+            '작업을 만든다 (건너뛰는 테스트)',
+            '배포 뒤에 바뀜',
+            '‘member’ 또는 ‘admin’ 역할',
+            '‘예상 시간’에서 ‘4시간’ 선택',
+            '링크가 없는 화면 · 열지 않음',
+            '‘export’ 기능 플래그',
+            '커밋하지 않은 변경 있음',
+            '파일이 많아 일부만 읽음',
+            '읽은 코드와 다름',
+            'owner_id · integer · users 참조',
+            '소스 분석 ↗',
+        ])
+            expect(text).toContain(expected);
+        expect(problems).toEqual([]);
+        await page.close();
+    });
     it(`shows hostile text literally at ${String(width)} px`, async () => {
-        const { page, problems } = await open('hostile', poison(sampleView).view, width);
-        const texts = await walk(page);
+        const { page, problems } = await open('hostile', poison(withSource()).view, width);
+        const texts = await walk(page, ['source']);
         const text = texts.join('\n');
         expect(text).toContain('</script><img src=x onerror=');
         expect(await page.title()).not.toBe('owned');
@@ -169,6 +194,20 @@ it('links a blocked feature to its request, the uncertain attempt and back', asy
     expect(await textOf(panel.locator('h2'))).toBe('작업 만들기');
     await page.getByRole('button', { name: '확인되지 않은 쓰기 2건' }).click();
     expect(await textOf(panel.locator('h2'))).toBe('확인되지 않은 쓰기');
+    await page.close();
+});
+it('names no source for a run that had none, and leads from the code to the feature', async () => {
+    const plain = await open('plain', sampleView, 1280);
+    expect(await plain.page.locator('[data-tab=source]').count()).toBe(0);
+    await plain.page.close();
+    const { page } = await open('code', withSource(), 1280);
+    const panel = page.locator('article');
+    expect(await textOf(panel)).toContain('코드 · 위치src/new-task.tsx:41 · NewTask');
+    await page.locator('[data-tab=source]').click();
+    await page.locator('.entry', { hasText: '코드에서 찾지 못한 기능' }).click();
+    await panel.getByRole('button', { name: '댓글 작성' }).click();
+    expect(await textOf(panel.locator('h2'))).toBe('댓글 작성');
+    expect(await textOf(panel)).not.toContain('코드 · ');
     await page.close();
 });
 it('leads from a condition to the attempts and the feature behind it', async () => {

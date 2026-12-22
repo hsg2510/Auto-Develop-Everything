@@ -2,14 +2,23 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
     requestSchema,
     scopeSchema,
+    type Evidence,
     type ExploreRequest,
     type Limits,
     type Receipt,
     type Scope,
+    type SourceCatalog,
 } from '@ade/contracts';
 import { ExplorationRun, profiles, unsafeUrl } from '@ade/exploration';
 import { ExplorationOrchestrator, RunRecord, type Plan, type Runtime } from '@ade/orchestration';
-import type { BuildReport, Launched, RunObserver, StartExploration, TargetGuard } from '@ade/ports';
+import type {
+    BuildReport,
+    Launched,
+    RunObserver,
+    SourceAnalyzer,
+    StartExploration,
+    TargetGuard,
+} from '@ade/ports';
 import type { BaselineFinder } from './baselines.js';
 import { launch } from './launch.js';
 import type { RunOwnership } from './ownership.js';
@@ -67,7 +76,8 @@ function limitsFor(request: ExploreRequest): Limits {
     return limits;
 }
 /** Everything a run needs besides its own identity, ownership and cancellation. */
-export type RunDependencies = Omit<Runtime, 'signal' | 'fence'>;
+export type RunDependencies = Omit<Runtime, 'signal' | 'fence'> &
+    Readonly<{ analyzer: SourceAnalyzer }>;
 
 export class StartExplorationHandler implements StartExploration {
     constructor(
@@ -89,13 +99,19 @@ export class StartExplorationHandler implements StartExploration {
         const url = seed(request.url);
         const scope = scopeFor(request, url);
         await this.guard.check(url, request.allowLocal ?? false);
-        const plan = this.#plan(request, url, scope);
+        // A folder that cannot be read ends the request before a run exists.
+        const source = request.source ? await this.deps.analyzer.analyze(request.source) : null;
+        const plan = this.#plan(request, url, { scope, source });
         const { serviceId, runId } = plan;
         return launch({ serviceId, runId }, async (observer) =>
             this.#run(plan, request, observer, signal)
         );
     }
-    #plan(request: ExploreRequest, url: URL, scope: Scope): Plan {
+    #plan(
+        request: ExploreRequest,
+        url: URL,
+        { scope, source }: Readonly<{ scope: Scope; source: SourceCatalog | null }>
+    ): Plan {
         const { profile, strategy, mode, login, cleanup, since } = request;
         return {
             url: url.href,
@@ -108,6 +124,7 @@ export class StartExplorationHandler implements StartExploration {
             login: login ?? null,
             cleanup: cleanup ?? true,
             baseline: since === undefined ? null : this.baselines.choose(scope, since),
+            source,
         };
     }
     async #run(
@@ -124,8 +141,15 @@ export class StartExplorationHandler implements StartExploration {
         const fence = this.ownership.first();
         await this.ownership.guard({ serviceId, runId }, fence, signal, async (active) => {
             const runtime = { ...this.deps, observers, fence, signal: active };
-            await new ExplorationOrchestrator(record, runtime).start();
+            await new ExplorationOrchestrator(record, runtime).start(await this.#keep(plan));
         });
         return this.report.execute(serviceId, runId, ['html', 'json']);
+    }
+    /** Keeps what was read with the run, so a later report does not need the project. */
+    async #keep({ serviceId, runId, source }: Plan): Promise<Evidence | null> {
+        if (!source) return null;
+        const data = new TextEncoder().encode(JSON.stringify(source));
+        const capturedAt = source.analyzedAt;
+        return this.deps.files.save({ serviceId, runId, kind: 'source', data, capturedAt });
     }
 }

@@ -20,6 +20,7 @@ import {
 } from './base.js';
 import { autonomySchema, loginSchema, type InterventionRecord } from './autonomy.js';
 import { insightSchema } from './insight.js';
+import { sourceRequestSchema, sourceViewSchema } from './source.js';
 
 export const reportSchema = z
     .strictObject({
@@ -50,6 +51,8 @@ export const reportSchema = z
         autonomy: autonomySchema.optional(),
         // Derived from the rest when a report is built. Never stored with the run.
         insight: insightSchema.optional(),
+        // Present when the user had a project analyzed for this run. Derived like the insight.
+        source: sourceViewSchema.optional(),
     })
     .readonly();
 export type ReportView = z.infer<typeof reportSchema>;
@@ -101,6 +104,8 @@ export const requestSchema = z.strictObject({
     cleanup: z.boolean().optional(),
     // Finished run of the same service to build on, or the most recent comparable one.
     since: z.union([z.literal('latest'), id]).optional(),
+    // Project of the service on this computer. Only the CLI and the SDK accept one.
+    source: sourceRequestSchema.optional(),
 });
 export type ExploreRequest = z.infer<typeof requestSchema>;
 export const resumeSchema = z.strictObject({

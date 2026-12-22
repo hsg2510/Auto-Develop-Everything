@@ -5,6 +5,7 @@ import type {
     ConditionRule,
     DesignProfile,
     Effect,
+    Evidence,
     ExperimentRecord,
     Factor,
     HypothesisRecord,
@@ -19,8 +20,15 @@ import type {
     Reconciliation,
     RecoveryRecord,
     RequirementRecord,
+    Need,
     RunStatus,
     SessionRecord,
+    SourceCandidate,
+    SourceCatalog,
+    SourceConflict,
+    SourceFact,
+    SourceLink,
+    SourcePremise,
     StopReason,
     Trial,
     VisualFinding,
@@ -178,6 +186,7 @@ export class ReportLabels {
         rule: '규칙으로 도출',
         model: 'AI 제안',
         inference: 'AI 추론',
+        source: '프로젝트 코드',
     };
     readonly hypotheses: Record<HypothesisRecord['status'], string> = {
         Proposed: '확인 전',
@@ -231,6 +240,57 @@ export class ReportLabels {
         label: '이름표',
         body: '본문',
     };
+    readonly proofs: Record<Evidence['kind'], string> = {
+        snapshot: '스냅샷',
+        screenshot: '화면',
+        source: '소스 분석',
+    };
+    readonly facts: Record<SourceFact['kind'], string> = {
+        route: '화면',
+        control: '조작',
+        endpoint: '서버 요청',
+        entity: '데이터',
+        test: '테스트',
+    };
+    readonly bases: Record<SourceLink['basis'][number], string> = {
+        page: '화면',
+        name: '이름',
+        role: '종류',
+        region: '영역',
+        target: '이동할 주소',
+        request: '보낸 요청',
+        reference: '코드의 참조',
+    };
+    readonly candidates: Record<SourceCandidate['reason'], string> = {
+        hidden: '링크가 없는 화면 · 열지 않음',
+        needs: '필요한 조건을 갖추지 못함',
+        unvisited: '화면에 들어가지 않음',
+        unseen: '화면을 봤지만 나타나지 않음',
+    };
+    readonly conflicts: Record<SourceConflict['kind'], string> = {
+        target: '이동하는 곳이 다름',
+        rule: '입력 규칙이 다름',
+        access: '코드가 요구하는 권한 없이 사용됨',
+        condition: '필요한 설정이 다름',
+    };
+    readonly premises: Record<SourcePremise['status'], string> = {
+        Proposed: '확인 전',
+        Supported: '브라우저에서 확인',
+        Refuted: '브라우저 결과와 다름',
+    };
+    readonly builds: Record<SourceCatalog['build']['relation'], string> = {
+        same: '읽은 코드와 같음',
+        different: '읽은 코드와 다름',
+        unknown: '읽은 코드와 같은지 모름',
+    };
+    readonly #warnings = new Map(
+        Object.entries({
+            'source-too-large': '파일이 많아 일부만 읽음',
+            'source-facts-limited': '찾은 내용이 많아 일부만 기록함',
+            'source-without-revision': 'Git 기록이 없어 변경 시점을 알 수 없음',
+            'source-build-unknown': '지정한 배포 커밋을 저장소에서 찾지 못함',
+        })
+    );
     readonly #reasons = new Map(
         Object.entries({
             'external-or-sensitive': '외부 영향 또는 민감 정보',
@@ -316,6 +376,25 @@ export class ReportLabels {
             this.#reasons.get(code) ??
             (code.startsWith('permission-') ? '승인 필요 · ' + code.slice(11) : code)
         );
+    }
+    warning(code: string): string {
+        return this.#warnings.get(code) ?? code;
+    }
+    /** What the code asks for. Several names stand for a choice. */
+    need({ kind, name, value, negated }: Need): string {
+        const names = name.split(' | ').map((item) => '‘' + item + '’');
+        const any = names.join(' 또는 ');
+        const words: Record<Need['kind'], string> = {
+            role: any + ' 역할',
+            permission: any + ' 권한',
+            session: '로그인',
+            flag: any + ' 기능 플래그',
+            setting: value === null ? any + ' 설정' : any + '에서 ‘' + value + '’ 선택',
+            control: any + ' 사용',
+            data: '데이터 (' + name + ')',
+            unknown: '코드에서 해석하지 못한 조건 (' + name + ')',
+        };
+        return words[kind] + (negated ? ' 없이' : '');
     }
     /** Explains attempts whose effect is unknown. Others need no explanation. */
     doubt(status: Attempt['status']): string {

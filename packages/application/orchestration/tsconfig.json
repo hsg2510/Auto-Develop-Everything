@@ -27,6 +27,9 @@
         },
         {
             "path": "../../domain/exploration"
+        },
+        {
+            "path": "../../domain/source"
         }
     ]
 }

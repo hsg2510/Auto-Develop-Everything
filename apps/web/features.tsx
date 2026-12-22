@@ -1,7 +1,8 @@
-import { useState, type ReactElement } from 'react';
+import { useState, type ReactElement, type ReactNode } from 'react';
 import type { FeatureRecord, ReportView } from '@ade/contracts';
+import { SourceDigest } from '@ade/reporting';
 import { rolesOf } from './layout.js';
-import { Choices, Picture } from './pieces.js';
+import { Choices, Lines, Picture } from './pieces.js';
 import { count, labels } from './wording.js';
 
 const all = '';
@@ -20,18 +21,12 @@ export function levelOf({ levels }: FeatureRecord): FeatureRecord['levels'][numb
     ] as const;
     return order.find((level) => levels.includes(level));
 }
-function Lines({ name, items }: { name: string; items: readonly string[] }): ReactElement | null {
-    if (items.length === 0) return null;
-    return (
-        <>
-            <dt>{name}</dt>
-            <dd>
-                {items.map((item) => (
-                    <div key={item}>{item}</div>
-                ))}
-            </dd>
-        </>
-    );
+function Code({ feature, view }: { feature: FeatureRecord; view: ReportView }): ReactNode {
+    if (!view.source) return null;
+    const item = new SourceDigest(view.source, view, labels).feature(feature.id);
+    return item?.lines.map(([name, values]) => (
+        <Lines key={name} name={'코드 · ' + name} items={values} />
+    ));
 }
 function Feature({ feature, view }: { feature: FeatureRecord; view: ReportView }): ReactElement {
     const states = view.states.filter(({ id }) => feature.stateIds.includes(id));
@@ -57,6 +52,7 @@ function Feature({ feature, view }: { feature: FeatureRecord; view: ReportView }
                 <Lines name="입력" items={feature.inputs} />
                 <Lines name="입력 조건" items={feature.constraints} />
                 <Lines name="관찰한 결과" items={feature.observedEffects} />
+                <Code feature={feature} view={view} />
             </dl>
             {shot !== undefined && <Picture run={view} id={shot} title={feature.name} />}
         </article>

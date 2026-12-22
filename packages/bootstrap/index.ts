@@ -10,6 +10,7 @@ import type {
     ModelProviderPort,
     RunCatalog,
     RunObserver,
+    SourceAnalyzer,
     TargetGuard,
 } from '@ade/ports';
 import { FeatureMapAgentFacade, type RunCommands } from '@ade/sdk';
@@ -35,6 +36,13 @@ const codex: ModelProviderPort = {
     async propose(input, signal) {
         const { CodexCliAdapter } = await import('@ade/codex-cli');
         return new CodexCliAdapter().propose(input, signal);
+    },
+};
+// The compiler that reads a project is loaded only for a run that names one.
+const analyzer: SourceAnalyzer = {
+    async analyze(request) {
+        const { TypeScriptAnalyzer } = await import('@ade/source-analyzer');
+        return new TypeScriptAnalyzer(() => Date.now()).analyze(request);
     },
 };
 export interface AgentOptions {
@@ -100,6 +108,7 @@ export function createAgent(options: AgentOptions = {}): FeatureMapAgentFacade {
         store,
         files,
         clock,
+        analyzer,
         control: store,
         model: modelFor(options, clock.now),
         observers: options.observers ?? [],

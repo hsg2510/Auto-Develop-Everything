@@ -9,8 +9,8 @@ import type {
     Route,
     VisualFinding,
 } from '@ade/contracts';
-import { Chip, Choices, Picture } from './pieces.js';
-import { count, labels, type Tone } from './wording.js';
+import { Choices, Item, Picture } from './pieces.js';
+import { count, labels } from './wording.js';
 
 const MOST = 60;
 const sections = ['conditions', 'visuals', 'live', 'entities', 'designs', 'routes'] as const;
@@ -38,27 +38,6 @@ function paint(color: string): { background?: string } {
 }
 function share(part: number): string {
     return String(part * 100) + '%';
-}
-function Item({
-    title,
-    chips,
-    children,
-}: {
-    title: string;
-    chips: readonly (readonly [text: string, tone: Tone])[];
-    children: ReactNode;
-}): ReactElement {
-    return (
-        <div className="row">
-            <strong>{title}</strong>{' '}
-            {chips.map(([text, tone]) => (
-                <Chip key={text} tone={tone}>
-                    {text}
-                </Chip>
-            ))}
-            {children}
-        </div>
-    );
 }
 function Condition({ rule }: { rule: ConditionRule }): ReactElement {
     const { name, status, reproduced, factors, otherwise, template, role, trials } = rule;
