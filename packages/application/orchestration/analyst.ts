@@ -21,8 +21,9 @@ type Candidate = AnalysisInput['candidates'][number];
 function describe({ id, name, role, context, kind }: ActionSpec): Candidate {
     return { id, name, role, context, kind };
 }
+/** A model that sees no picture cannot say anything about a drawn shape. */
 function harmless(action: ActionSpec): boolean {
-    return !action.sensitive && !action.ambiguous;
+    return !action.sensitive && !action.ambiguous && action.visual === undefined;
 }
 function references(result: Analysis): readonly string[] {
     return [

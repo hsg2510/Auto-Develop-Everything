@@ -254,6 +254,9 @@ importers:
       '@ade/exploration':
         specifier: workspace:*
         version: link:../../domain/exploration
+      '@ade/insight':
+        specifier: workspace:*
+        version: link:../../domain/insight
       '@ade/knowledge':
         specifier: workspace:*
         version: link:../../domain/knowledge
@@ -314,6 +317,15 @@ importers:
       '@ade/contracts':
         specifier: workspace:*
         version: link:../../contracts
+
+  packages/domain/insight:
+    dependencies:
+      '@ade/contracts':
+        specifier: workspace:*
+        version: link:../../contracts
+      '@ade/scenarios':
+        specifier: workspace:*
+        version: link:../scenarios
 
   packages/domain/knowledge:
     dependencies:

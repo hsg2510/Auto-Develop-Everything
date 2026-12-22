@@ -216,6 +216,24 @@ it('persists dispatch before the result, rejects stale or duplicate work, and re
     }
 });
 
+it('accepts the proof that nothing was sent only together with an observed result', () => {
+    db.commit(0, snapshot(1), message(1));
+    db.reserve('alpha', 'trial', 1, dispatch);
+    const settle = (patch: Partial<Attempt>) => {
+        const report = complete(2);
+        const attempts = report.attempts.map((item) => ({ ...item, ...patch }));
+        db.commit(1, { ...report, attempts }, message(2));
+    };
+    expect(() => {
+        settle({ local: true, status: 'Unknown', reason: 'interrupted' });
+    }).toThrow('conflicting reservation');
+    expect(() => {
+        settle({ local: true, effect: 'delete' });
+    }).toThrow('conflicting reservation');
+    settle({ local: true });
+    expect(db.load('alpha', 'trial').attempts).toMatchObject([{ local: true }]);
+});
+
 it('rolls back graph, revision and outbox when a scoped foreign key or event id fails', () => {
     db.commit(0, snapshot(1), message(1));
     db.reserve('alpha', 'trial', 1, dispatch);

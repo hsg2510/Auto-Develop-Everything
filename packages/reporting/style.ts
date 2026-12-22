@@ -106,6 +106,12 @@ article:focus{outline:none}
 .axis{padding:10px 0;color:var(--muted)}
 .axis:before,.axis:after{content:"";display:block;width:1px;height:12px;background:#8bb8a7;margin:auto}
 .focus{display:inline-block;color:white;background:var(--green);border-radius:10px;padding:14px 22px}
+.plan{position:relative;width:min(260px,100%);aspect-ratio:16/10;margin:12px 0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--cream)}
+.plan i{position:absolute;min-width:4px;min-height:4px;border-radius:3px;background:#7d9a92;outline:1px solid #132f2e40}
+.swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:10px}
+.swatches i{display:block;height:30px;border-radius:6px;border:1px solid #132f2e26}
+.swatches code,.swatches small{display:block}
+.swatches small,.row>small{font-size:12px;color:var(--muted)}
 @media(max-width:960px){.metrics{grid-template-columns:repeat(3,1fr)}.metrics div:nth-child(4){border:none}header>div,main{width:calc(100% - 48px)}}
 @media(max-width:759px){
 header>div,main{width:calc(100% - 30px)}

@@ -10,6 +10,7 @@ import type {
     Transition,
     UIState,
 } from '@ade/contracts';
+import { insight } from './insight.js';
 
 const serviceId = 'svc-taskboard';
 const runId = 'run-autonomy';
@@ -648,6 +649,7 @@ const autonomy: AutonomyView = {
 
 /** A waiting run that touches every autonomy section with consistent references. */
 export const sampleView: ReportView = {
+    insight,
     schemaVersion: 2,
     revision: 64,
     serviceId,

@@ -181,6 +181,9 @@ class FakeBrowser implements BrowserPort {
     async screenshot(): Promise<undefined> {
         await delay(0);
     }
+    async appearance(): Promise<undefined> {
+        await delay(0);
+    }
     async locate(marker: string): Promise<MarkerReading> {
         await delay(this.site.lookupMs);
         const names = this.site.items.map(({ name }) => name);

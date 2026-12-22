@@ -3,6 +3,7 @@ import {
     observationSchema,
     type ActionSpec,
     type Analysis,
+    type Appearance,
     type Attempt,
     type InputChoice,
     type LedgerChange,
@@ -31,6 +32,8 @@ export interface Moment extends Position {
     readonly action: ActionSpec;
     readonly effect: Attempt['effect'];
     readonly kind: Attempt['kind'];
+    // The network will refuse every change.
+    readonly local?: boolean;
 }
 export interface Seen {
     readonly state: UIState;
@@ -89,6 +92,8 @@ interface Issued {
     readonly before?: Position;
     // Set when a link was opened by its address instead of being clicked.
     readonly shortcut?: Shortcut | undefined;
+    // The network refuses every change while this attempt runs.
+    readonly local?: boolean | undefined;
 }
 /** The control is there, but it cannot be used or told apart. */
 function locked({ actions }: Observation, actionId: string): boolean {
@@ -174,7 +179,7 @@ export class Navigator {
     ): Attempt {
         const { role, ...rest } = target;
         const { record } = this.journal;
-        const known = target.from !== null && record.map.featureId(target.from, target.actionId);
+        const known = target.from !== null && record.map.listedId(target.from, target.actionId);
         return {
             ...rest,
             id: 'a-' + randomUUID(),
@@ -245,14 +250,15 @@ export class Navigator {
         const { action, ...before } = ready;
         const decision = this.journal.record.policy.evaluate(action, before.state.observation);
         if (decision.kind !== 'Allow') return held(decision.reason);
-        const moment = { ...before, action, effect: decision.effect, kind: how.kind };
+        const local = decision.withoutWrite === true;
+        const moment = { ...before, action, effect: decision.effect, kind: how.kind, local };
         const refusal = this.aids.rules.refuse(moment);
         if (refusal !== undefined) return held(refusal);
         const attempt = this.journal.reserve(this.#plan(moment, how), how.lease);
         if (!attempt) return held('budget');
         const result = await this.#commands.dispatchOnce(attempt, before.state, action);
         this.journal.runtime.probe?.('dispatched', attempt);
-        return this.#conclude(result, { attempt, how, role: before.role, before });
+        return this.#conclude(result, { attempt, how, role: before.role, before, local });
     }
     #plan(moment: Moment, how: How): Attempt {
         const { action, effect, role, state } = moment;
@@ -394,6 +400,31 @@ export class Navigator {
     }
     async #succeed(issued: Issued, o: Observation): Promise<Outcome> {
         const { attempt, how, role, before } = issued;
+        const { state, path, evidence, fresh, look } = await this.#capture(issued, o);
+        const change = before ? difference(before.state.observation, o) : '';
+        const { goal, lease } = how;
+        const analysis = fresh
+            ? await this.aids.analyst.analyze(state, { change, goal, lease })
+            : null;
+        const local = issued.local === true ? ({ local: true } as const) : {};
+        const { evidenceIds } = state;
+        const finished: Attempt = { ...attempt, ...local, status: 'Observed', evidenceIds };
+        const observed = this.#observed({ ...issued, attempt: finished }, state, path);
+        // Domain records below change before the commit, so the claim must be certain first.
+        if (lease) this.journal.renew(lease);
+        const seen = { state, path, analysis, attempt: finished };
+        const changes = [
+            { ...observed, ...look, evidence, analysis },
+            ...(fresh ? this.aids.rules.examine(seen) : []),
+            ...(how.extra?.(state, finished) ?? []),
+        ];
+        await this.journal.commit('ObservationRecorded', changes, lease);
+        const kept = before?.state.id === state.id ? before.path : path;
+        this.#position = { state, path: kept, role };
+        return { status: 'done', attempt: finished, after: this.#position };
+    }
+    async #capture(issued: Issued, o: Observation) {
+        const { role } = issued;
         const { states } = this.journal.record;
         const to = states.identify(o, role);
         const fresh = states.get(to) === undefined;
@@ -402,25 +433,15 @@ export class Navigator {
         const steps = path.map((step) => step.actionId);
         const ids = evidence.map((e) => e.id);
         const state = states.describe(o, steps, ids, role);
-        const change = before ? difference(before.state.observation, o) : '';
-        const { goal, lease } = how;
-        const analysis = fresh
-            ? await this.aids.analyst.analyze(state, { change, goal, lease })
-            : null;
-        const finished: Attempt = { ...attempt, status: 'Observed', evidenceIds: ids };
-        const observed = this.#observed({ ...issued, attempt: finished }, state, path);
-        // Domain records below change before the commit, so the claim must be certain first.
-        if (lease) this.journal.renew(lease);
-        const seen = { state, path, analysis, attempt: finished };
-        const changes = [
-            { ...observed, evidence, analysis },
-            ...(fresh ? this.aids.rules.examine(seen) : []),
-            ...(how.extra?.(state, finished) ?? []),
-        ];
-        await this.journal.commit('ObservationRecorded', changes, lease);
-        const kept = before?.state.id === to ? before.path : path;
-        this.#position = { state, path: kept, role };
-        return { status: 'done', attempt: finished, after: this.#position };
+        return { state, path, evidence, fresh, look: fresh ? await this.#look(state) : {} };
+    }
+    /** Screens of one kind look alike, so the first one is measured for all of them. */
+    async #look(state: UIState): Promise<{ readonly appearance?: Appearance }> {
+        if (this.journal.record.states.measured(state)) return {};
+        const appearance = await this.browser.appearance().catch((): undefined => {
+            return;
+        });
+        return appearance === undefined ? {} : { appearance };
     }
     #observed({ attempt, how, role, before }: Issued, state: UIState, path: readonly Step[]) {
         const { settles: taskKey } = how;
@@ -436,10 +457,12 @@ export class Navigator {
             settles: taskKey === undefined ? null : { ...settled, taskKey },
         } as const;
     }
-    #extend({ attempt, before, shortcut }: Issued, to: string): readonly Step[] {
+    #extend({ attempt, before, shortcut, local }: Issued, to: string): readonly Step[] {
         if (shortcut) return shortcut.way.with(-1, { ...shortcut.last, to });
         if (!before) return [];
-        const { actionId, effect, input } = attempt;
+        const { actionId, input } = attempt;
+        // What changed only the page can be repeated to get back here.
+        const effect = local === true ? 'ui' : attempt.effect;
         const step = { actionId, effect, to, from: before.state.id };
         return [...before.path, input === undefined ? step : { ...step, input }];
     }

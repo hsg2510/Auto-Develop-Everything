@@ -35,6 +35,8 @@ export class FeatureMap {
     readonly #role: string;
     readonly #namespace: string;
     #runId: string | undefined;
+    // Drawn shapes that proved to be controls. Derived from the transitions, never saved.
+    #confirmed: ReadonlySet<string> = new Set();
 
     constructor(scope: Scope) {
         this.#serviceId = scope.serviceId;
@@ -136,11 +138,20 @@ export class FeatureMap {
     featureId(stateId: string, actionId: string): string | null {
         return this.#bindings.get(stateId)?.get(actionId) ?? null;
     }
+    /** The feature an attempt can refer to. A shape that is only a candidate is none yet. */
+    listedId(stateId: string, actionId: string): string | null {
+        const id = this.featureId(stateId, actionId);
+        return id !== null && this.#require(id).presumed(this.#confirmed) ? null : id;
+    }
+    // The attempts before the confirmation of a shape were made without its feature.
+    #belongs({ featureId }: Attempt, id: string | null): boolean {
+        return featureId === id || (featureId === null && id !== null && this.#require(id).drawn);
+    }
 
     #target(attempt: Attempt, edge: Transition, before: UIState, after: UIState): Feature | null {
         const id = this.featureId(before.id, attempt.actionId);
         if (
-            attempt.featureId !== id ||
+            !this.#belongs(attempt, id) ||
             attempt.from !== before.id ||
             edge.attemptId !== attempt.id ||
             edge.actionId !== attempt.actionId ||
@@ -202,12 +213,25 @@ export class FeatureMap {
         this.#require(featureId).retract(claimId, reason);
     }
 
+    /** A confirmed shape stays a feature, because later attempts refer to it. */
+    confirmDrawn(actionIds: readonly string[]): void {
+        this.#confirmed = new Set([...this.#confirmed, ...actionIds]);
+    }
+
     snapshot(): Graph {
         const withRoles = this.#roles.size > 0;
+        const shown = [...this.#features.values()].filter(
+            (item) => !item.presumed(this.#confirmed)
+        );
+        const ids = new Set(shown.map((item) => item.id));
         return {
-            features: [...this.#features.values()].map((item) => item.snapshot(withRoles)),
-            relations: this.#relations.snapshot(),
-            discoveries: [...this.#discoveries.values()].map((discovery) => ({ ...discovery })),
+            features: shown.map((item) => item.snapshot(withRoles)),
+            relations: this.#relations
+                .snapshot()
+                .filter(({ from, to }) => ids.has(from) && ids.has(to)),
+            discoveries: [...this.#discoveries.values()]
+                .filter(({ featureId }) => ids.has(featureId))
+                .map((discovery) => ({ ...discovery })),
         };
     }
 }

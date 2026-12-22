@@ -640,6 +640,40 @@ figcaption {
     content: ' · ';
 }
 
+.plan {
+    position: relative;
+    width: min(240px, 100%);
+    aspect-ratio: 16 / 10;
+    margin: 10px 0;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--cream);
+}
+.plan i {
+    position: absolute;
+    min-width: 4px;
+    min-height: 4px;
+    border-radius: 3px;
+    background: #7d9a92;
+    outline: 1px solid #132f2e40;
+}
+.swatches {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+    gap: 10px;
+    margin: 12px 0;
+}
+.swatches i {
+    display: block;
+    height: 30px;
+    border-radius: 6px;
+    border: 1px solid #132f2e26;
+}
+.swatches code {
+    display: block;
+}
+
 @media (max-width: 860px) {
     header > div,
     main {

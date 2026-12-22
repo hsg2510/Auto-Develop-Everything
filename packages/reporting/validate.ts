@@ -1,4 +1,4 @@
-import type { AutonomyView, Condition, Location, ReportView } from '@ade/contracts';
+import type { AutonomyView, Condition, Insight, Location, ReportView } from '@ade/contracts';
 
 type Known = ReadonlySet<string>;
 type Identified = Readonly<{ id: string }>;
@@ -112,9 +112,37 @@ function checkAutonomy(view: ReportView, autonomy: AutonomyView): void {
     requireKnown(needs, premises, 'requirement');
 }
 
+function checkInsight(view: ReportView, insight: Insight): void {
+    const { visuals, live, conditions, entities, designs, routes } = insight;
+    const trials = conditions.flatMap((rule) => rule.trials);
+    for (const { factors, trials: own } of conditions) {
+        const varied = own.flatMap(({ without }) => without ?? []);
+        requireKnown(new Set(factors.map(({ actionId }) => actionId)), varied, 'factor');
+    }
+    const rules = entities.flatMap(({ fields }) => fields.flatMap((field) => field.rules));
+    const evidence = new Set(view.evidence.map(({ id }) => id));
+    for (const { evidenceIds } of [...visuals, ...trials, ...entities, ...rules])
+        requireKnown(evidence, evidenceIds, 'evidence');
+    const attempts = new Set(view.attempts.map(({ id }) => id));
+    for (const { attemptIds } of [...visuals, ...trials])
+        requireKnown(attempts, attemptIds, 'attempt');
+    const states = [
+        ...visuals.map(({ stateId }) => stateId),
+        ...[...live, ...trials, ...designs].flatMap(({ stateIds }) => stateIds),
+        ...routes.flatMap(({ steps }) => steps.map(({ stateId }) => stateId)),
+    ];
+    requireKnown(new Set(view.states.map(({ id }) => id)), states, 'state');
+    const features = [
+        ...[...visuals, ...conditions, ...routes].map(({ featureId }) => featureId),
+        ...entities.flatMap(({ operations }) => operations.map(({ featureId }) => featureId)),
+    ];
+    requireKnown(new Set(view.features.map(({ id }) => id)), features, 'feature');
+}
+
 /** Rejects a view whose parts come from different runs or point to absent records. */
 export function validateReport(view: ReportView): void {
     checkScope(view);
     checkEvidence(view, checkArtifacts(view));
     if (view.autonomy) checkAutonomy(view, view.autonomy);
+    if (view.insight) checkInsight(view, view.insight);
 }

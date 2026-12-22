@@ -11,7 +11,7 @@ import type {
 } from '@ade/ports';
 import { sameTarget, type BaselineFinder } from './baselines.js';
 import type { RunOwnership } from './ownership.js';
-import { readRun, withoutAccountLabel } from './reader.js';
+import { readRun, withInsight, withoutAccountLabel } from './reader.js';
 
 /** Lists, opens and compares stored runs for a person who looks at them. */
 export class RunBrowser implements BrowseRuns {
@@ -30,7 +30,7 @@ export class RunBrowser implements BrowseRuns {
         return { run: this.#card(run), requests: this.catalog.requests(run) };
     }
     view(ref: RunRef): ReportView {
-        return withoutAccountLabel(readRun(this.store, ref));
+        return withInsight(withoutAccountLabel(readRun(this.store, ref)));
     }
     compare(serviceId: string, headRunId: string, baseRunId?: string): Comparison {
         const runs = this.catalog.list().filter((run) => run.serviceId === serviceId);

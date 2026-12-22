@@ -26,7 +26,8 @@ afterAll(async () => {
 });
 
 function older(view: ReportView): ReportView {
-    const { autonomy, run, ...rest } = view;
+    const { autonomy, insight, run, ...rest } = view;
+    expect(insight).toBeDefined();
     const { lifecycle, ...counters } = run;
     expect(autonomy).toBeDefined();
     expect(lifecycle).toBeDefined();
@@ -72,11 +73,20 @@ async function expectNoOverflow(page: Page, place: string): Promise<void> {
 }
 async function walk(page: Page): Promise<string[]> {
     const texts: string[] = [];
-    for (const tab of ['tree', 'graph', 'states', 'actions', 'pending', 'autonomy', 'evidence']) {
+    for (const tab of [
+        'tree',
+        'graph',
+        'states',
+        'actions',
+        'pending',
+        'autonomy',
+        'insight',
+        'evidence',
+    ]) {
         await page.locator(`[data-tab=${tab}]`).click();
         expect(await page.locator('[aria-pressed=true]').getAttribute('data-tab')).toBe(tab);
         const entries = page.locator('.entry');
-        const count = ['tree', 'graph', 'states', 'autonomy'].includes(tab)
+        const count = ['tree', 'graph', 'states', 'autonomy', 'insight'].includes(tab)
             ? await entries.count()
             : 1;
         expect(count).toBeGreaterThan(0);
@@ -103,6 +113,12 @@ for (const width of widths) {
             '예상과 다름',
             '여기서 막힘',
             '입력 최솟값 미만 “-1”',
+            '‘예상 시간’에서 대신 ‘1시간’ 선택',
+            '후보 · 확인 전',
+            '서버가 보냄',
+            '작업은 프로젝트에 속한 것으로 보입니다.',
+            'Pretendard 28px',
+            '2단계 (처음 찾은 길 5단계)',
         ])
             expect(text).toContain(expected);
         expect(problems).toEqual([]);
@@ -127,6 +143,9 @@ for (const width of widths) {
         expect(new Set(notes)).toEqual(new Set(['미수집']));
         expect(await textOf(page.locator('.bar span'))).toBe('미수집');
         expect(await textOf(page.locator('article'))).toContain('0건이나 성공을 뜻하지 않습니다');
+        await page.locator('[data-tab=insight]').click();
+        const missing = await page.locator('.entry em').allTextContents();
+        expect(missing).toEqual(Array.from({ length: 6 }, () => '미수집'));
         await page.locator('[data-tab=tree]').click();
         const roles = page.locator('article dl').filter({ hasText: '확인한 역할' });
         expect(await textOf(roles)).toContain('미수집');
@@ -150,6 +169,25 @@ it('links a blocked feature to its request, the uncertain attempt and back', asy
     expect(await textOf(panel.locator('h2'))).toBe('작업 만들기');
     await page.getByRole('button', { name: '확인되지 않은 쓰기 2건' }).click();
     expect(await textOf(panel.locator('h2'))).toBe('확인되지 않은 쓰기');
+    await page.close();
+});
+it('leads from a condition to the attempts and the feature behind it', async () => {
+    const { page } = await open('insight', sampleView, 1280);
+    const panel = page.locator('article');
+    await page.locator('[data-tab=insight]').click();
+    const rule = panel.locator('[data-id=rule-save]');
+    expect(await textOf(rule)).toContain('‘제목’만 빼고 맞춤사용할 수 없음');
+    await rule.getByRole('button', { name: 'A02' }).first().click();
+    expect(await panel.locator('[data-id=try-open]:focus').count()).toBe(1);
+    await page.locator('[data-tab=insight]').click();
+    await page.locator('.entry', { hasText: '그림 속 조작' }).click();
+    const names = await panel.locator('.record h3').allTextContents();
+    expect(names).toEqual(['파란 도형 (27%, 40%)', '노란 도형 (80%, 30%)', '빈 영역']);
+    const [plan, spot] = await Promise.all([
+        panel.locator('.plan').first().boundingBox(),
+        panel.locator('.plan i').first().boundingBox(),
+    ]);
+    expect(((spot?.x ?? 0) - (plan?.x ?? 0)) / (plan?.width ?? 1)).toBeCloseTo(0.12, 1);
     await page.close();
 });
 it('does not call an observed creation finished while its record is unconfirmed', async () => {

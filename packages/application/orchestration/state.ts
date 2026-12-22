@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { Observation, Scope, UIState, ActionSpec } from '@ade/contracts';
+import type { ActionSpec, Appearance, Observation, Scope, UIState } from '@ade/contracts';
 
 /** Raise when the canonical form changes. Saved queues refer to these identities. */
 export const FINGERPRINT_VERSION = 1;
@@ -67,6 +67,20 @@ export class StateIndex {
         this.#states.set(id, { ...(previous ?? state), instances: state.instances, path: best });
         return state;
     }
+    /** Adds how the screen looks, which was measured once when it was new. */
+    dress(id: string, appearance: Appearance): void {
+        const state = this.#states.get(id);
+        if (state) this.#states.set(id, { ...state, appearance });
+    }
+    /** Whether a screen like this one was measured before. */
+    measured({ template, observation: { dialogs } }: UIState): boolean {
+        return this.all().some(
+            (known) =>
+                known.appearance !== undefined &&
+                known.template === template &&
+                known.observation.dialogs.join('|') === dialogs.join('|')
+        );
+    }
     /** The state as it would be captured, without registering it. */
     describe(
         o: Observation,
@@ -98,6 +112,13 @@ export class StateIndex {
 function available(o: Observation): Map<string, string> {
     return new Map(o.actions.filter((a) => !a.disabled).map((a) => [a.id, a.name]));
 }
+/** Canvases that show something else now. A picture that also changes by itself is compared by its shapes. */
+function redrawn(before: Observation, after: Observation): readonly string[] {
+    const pictures = new Map((before.surfaces ?? []).map(({ id, picture }) => [id, picture]));
+    return (after.surfaces ?? [])
+        .filter(({ id, picture }) => pictures.has(id) && pictures.get(id) !== picture)
+        .map(({ name }) => '그림 변화 · ' + name);
+}
 export function difference(before: Observation, after: Observation): string {
     const a = available(before),
         b = available(after);
@@ -121,5 +142,6 @@ export function difference(before: Observation, after: Observation): string {
         changes.push('컨트롤 상태 변경');
     if (changes.length === 0 && after.summary !== before.summary)
         changes.push('화면 문구 변경 · ' + after.summary.slice(0, 250));
+    if (changes.length === 0) changes.push(...redrawn(before, after));
     return changes.join(' · ').slice(0, 1000);
 }

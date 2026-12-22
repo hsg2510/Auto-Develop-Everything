@@ -88,7 +88,9 @@ function priorityScore(
     const interaction =
         action.kind === 'hover' ? 3 : action.kind === 'fill' || action.kind === 'select' ? 2 : 0;
     const ai = rank === -1 ? 0 : 4 / (1 + rank);
-    return focus + cost + interaction + ai + (action.href === undefined ? 0 : 3);
+    // Declared controls come first. A drawing may turn out to be a mere picture.
+    const guess = action.visual === undefined ? 0 : action.visual.kind === 'shape' ? -3 : -5;
+    return focus + cost + interaction + ai + guess + (action.href === undefined ? 0 : 3);
 }
 
 interface Settled {

@@ -5,7 +5,9 @@ import { PlanDesk } from './desk.js';
 import { rooms } from './exhibits.js';
 import { entrance, frame } from './layout.js';
 import { PortalSite, type Portal, type PortalOptions } from './portal.js';
+import { StudioSite, type Studio } from './studio.js';
 export type { Portal, PortalOptions, Hold } from './portal.js';
+export type { Studio } from './studio.js';
 export type { Account, Accounts, Role } from './door.js';
 export type { AuditEntry, Owner, RecordKind, RecordView } from './workroom.js';
 
@@ -90,4 +92,34 @@ export async function startPortal(options: PortalOptions = {}): Promise<Portal> 
         server.closeAllConnections();
         await closed;
     });
+}
+
+/** Addresses of the studio scripts. The modules import each other by these names. */
+const studioScripts = {
+    '/studio.js': 'studio-client.js',
+    '/studio-canvas.js': 'studio-canvas.js',
+    '/studio-light.js': 'studio-light.js',
+};
+/** A design studio without accounts: drawings, live figures and settings, but nothing to store. */
+export async function startStudio(): Promise<Studio> {
+    const scripts = await Promise.all(
+        Object.entries(studioScripts).map(async ([address, file]) => {
+            return [address, await readFile(new URL(file, import.meta.url), 'utf8')] as const;
+        })
+    );
+    const site = new StudioSite(Object.fromEntries(scripts));
+    const server = createServer((req, res) => {
+        site.answer(req, res);
+    });
+    const url = await listen(server);
+    return {
+        url,
+        violations: () => site.violations(),
+        close: async () => {
+            const closed = stop(server);
+            site.end();
+            server.closeAllConnections();
+            await closed;
+        },
+    };
 }

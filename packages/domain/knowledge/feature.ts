@@ -8,7 +8,7 @@ import type {
     UIState,
 } from '@ade/contracts';
 import { Claims } from './claims.js';
-import { category, describe, type Control } from './identity.js';
+import { DRAWN, category, describe, type Control } from './identity.js';
 import type { FeatureMemento } from './memento.js';
 
 type Check = FeatureRecord['checks'][number];
@@ -127,6 +127,14 @@ export class Feature {
 
     get name(): string {
         return this.#profile.name;
+    }
+
+    get drawn(): boolean {
+        return this.#profile.category === DRAWN;
+    }
+    /** A drawn shape is a candidate until one of its uses is known to have had a result. */
+    presumed(confirmed: ReadonlySet<string>): boolean {
+        return this.drawn && [...this.#actions].every((actionId) => !confirmed.has(actionId));
     }
 
     memento(): FeatureMemento {

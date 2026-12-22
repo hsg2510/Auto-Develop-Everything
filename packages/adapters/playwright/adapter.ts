@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { BrowserPort, DispatchResult, MarkerReading, Permit, SessionRef } from '@ade/ports';
 import { observationSchema, scopeSchema } from '@ade/contracts';
-import type { ActionSpec, Observation, Scope } from '@ade/contracts';
+import type { ActionSpec, Appearance, Observation, Scope } from '@ade/contracts';
 import { safeRead } from './addresses.js';
+import { readAppearance } from './appearance.js';
 import { ChromiumProcess } from './chromium.js';
 import type { Binding } from './controls.js';
 import { deliver, permitted, type PageSession } from './dispatch.js';
@@ -21,15 +22,15 @@ export interface SharedBrowser {
     readonly process: ChromiumProcess;
     readonly vault: SessionVault;
 }
-function target({ page, scope, network }: PageSession): PageContext {
-    return { origin: scope.origin, status: network.status(page) };
+function target({ page, scope, network, album }: PageSession): PageContext {
+    return { origin: scope.origin, status: network.status(page), album };
 }
 async function current(
     session: PageSession,
     stored: Snapshot,
     spec: ActionSpec
 ): Promise<Binding | undefined> {
-    const now = await inspect(session.page, target(session));
+    const now = await inspect(session.page, { ...target(session), brief: true });
     const binding = now.bindings.get(spec.id);
     if (stored.fingerprint !== digest(now.data) || !isDeepStrictEqual(binding?.action, spec))
         return;
@@ -55,12 +56,13 @@ export class PlaywrightAdapter implements BrowserPort {
         const { context, network } = await this.#process().context(scope, options);
         try {
             const page = await context.newPage();
-            const session: PageSession = { scope, page, network, stable: false };
+            const memory = this.#process().memoryOf(scope);
+            const session: PageSession = { scope, page, network, ...memory, stable: false };
             context.on('page', (popup) => {
                 session.page = popup;
             });
             await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 15_000 });
-            session.stable = await settle(session.page, network);
+            session.stable = await settle(session.page, network, memory.book);
             if (!within(session.page.url(), scope.origin)) throw new Error('blocked');
             this.#session = session;
         } catch {
@@ -73,7 +75,7 @@ export class PlaywrightAdapter implements BrowserPort {
         const session = this.#active();
         this.#snapshot = undefined;
         try {
-            const { data } = await inspect(session.page, target(session));
+            const { data, live } = await inspect(session.page, target(session));
             const revision = randomUUID();
             const network = session.network.take();
             const snapshot = observationSchema.parse({
@@ -81,6 +83,7 @@ export class PlaywrightAdapter implements BrowserPort {
                 stable: session.stable,
                 network: atWall(data.access) ? [] : network,
                 revision,
+                ...(live.length === 0 ? {} : { live }),
             });
             this.#snapshot = { revision, fingerprint: digest(data) };
             return snapshot;
@@ -102,6 +105,12 @@ export class PlaywrightAdapter implements BrowserPort {
         } catch {
             return;
         }
+    }
+
+    async appearance(): Promise<Appearance | undefined> {
+        const session = this.#active();
+        if (atWall(await accessTo(session.page, target(session)))) return;
+        return readAppearance(session.page);
     }
 
     async locate(marker: string): Promise<MarkerReading> {

@@ -4,6 +4,7 @@ import { answerRequest, listRuns, orderRun, saveReport, wordsFor } from './api.j
 import { FeatureList } from './features.js';
 import { RunFeed, type FeedState } from './feed.js';
 import { PageGraph } from './graph.js';
+import { InsightView } from './insight.js';
 import { Chip, Choices, Notice, Tile, useLoaded } from './pieces.js';
 import { Pending, Progress } from './progress.js';
 import { comparable } from './request.js';
@@ -235,7 +236,7 @@ const connections: Readonly<Record<FeedState['link'], string>> = {
     ended: '끝난 실행',
     refused: '연결할 수 없음',
 };
-const tabs = ['features', 'map', 'progress', 'pending'] as const;
+const tabs = ['features', 'map', 'insight', 'progress', 'pending'] as const;
 type Tab = (typeof tabs)[number];
 
 function Contents({ state }: { state: FeedState }): ReactElement | null {
@@ -245,6 +246,7 @@ function Contents({ state }: { state: FeedState }): ReactElement | null {
     const names: Readonly<Record<Tab, string>> = {
         features: '기능',
         map: '화면 지도',
+        insight: '심층 분석',
         progress: '진행 기록',
         pending: '남긴 항목',
     };
@@ -261,6 +263,7 @@ function Contents({ state }: { state: FeedState }): ReactElement | null {
             </nav>
             {tab === 'features' && <FeatureList view={view} />}
             {tab === 'map' && <PageGraph view={view} />}
+            {tab === 'insight' && <InsightView view={view} />}
             {tab === 'progress' && <Progress view={view} />}
             {tab === 'pending' && <Pending view={view} />}
         </>

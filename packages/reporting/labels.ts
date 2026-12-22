@@ -2,14 +2,18 @@ import type {
     Attempt,
     AutonomyView,
     CleanupStatus,
+    ConditionRule,
+    DesignProfile,
     Effect,
     ExperimentRecord,
+    Factor,
     HypothesisRecord,
     InputChoice,
     InterventionKind,
     InterventionRecord,
     InterventionStatus,
     Level,
+    LiveFinding,
     Observation,
     PlanRecord,
     Reconciliation,
@@ -18,6 +22,8 @@ import type {
     RunStatus,
     SessionRecord,
     StopReason,
+    Trial,
+    VisualFinding,
 } from '@ade/contracts';
 
 type Access = NonNullable<Observation['access']>['kind'];
@@ -187,6 +193,44 @@ export class ReportLabels {
         rejected: '거부',
         inconclusive: '판단 불가',
     };
+    readonly conditions: Record<ConditionRule['status'], string> = {
+        Supported: '실험으로 확인',
+        Proposed: '확인 전',
+    };
+    readonly otherwise: Record<ConditionRule['otherwise'], string> = {
+        disabled: '보이지만 누를 수 없음',
+        absent: '화면에 나타나지 않음',
+    };
+    readonly visuals: Record<VisualFinding['status'], string> = {
+        Confirmed: '동작 확인',
+        Candidate: '후보 · 확인 전',
+        Inert: '반응 없음',
+    };
+    readonly techniques: Record<VisualFinding['technique'], string> = {
+        '2d': 'Canvas 2D',
+        webgl: 'WebGL',
+        unknown: '그리는 방식 모름',
+    };
+    readonly liveSources: Record<LiveFinding['source'], string> = {
+        timer: '타이머로 바뀜',
+        stream: '서버가 보냄',
+        unknown: '바뀌는 이유 모름',
+    };
+    readonly liveChanges: Record<LiveFinding['change'], string> = {
+        replace: '내용이 바뀜',
+        append: '항목이 늘어남',
+    };
+    readonly paints: Record<DesignProfile['colors'][number]['value']['paints'], string> = {
+        text: '글자',
+        background: '배경',
+        border: '테두리',
+    };
+    readonly textRoles: Record<DesignProfile['typography'][number]['value']['role'], string> = {
+        heading: '제목',
+        control: '컨트롤',
+        label: '이름표',
+        body: '본문',
+    };
     readonly #reasons = new Map(
         Object.entries({
             'external-or-sensitive': '외부 영향 또는 민감 정보',
@@ -299,6 +343,43 @@ export class ReportLabels {
     input({ partition, value }: InputChoice): string {
         const name = this.partitions[partition];
         return value === '' ? name : name + ' “' + this.brief(value) + '”';
+    }
+    factor({ name, kind, value }: Factor): string {
+        switch (kind) {
+            case 'filled': {
+                return '‘' + name + '’ 입력';
+            }
+            case 'checked': {
+                return '‘' + name + '’ 켜기';
+            }
+            case 'selected': {
+                return (
+                    '‘' +
+                    name +
+                    '’에서 ' +
+                    (value === null ? '아무거나' : '‘' + value + '’') +
+                    ' 선택'
+                );
+            }
+        }
+    }
+    /** Which combination a trial looked at. */
+    trial({ without, instead }: Trial, factors: readonly Factor[]): string {
+        if (without === null) return '모두 맞춤';
+        const name = '‘' + (factors.find((f) => f.actionId === without)?.name ?? without) + '’';
+        return instead === undefined
+            ? name + '만 빼고 맞춤'
+            : name + '에서 대신 ‘' + instead + '’ 선택';
+    }
+    typeface({ value, uses }: DesignProfile['typography'][number]): string {
+        const { role, family, size, weight, lineHeight, color } = value;
+        const height = lineHeight === null ? '' : ' / ' + String(lineHeight) + 'px';
+        const parts = [
+            family + ' ' + String(size) + 'px' + height,
+            '굵기 ' + String(weight),
+            color,
+        ];
+        return [this.textRoles[role], ...parts, String(uses) + '회'].join(' · ');
     }
     time(at: number): string {
         return new Date(at).toLocaleString('ko-KR');

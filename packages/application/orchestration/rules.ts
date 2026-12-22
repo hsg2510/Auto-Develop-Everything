@@ -33,8 +33,14 @@ export class ExplorationRules implements ActionRules {
         private readonly journal: RunJournal,
         private readonly requests: RequestDesk
     ) {}
-    refuse({ action, effect, kind, state, path }: Moment): string | undefined {
-        if (!isMutation(effect)) return undefined;
+    refuse(moment: Moment): string | undefined {
+        const { action, effect, local } = moment;
+        const { writes } = this.journal.record;
+        // It is about to run without network access for changes again, like the first time.
+        const harmless = local === true && writes.harmless().includes(action.id);
+        return isMutation(effect) && !harmless ? this.#restrict(moment) : undefined;
+    }
+    #restrict({ action, effect, kind, state, path }: Moment): string | undefined {
         const { record } = this.journal;
         if (kind !== 'explore' && kind !== 'cleanup') return 'write-guard';
         // The cleanup desk has just proven that the record is unchanged and still ours.

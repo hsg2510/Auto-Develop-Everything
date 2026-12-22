@@ -6,6 +6,7 @@ import { ReportExplorer } from './explorer.js';
 import { ReportDetails } from './details.js';
 import { ReportExecution } from './execution.js';
 import { ReportAutonomy } from './autonomy.js';
+import { ReportInsight } from './insight.js';
 import { escapeText, summary } from './summary.js';
 import { style } from './style.js';
 
@@ -22,7 +23,8 @@ function client(): string {
  const detail=new (${ReportDetails.toString()})(ui);
  const execution=new (${ReportExecution.toString()})(ui,detail);
  const autonomy=new (${ReportAutonomy.toString()})(ui,execution);
- new (${ReportExplorer.toString()})(ui,detail,autonomy,JSON.parse(document.getElementById("tree-data").textContent));
+ const insight=new (${ReportInsight.toString()})(ui);
+ new (${ReportExplorer.toString()})(ui,detail,new Map([["autonomy",autonomy],["insight",insight]]),JSON.parse(document.getElementById("tree-data").textContent));
  document.getElementById("print").addEventListener("click",()=>window.print());`;
 }
 

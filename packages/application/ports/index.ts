@@ -1,6 +1,7 @@
 import type {
     ActionSpec,
     AnalysisDraft,
+    Appearance,
     Attempt,
     Checkpoint,
     Comparison,
@@ -47,6 +48,8 @@ export type DispatchResult =
 export interface ObservationPort {
     observe(): Promise<Observation>;
     screenshot(): Promise<Uint8Array | undefined>;
+    /** Styles in use on the open page. Contains no text of the page. */
+    appearance(): Promise<Appearance | undefined>;
 }
 export interface ActionPort {
     dispatch(spec: ActionSpec, permit: Permit): Promise<DispatchResult>;

@@ -10,6 +10,14 @@ const change =
     /save|edit|apply|change|submit|confirm|update|complete|enable|disable|upload|toggle|저장|변경|수정|확인|완료|적용|제출/iu;
 const lookup = /search|filter|sort|find|검색|필터|정렬|조회/iu;
 
+const tickable = new Set(['checkbox', 'switch', 'radio', 'menuitemcheckbox', 'menuitemradio']);
+/** The browser reports whether a box is ticked only once it is, so its role decides. */
+export function isTick({ kind, role }: ActionSpec): boolean {
+    return kind === 'click' && tickable.has(role);
+}
+function isToggle(action: ActionSpec): boolean {
+    return action.checked !== undefined || isTick(action);
+}
 /** Expected effect of a planned step. The execution policy still decides on its own. */
 export function expectedEffect(action: ActionSpec): Effect {
     if (action.sensitive || external.test(action.name)) return 'external';
@@ -21,8 +29,7 @@ function pressed(action: ActionSpec): Effect {
     if (removal.test(action.name)) return 'delete';
     if (lookup.test(action.name)) return 'ui';
     if (insert.test(action.name)) return 'create';
-    if (change.test(action.name) || action.submit === true || action.checked !== undefined)
-        return 'update';
+    if (change.test(action.name) || action.submit === true || isToggle(action)) return 'update';
     if (action.href !== undefined) return 'read';
     return action.role === 'tab' || action.expanded !== undefined ? 'ui' : 'unknown';
 }
@@ -95,8 +102,7 @@ function submitsOf(key: string, actions: readonly ActionSpec[]): readonly Action
     if (declared.length > 0) return declared;
     // Many applications save through a plain button that is not a submit control.
     const likely = clicks.filter(
-        (action) =>
-            action.checked === undefined && ['create', 'update'].includes(expectedEffect(action))
+        (action) => !isToggle(action) && ['create', 'update'].includes(expectedEffect(action))
     );
     if (/(?:^| \/ )(?:form|(?:alert)?dialog)\b/iu.test(key)) return likely;
     // Without an enclosing form, a page button may have nothing to do with a field nearby.

@@ -62,6 +62,7 @@ describe('ownership of a record row', () => {
         ['update', { name: '수정' }, 'update'],
         ['delete', { name: '삭제' }, 'delete'],
         ['checkbox', { name: 'Done', role: 'checkbox', checked: false }, 'update'],
+        ['unticked checkbox', { name: 'Done', role: 'checkbox' }, 'update'],
         ['unknown effect', { name: '별표' }, 'unknown'],
     ];
     it.each(changes)('requires proof for %s', (_name, patch, effect) => {
@@ -120,6 +121,13 @@ describe('ownership of a deletion outside a row', () => {
     });
 });
 
+it('refuses every change of a box outside of a record, ticked or not', () => {
+    for (const role of ['checkbox', 'switch', 'radio', 'menuitemcheckbox', 'menuitemradio'])
+        for (const state of [{}, { checked: false }, { checked: true }])
+            expect(decide({ name: 'Night', role, ...state })).toBe('Allow update without write');
+    const readOnly = { scope: { allow: ['read', 'ui', 'input', 'unknown'] as const } };
+    expect(decide({ name: 'Night', role: 'checkbox' }, readOnly)).toBe('permission-update');
+});
 it('does not let a heading vouch for one of several equal controls', () => {
     const spec = action({});
     const screen = { headings: [mine] };
@@ -204,5 +212,29 @@ describe('login entries', () => {
             expect(decide({ name, expanded: false })).toBe('Allow ui');
         expect(decide({ name: '로그인 기록', expanded: false })).toBe('Allow ui');
         expect(decide({ name: 'Login history', expanded: false })).toBe('Allow ui');
+    });
+});
+
+describe('drawn shapes', () => {
+    const visual = {
+        surface: 'c_1',
+        kind: 'shape',
+        area: { x: 0.1, y: 0.1, width: 0.2, height: 0.2 },
+        point: { x: 0.2, y: 0.2 },
+        tone: '#cc4444',
+        view: { width: 1280, height: 720, scale: 1 },
+    } as const;
+    it('are unknown, whatever the picture is called', () => {
+        for (const name of ['파란 도형', 'Open details', 'Delete chart'])
+            expect(decide({ name, context: 'canvas ' + name, visual })).toBe('Allow unknown');
+    });
+    it('need an isolated sandbox and the permission for unknown effects', () => {
+        const allow = ['read', 'ui', 'input', 'update'] as const;
+        expect(decide({ visual }, { scope: { allow: [...allow] } })).toBe('permission-unknown');
+        expect(decide({ visual }, { scope: { isolated: false } })).toBe('isolation-required');
+        expect(decide({ visual }, { scope: { environment: 'staging' } })).toBe(
+            'isolation-required'
+        );
+        expect(decide({ visual, sensitive: true })).toBe('external-or-sensitive');
     });
 });

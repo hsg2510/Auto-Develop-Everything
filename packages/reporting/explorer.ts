@@ -1,6 +1,6 @@
 import type { ReportUi } from './ui.js';
 import type { ReportDetails } from './details.js';
-import type { AutonomySection, ReportAutonomy } from './autonomy.js';
+import type { ReportSection, SectionSource } from './sections.js';
 import type { TreeEntry } from './tree.js';
 import type { FeatureRecord } from '@ade/contracts';
 
@@ -16,7 +16,7 @@ export class ReportExplorer {
     constructor(
         private readonly u: ReportUi,
         private readonly detail: ReportDetails,
-        private readonly autonomy: ReportAutonomy,
+        private readonly books: ReadonlyMap<string, SectionSource>,
         private readonly tree: readonly TreeEntry[]
     ) {
         u.navigate = (name, id) => {
@@ -42,6 +42,7 @@ export class ReportExplorer {
             actions: '행동 기록',
             pending: '보류와 실패',
             autonomy: '자율 실행',
+            insight: '심층 분석',
             evidence: '근거',
         };
         for (const [key, title] of Object.entries(titles)) {
@@ -109,16 +110,17 @@ export class ReportExplorer {
         this.#panel.replaceChildren();
         this.#panel.scrollTop = 0;
         this.#level.hidden = this.#tab !== 'tree' && this.#tab !== 'graph';
-        this.#catalog.hidden = !['tree', 'graph', 'states', 'autonomy'].includes(this.#tab);
+        this.#catalog.hidden = !['tree', 'graph', 'states', ...this.books.keys()].includes(
+            this.#tab
+        );
         this.#search.placeholder = (this.#tabs.get(this.#tab)?.textContent ?? '') + ' 검색';
         for (const [name, button] of this.#tabs)
             button.setAttribute('aria-pressed', String(name === this.#tab));
-        const autonomy = this.#tab === 'autonomy';
-        const count = this.page();
-        this.#count.textContent =
-            autonomy && !this.autonomy.collected ? '미수집' : String(count) + '건';
-        // Autonomy sections explain by themselves why they are empty.
-        if (count === 0 && !(autonomy && this.#panel.hasChildNodes()))
+        const book = this.books.get(this.#tab);
+        const count = book ? this.sections(book) : this.page();
+        this.#count.textContent = book?.collected === false ? '미수집' : String(count) + '건';
+        // Sections explain by themselves why they are empty.
+        if (count === 0 && !(book && this.#panel.hasChildNodes()))
             this.#panel.append(this.u.element('p', '표시할 항목이 없습니다.', 'empty'));
     }
     private page(): number {
@@ -135,9 +137,6 @@ export class ReportExplorer {
             }
             case 'pending': {
                 return this.activity(true);
-            }
-            case 'autonomy': {
-                return this.sections();
             }
             default: {
                 return this.evidence();
@@ -243,9 +242,9 @@ export class ReportExplorer {
         this.detail.state(this.#panel, selected);
         return list.length;
     }
-    private sections(): number {
+    private sections(book: SectionSource): number {
         const u = this.u;
-        const found = this.autonomy.sections().map((section) => {
+        const found = book.sections().map((section) => {
             const named = this.matches(section.title);
             const items = section.items.filter((item) => named || this.matches(item.textContent));
             return { section, items, shown: named || items.length > 0 };
@@ -265,17 +264,21 @@ export class ReportExplorer {
                 ])
             );
         }
-        this.section(selected.section, selected.items);
+        this.section(book, selected.section, selected.items);
         return list.reduce((total, entry) => total + entry.items.length, 0);
     }
-    private section(section: AutonomySection, items: readonly HTMLElement[]): void {
+    private section(
+        book: SectionSource,
+        section: ReportSection,
+        items: readonly HTMLElement[]
+    ): void {
         const u = this.u;
         this.#panel.append(
-            u.element('div', 'AUTONOMY', 'kicker'),
+            u.element('div', book.kicker, 'kicker'),
             u.element('h2', section.title),
             u.element('p', section.about)
         );
-        if (!this.autonomy.collected) {
+        if (!book.collected) {
             const reason =
                 '이 실행을 기록한 버전은 이 항목을 수집하지 않았습니다. 0건이나 성공을 뜻하지 않습니다.';
             const box = u.element('div', '', 'facts');

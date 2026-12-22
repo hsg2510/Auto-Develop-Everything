@@ -6,6 +6,8 @@ HTTP(S) 주소 하나로 Chromium을 열고 화면의 컨트롤을 찾아 기능
 
 `ade serve`를 실행하면 브라우저에서 탐색을 시작하고 멈추고 결과를 비교하는 관리 화면이 열립니다. 이전 실행을 기준으로 달라진 곳만 다시 탐색할 수도 있습니다.
 
+Canvas와 WebGL 그림 속 도형, 스스로 바뀌는 영역, 여러 설정이 함께 맞아야 쓸 수 있는 컨트롤도 확인합니다. 화면의 스타일과 기능까지 가는 가장 짧은 길, 화면에서 정리한 데이터 종류도 보고서에 담습니다.
+
 ## 설치와 첫 실행
 
 Node.js 24.22.1, pnpm 10.33.0을 기준으로 검증했습니다. 아래 명령은 저장소 루트에서 실행합니다. `nvm`이 없다면 먼저 [Node.js](https://nodejs.org/)를 설치하세요.
@@ -189,6 +191,28 @@ ade explore http://127.0.0.1:8080 --profile test --allow-local \
 
 `delete`까지 허용하면 실행이 끝날 때 하위 데이터부터 삭제하고, 다시 조회해 사라졌는지 확인합니다. 마지막으로 확인한 모습과 달라졌거나, 여러 건이 보이거나, 삭제 버튼이 없으면 그대로 두고 이유를 보고서에 남깁니다. `--no-cleanup`은 데이터를 보존합니다. `Waiting`이나 `Paused` 상태에서는 아직 정리하지 않습니다.
 
+### 심층 분석
+
+보고서와 관리 화면의 ‘심층 분석’ 탭에서 여섯 가지를 봅니다. 별도 명령은 없으며 탐색한 만큼 채워집니다.
+
+| 항목         | 내용                                                                                           |
+| ------------ | ---------------------------------------------------------------------------------------------- |
+| 복합 조건    | 여러 설정이 함께 맞아야 쓸 수 있는 컨트롤과, 설정을 하나씩 빼며 확인한 결과                    |
+| 그림 속 조작 | Canvas·WebGL에서 찾은 도형. `동작 확인`, `후보 · 확인 전`, `반응 없음`으로 구분                |
+| 실시간 영역  | 시계나 새 소식처럼 누르지 않아도 바뀌는 영역                                                   |
+| 도메인 모델  | 양식과 컨트롤 이름에서 정리한 데이터 종류, 입력 규칙, 할 수 있는 작업                          |
+| 시각 디자인  | 화면이 실제로 쓰는 글꼴, 색, 간격, 모서리, 전환                                                |
+| 최단 경로    | 시작 화면에서 기능까지 가는 가장 짧은 길. 처음 찾은 길보다 짧아졌는지와 실제로 실행했는지 표시 |
+
+그림 속 도형은 눌렀을 때 무슨 일이 생기는지 알 수 없습니다. 격리된 환경에서 `unknown`을 허용해야 누릅니다. 허용하지 않으면 모두 후보로 남습니다. 조건 실험과 도형 비교는 `standard`와 `deep` 프로필에서 실행합니다.
+
+```sh
+ade explore http://127.0.0.1:3000 --allow-local --profile deep \
+  --environment sandbox --isolated --allow read,ui,input,update,unknown
+```
+
+그림은 이 컴퓨터의 메모리에서만 읽습니다. 저장하거나 AI에 보내지 않습니다. 여섯 항목은 저장된 기록에서 계산하므로 이전 버전의 실행에서도 볼 수 있습니다. 그때 수집하지 않은 그림·실시간 영역·디자인은 비어 있습니다.
+
 ## Library API
 
 같은 워크스페이스에서 빌드한 뒤 다음과 같이 호출합니다. `createAgent`가 실제 어댑터를 조립하고 SDK의 `FeatureMapAgentFacade`를 반환합니다. 종료 시 SQLite 연결을 닫아야 합니다.
@@ -235,19 +259,19 @@ const next = await agent.resume({ runId: run.runId });
 
 ## 코드와 검증
 
-| 경로                                                         | 구현 및 테스트                                               |
-| ------------------------------------------------------------ | ------------------------------------------------------------ |
-| `packages/contracts`, `packages/application/ports`           | 런타임 스키마, DTO, 브라우저·저장·분석 계약                  |
-| `packages/domain/{knowledge,exploration,scenarios}`          | 기능 그래프, 등급, 정책, 예산, 시나리오와 인접 단위 테스트   |
-| `packages/application/{orchestration,use-cases,analysis}`    | 상태 지문, 작업 큐, Command 실행, 실행 원장, 모델 검증       |
-| `packages/adapters/{playwright,codex-cli,sqlite,filesystem}` | 실제 외부 연동 및 인접 계약·통합 테스트                      |
-| `packages/adapters/skydive`                                  | 로그인 창을 앞으로 가져오는 선택적 보조 도구                 |
-| `packages/reporting`                                         | 오프라인 HTML, JSON, 트리와 그래프                           |
-| `packages/sdk`, `packages/bootstrap`, `apps/cli`             | 공개 API, 의존성 주입, Commander 진입점                      |
-| `apps/server`, `apps/web`                                    | 이 컴퓨터 전용 HTTP API와 React 관리 화면                    |
-| `benchmarks/fixture-web`, `benchmarks/evaluator`             | 독립 서비스와 평가 프로세스 전용 정답·채점기                 |
-| `tests/*.test.ts`                                            | SDK 통합, 실제 SQLite 위의 복구·개입·병렬·비교·서버 시나리오 |
-| `tests/e2e`, `tests/benchmark`                               | 실제 CLI와 Chromium, 관리 화면, 강제 종료, 로그인 포털 채점  |
+| 경로                                                         | 구현 및 테스트                                                 |
+| ------------------------------------------------------------ | -------------------------------------------------------------- |
+| `packages/contracts`, `packages/application/ports`           | 런타임 스키마, DTO, 브라우저·저장·분석 계약                    |
+| `packages/domain/{knowledge,exploration,scenarios,insight}`  | 기능 그래프, 정책, 예산, 시나리오, 심층 분석과 단위 테스트     |
+| `packages/application/{orchestration,use-cases,analysis}`    | 상태 지문, 작업 큐, Command 실행, 실행 원장, 모델 검증         |
+| `packages/adapters/{playwright,codex-cli,sqlite,filesystem}` | 실제 외부 연동 및 인접 계약·통합 테스트                        |
+| `packages/adapters/skydive`                                  | 로그인 창을 앞으로 가져오는 선택적 보조 도구                   |
+| `packages/reporting`                                         | 오프라인 HTML, JSON, 트리와 그래프                             |
+| `packages/sdk`, `packages/bootstrap`, `apps/cli`             | 공개 API, 의존성 주입, Commander 진입점                        |
+| `apps/server`, `apps/web`                                    | 이 컴퓨터 전용 HTTP API와 React 관리 화면                      |
+| `benchmarks/fixture-web`, `benchmarks/evaluator`             | 독립 서비스 세 개와 평가 프로세스 전용 정답·채점기             |
+| `tests/*.test.ts`                                            | SDK 통합, 실제 SQLite 위의 복구·개입·병렬·비교·서버 시나리오   |
+| `tests/e2e`, `tests/benchmark`                               | 실제 CLI와 Chromium, 관리 화면, 강제 종료, 포털·심층 분석 채점 |
 
 ```sh
 pnpm typecheck
@@ -260,7 +284,7 @@ pnpm e2e
 pnpm benchmark
 ```
 
-`pnpm test`는 Vitest로 단위·통합 테스트를 실행합니다. 기본 테스트는 실제 모델 비용을 발생시키지 않습니다. `pnpm e2e`는 게스트가 접근할 수 있는 85개 기능과 다섯 경로를 검사하고 `.ade/benchmark/<serviceId>/<runId>/benchmark.json`에 점수를 남깁니다. 직원 전용 15개는 접근 차이를 별도 확인합니다. 복구 시나리오 11개는 CLI 프로세스를 실제로 강제 종료하거나 저장을 실패시켜 확인하고 `.ade/benchmark/recovery.json`에 기록합니다. `pnpm benchmark`는 회원 포털에서 직렬·병렬 실행과 회원·직원 로그인 결과를 채점하며 약 7분이 걸립니다. 보고서는 `.ade/benchmark/portal/`에 남습니다. 실제 AI를 작게 점검하려면 `ade explore https://example.com --profile test --max-ai 1 --max-actions 2` 실행 후 `run.aiCalls`, `diagnostics`와 `origin: "inference"`인 주장을 함께 확인하세요.
+`pnpm test`는 Vitest로 단위·통합 테스트를 실행합니다. 기본 테스트는 실제 모델 비용을 발생시키지 않습니다. `pnpm e2e`는 게스트가 접근할 수 있는 85개 기능과 다섯 경로를 검사하고 `.ade/benchmark/<serviceId>/<runId>/benchmark.json`에 점수를 남깁니다. 직원 전용 15개는 접근 차이를 별도 확인합니다. 복구 시나리오 11개는 CLI 프로세스를 실제로 강제 종료하거나 저장을 실패시켜 확인하고 `.ade/benchmark/recovery.json`에 기록합니다. `pnpm benchmark`는 회원 포털에서 직렬·병렬 실행과 회원·직원 로그인 결과를 채점하고, 별도의 전시 준비실 서비스에서 심층 분석(그림 속 도형, 실시간 영역, 복합 조건, 디자인, 최단 경로)을 채점합니다. 모두 약 7분이 걸리며 보고서는 `.ade/benchmark/portal/`과 `.ade/benchmark/studio/`에 남습니다. 실제 AI를 작게 점검하려면 `ade explore https://example.com --profile test --max-ai 1 --max-actions 2` 실행 후 `run.aiCalls`, `diagnostics`와 `origin: "inference"`인 주장을 함께 확인하세요.
 
 설계 기준과 확장 계획은 [아키텍처 원본](docs/architecture.html), 기술 선택과 9개 패턴, 지원 범위 차이는 [구현 기록](docs/implementation.md)에 정리했습니다.
 

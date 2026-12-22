@@ -19,6 +19,7 @@ import {
     type StopReason,
 } from './base.js';
 import { autonomySchema, loginSchema, type InterventionRecord } from './autonomy.js';
+import { insightSchema } from './insight.js';
 
 export const reportSchema = z
     .strictObject({
@@ -47,6 +48,8 @@ export const reportSchema = z
             .array(z.strictObject({ id, name: text, context: text, featureId: id }))
             .readonly(),
         autonomy: autonomySchema.optional(),
+        // Derived from the rest when a report is built. Never stored with the run.
+        insight: insightSchema.optional(),
     })
     .readonly();
 export type ReportView = z.infer<typeof reportSchema>;

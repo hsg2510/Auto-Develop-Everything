@@ -1,13 +1,23 @@
 import { describe, it, expect, vi } from 'vitest';
-import type { Scope, Observation, UIState, Attempt, ActionSpec } from '@ade/contracts';
+import type {
+    ActionSpec,
+    Attempt,
+    Observation,
+    PlanRecord,
+    Scope,
+    Step,
+    UIState,
+} from '@ade/contracts';
 import {
     BreadthFirstStrategy,
     DepthFirstStrategy,
     profiles,
     ExecutionPolicy,
+    ExplorationRun,
 } from '@ade/exploration';
 import { StateIndex, difference, templateOf } from './state.js';
 import { CommandExecutor } from './command.js';
+import { RunRecord, type Plan } from './record.js';
 import { TaskScheduler } from './scheduler.js';
 import { WriteLog } from './write-log.js';
 
@@ -92,6 +102,17 @@ describe('state and task selection', () => {
         );
         expect(difference(o, changed)).toContain('− Open details');
         expect(templateOf(scope.origin + '/2024')).toBe('/2024');
+    });
+    it('notices a result that is only drawn, but takes it for the same state', () => {
+        const surface = { id: 'c', name: 'Plan', technique: '2d', picture: 'p1', moving: false };
+        const drawn = { ...o, surfaces: [{ ...surface, technique: '2d' as const }] };
+        const redrawn = { ...o, surfaces: [{ ...drawn.surfaces[0]!, picture: 'p2' }] };
+        expect(difference(drawn, drawn)).toBe('');
+        expect(difference(drawn, redrawn)).toBe('그림 변화 · Plan');
+        // A canvas that was not there before has not changed.
+        expect(difference(o, drawn)).toBe('');
+        const index = new StateIndex(scope);
+        expect(index.identify(redrawn)).toBe(index.identify(drawn));
     });
     it('keeps the profile ceilings and stable strategy tie breaks', () => {
         expect(profiles.deep).toMatchObject({
@@ -225,6 +246,20 @@ describe('write log', () => {
         log.withdraw(attempt);
         expect([log.sent('save'), log.spent('ade-1')]).toEqual([false, false]);
     });
+    it('lets a second worker repeat what is known to be harmless', () => {
+        const log = new WriteLog('run-1');
+        const tick = { ...attempt, actionId: 'tick', effect: 'update', marker: undefined } as const;
+        log.intend(tick);
+        // Nobody knows yet what the first use will do.
+        expect([log.harmless(), log.controls()]).toEqual([[], ['tick']]);
+        log.intend({ ...tick, status: 'Observed', local: true });
+        log.intend({ ...tick, id: 'a2' });
+        expect([log.harmless(), log.controls()]).toEqual([['tick'], []]);
+        // It is still in use, so it does not run a second time with changes allowed.
+        expect(log.sent('tick')).toBe(true);
+        log.intend({ ...tick, id: 'a2', status: 'Unknown', reason: 'blocked-network' });
+        expect([log.harmless(), log.controls()]).toEqual([[], ['tick']]);
+    });
     it.each(['update', 'delete'] as const)(
         'keeps the marker of an existing record when its %s was refused',
         (effect) => {
@@ -236,6 +271,133 @@ describe('write log', () => {
             expect([log.sent('change'), log.spent('ade-1')]).toEqual([false, true]);
         }
     );
+});
+/** Goes through the screens one after another, like one plan does. */
+function walk(record: RunRecord, way: readonly (readonly [string, Observation])[]): void {
+    let before: Observation | null = null;
+    let path: readonly Step[] = [];
+    for (const [actionId, observation] of way) {
+        const count = record.attempts().length;
+        const from: string | null = before && record.states.identify(before);
+        const id = String(count);
+        const item = {
+            id: 'e' + id,
+            serviceId: 'svc',
+            runId: 'run',
+            kind: 'snapshot',
+        } as const;
+        const file = {
+            path: 'evidence/' + id,
+            sha256: 'a'.repeat(64),
+            bytes: 1,
+            capturedAt: 0,
+        };
+        const attempt: Attempt = {
+            id: 'a' + id,
+            kind: from === null ? 'seed' : 'replay',
+            actionId,
+            from,
+            featureId: from === null ? null : record.map.listedId(from, actionId),
+            effect: from === null ? 'read' : 'ui',
+            status: 'Observed',
+            reason: null,
+            startedAt: 0,
+            evidenceIds: [item.id],
+        };
+        const to = record.states.identify(observation);
+        if (from !== null) path = [...path, { actionId, effect: 'ui', from, to }];
+        const known = from === null ? undefined : record.states.get(from);
+        record.apply(
+            {
+                type: 'observed',
+                attempt,
+                role: 'guest',
+                path,
+                before,
+                beforeEvidenceIds: known?.evidenceIds ?? [],
+                observation,
+                evidence: [{ ...item, ...file, collector: 'test', masked: true, expiresAt: null }],
+                analysis: null,
+                settles: null,
+            },
+            0
+        );
+        before = observation;
+    }
+}
+describe('run record', () => {
+    const plan: Plan = {
+        scope,
+        serviceId: 'svc',
+        runId: 'run',
+        url: scope.origin + '/form',
+        profile: 'deep',
+        strategy: 'mixed',
+        mode: 'autonomous',
+        login: null,
+        cleanup: false,
+        baseline: null,
+    };
+    /** A preview that needs a title and a tick. */
+    function form(title: boolean, agreed: boolean): Observation {
+        const actions: readonly ActionSpec[] = [
+            { ...action, id: 't', name: 'Title', role: 'textbox', kind: 'fill', filled: title },
+            {
+                ...action,
+                id: 'c',
+                name: 'Agree',
+                role: 'checkbox',
+                ...(agreed ? { checked: true } : {}),
+            },
+            { ...action, id: 'x', name: 'Preview', disabled: !title || !agreed },
+        ];
+        return { ...o, url: plan.url, actions };
+    }
+    it('counts a proven condition as progress, also after a restart', () => {
+        const run = new ExplorationRun('run', 'svc', profiles.deep, 0);
+        const record = new RunRecord(plan, run);
+        const experiment: PlanRecord = {
+            id: 'plan-1',
+            goal: 'Which settings does it need?',
+            origin: 'rule',
+            role: 'guest',
+            requires: [],
+            steps: [{ actionId: 't', stateId: null, name: 'Title', effect: 'ui', expect: '' }],
+            status: 'Planned',
+            cursor: 0,
+            reason: null,
+        };
+        const finish = (target: RunRecord, id: string) => {
+            const { stagnant } = target.run.snapshot();
+            target.apply({ type: 'plan', record: { ...experiment, id } }, 0);
+            target.apply(
+                { type: 'plan', record: { ...experiment, id, status: 'Completed', cursor: 1 } },
+                0
+            );
+            return [stagnant, target.run.snapshot().stagnant];
+        };
+        walk(record, [
+            ['seed', form(false, false)],
+            ['t', form(true, false)],
+            ['c', form(true, true)],
+        ]);
+        // Without the title nobody has tried yet, so nothing is proven.
+        const [before, after] = finish(record, 'plan-1');
+        expect(before).toBeGreaterThan(0);
+        expect(after).toBe(before);
+        walk(record, [
+            ['seed', form(false, false)],
+            ['c', form(false, true)],
+        ]);
+        const restored = RunRecord.restore(plan, record.memento());
+        expect(finish(record, 'plan-2')).toEqual([after! + 2, 0]);
+        // The same finding is no news the second time, whoever continues the run.
+        walk(record, [['seed', form(false, false)]]);
+        expect(finish(record, 'plan-3')).toEqual([1, 1]);
+        walk(restored, [['seed', form(false, false)]]);
+        const [idle, still] = finish(restored, 'plan-2');
+        expect(still).toBe(idle);
+    });
 });
 function decide(a: Partial<ActionSpec>, s: Partial<Scope> = {}) {
     const candidate = { ...action, ...a };

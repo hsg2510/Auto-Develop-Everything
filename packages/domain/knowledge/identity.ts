@@ -159,7 +159,10 @@ export function controls(state: UIState): readonly Control[] {
     return workflows([...groups.values()].flatMap((group) => identify(group)));
 }
 
+/** Features of this kind are guesses until using them has shown a result. */
+export const DRAWN = '그림 조작';
 export function category(action: ActionSpec): string {
+    if (action.visual) return DRAWN;
     if (/search|filter|find|sort|검색|조회|정렬|필터/iu.test(action.name)) return '검색과 필터';
     if (/delete|remove|erase|삭제|제거/iu.test(action.name)) return '삭제';
     if (/save|submit|add|create|edit|저장|생성|등록|추가|수정/iu.test(action.name))

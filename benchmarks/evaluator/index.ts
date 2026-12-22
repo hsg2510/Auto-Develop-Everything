@@ -16,6 +16,8 @@ export * from './portal-oracle.js';
 export * from './portal.js';
 export * from './autonomy.js';
 export * from './recovery.js';
+export * from './studio-oracle.js';
+export * from './studio.js';
 
 export interface Score {
     readonly recall: Measurement;

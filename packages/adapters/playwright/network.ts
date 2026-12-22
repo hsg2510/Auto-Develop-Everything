@@ -2,6 +2,7 @@ import type { APIResponse, BrowserContext, Page, Request, Response, Route } from
 import type { Scope, Effect, Observation } from '@ade/contracts';
 import { accountAddress, loginPage, safeRead } from './addresses.js';
 import { safeUrl, within } from './privacy.js';
+import { excerpt } from './stream.js';
 
 const writeMethods: Readonly<Record<string, readonly string[]>> = {
     create: ['POST'],
@@ -41,6 +42,8 @@ export class NetworkGuard {
     readonly #statuses = new WeakMap<Page, number>();
     #blocked = false;
     #pending = 0;
+    readonly #closed = new AbortController();
+    readonly #excerpts = new Map<string, number>();
     constructor(
         private readonly scope: Scope,
         private readonly reachable?: AddressCheck
@@ -50,6 +53,9 @@ export class NetworkGuard {
         await context.routeWebSocket(/.*/, (socket) => socket.close());
         context.on('response', (response) => {
             this.#record(response);
+        });
+        context.on('close', () => {
+            this.#closed.abort();
         });
     }
     get busy(): boolean {
@@ -111,6 +117,7 @@ export class NetworkGuard {
             if (page) this.#statuses.set(page, response.status());
         }
         const url = safeUrl(response.url());
+        if ((this.#excerpts.get(request.url()) ?? 0) > 1) return;
         if (this.#mode === 'handoff' || !within(url, this.scope.origin) || this.#log.length >= 50)
             return;
         const path = new URL(url).pathname.replaceAll(/\/\d+(?=\/|$)/g, '/:id');
@@ -174,7 +181,9 @@ export class NetworkGuard {
         const request = route.request();
         // A person may follow any number of links, so only one chain is bounded here.
         if (this.#mode === 'handoff' && request.url() !== this.#next) this.#redirects = 0;
-        this.#pending++;
+        // An open stream is no sign of loading.
+        const endless = request.resourceType() === 'eventsource';
+        if (!endless) this.#pending++;
         try {
             if (!this.#allowed(request)) {
                 await this.#deny(route);
@@ -182,21 +191,34 @@ export class NetworkGuard {
             }
             // A name can point somewhere else than it did when the run was started.
             await this.reachable?.(new URL(request.url()));
-            const response = await route.fetch({ maxRedirects: 0, timeout: 10_000 });
-            try {
-                const location = redirection(response);
-                await (location === undefined
-                    ? route.fulfill({ response })
-                    : this.#redirect(route, response.status(), location));
-            } finally {
-                await response.dispose();
-            }
+            await (endless ? this.#stream(route) : this.#answer(route));
         } catch {
             await route.abort().catch(() => {
                 /* Disposed context. */
             });
         } finally {
-            this.#pending--;
+            if (!endless) this.#pending--;
         }
+    }
+    async #answer(route: Route): Promise<void> {
+        const response = await route.fetch({ maxRedirects: 0, timeout: 10_000 });
+        try {
+            const location = redirection(response);
+            await (location === undefined
+                ? route.fulfill({ response })
+                : this.#redirect(route, response.status(), location));
+        } finally {
+            await response.dispose();
+        }
+    }
+    async #stream(route: Route): Promise<void> {
+        const request = route.request();
+        const count = (this.#excerpts.get(request.url()) ?? 0) + 1;
+        this.#excerpts.set(request.url(), count);
+        // Often enough to be recognized at first, then rarely to spare the service.
+        const body = await excerpt(request, count < 5 ? 400 : 8000, this.#closed.signal);
+        await (body === undefined
+            ? route.abort()
+            : route.fulfill({ contentType: 'text/event-stream', body }));
     }
 }

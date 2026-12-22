@@ -158,9 +158,12 @@ function checkOutstanding(db: DatabaseSync, view: ReportView, owned: boolean): v
 
 // Only the outcome may differ from the reservation. An observed effect needs a recorded dispatch.
 function settlesReservation(reserved: Attempt, final: Attempt): boolean {
-    const { status, reason, evidenceIds } = final;
+    const { status, reason, evidenceIds, local } = final;
     if (status === 'Observed' && reserved.status !== 'Dispatching') return false;
-    const expected = attemptSchema.parse({ ...reserved, status, reason, evidenceIds });
+    // Only an observed result can show that nothing was sent.
+    if (local === true && status !== 'Observed') return false;
+    const outcome = { status, reason, evidenceIds, ...(local === true ? { local } : {}) };
+    const expected = attemptSchema.parse({ ...reserved, ...outcome });
     return JSON.stringify(expected) === JSON.stringify(final);
 }
 

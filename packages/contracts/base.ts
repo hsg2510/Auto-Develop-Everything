@@ -16,6 +16,51 @@ export const effectSchema = z.enum([
     'unknown',
 ]);
 export type Effect = z.infer<typeof effectSchema>;
+const ratio = z.number().min(0).max(1);
+/** Part of a surface as a fraction of its size, so it means the same in another window. */
+export const areaSchema = z
+    .strictObject({ x: ratio, y: ratio, width: ratio, height: ratio })
+    .readonly();
+export type Area = z.infer<typeof areaSchema>;
+/** Size in CSS pixels and device scale in which positions were read. */
+export const viewSchema = z
+    .strictObject({ width: n, height: n, scale: z.number().positive() })
+    .readonly();
+export type View = z.infer<typeof viewSchema>;
+/** Something that is only drawn. Nothing but its look says that it can be used. */
+export const visualSchema = z
+    .strictObject({
+        surface: id,
+        kind: z.enum(['shape', 'blank']),
+        area: areaSchema,
+        // Point inside the shape. The middle of the area may lie outside of it.
+        point: z.strictObject({ x: ratio, y: ratio }).readonly(),
+        tone: z.string().regex(/^#[a-f0-9]{6}$/),
+        view: viewSchema,
+    })
+    .readonly();
+export type Visual = z.infer<typeof visualSchema>;
+/** A canvas on the page. The picture itself is never kept, only a digest of what stands still. */
+export const surfaceSchema = z
+    .strictObject({
+        id,
+        name: text,
+        technique: z.enum(['2d', 'webgl', 'unknown']),
+        picture: id,
+        // Some part of the picture changes by itself.
+        moving: z.boolean(),
+    })
+    .readonly();
+export type Surface = z.infer<typeof surfaceSchema>;
+/** Part of a page that changes by itself. Its changes are never the result of an action. */
+export const liveSchema = z
+    .strictObject({
+        name: text,
+        source: z.enum(['timer', 'stream', 'unknown']),
+        change: z.enum(['replace', 'append']),
+    })
+    .readonly();
+export type LiveRegion = z.infer<typeof liveSchema>;
 export const actionSchema = z
     .strictObject({
         id,
@@ -38,6 +83,8 @@ export const actionSchema = z
         filled: z.boolean().optional(),
         // A filled control that currently violates its own declared constraints.
         invalid: z.boolean().optional(),
+        // Present on a click or hover that aims at a drawn shape instead of an element.
+        visual: visualSchema.optional(),
     })
     .readonly();
 export type ActionSpec = z.infer<typeof actionSchema>;
@@ -72,6 +119,8 @@ export const observationSchema = z
         access: accessSchema.optional(),
         // Visible explanations such as an empty list or a missing prerequisite.
         notices: lines.optional(),
+        surfaces: z.array(surfaceSchema).readonly().optional(),
+        live: z.array(liveSchema).readonly().optional(),
     })
     .readonly();
 export type Observation = z.infer<typeof observationSchema>;
@@ -182,6 +231,39 @@ export const evidenceSchema = z
     })
     .readonly();
 export type Evidence = z.infer<typeof evidenceSchema>;
+/** One style and how many visible elements of a screen use it. */
+const styleUse = <T extends z.ZodType>(value: T) =>
+    z.array(z.strictObject({ value, uses: n }).readonly()).readonly();
+export const typographySchema = z
+    .strictObject({
+        role: z.enum(['heading', 'body', 'control', 'label']),
+        family: text,
+        size: z.number(),
+        weight: n,
+        lineHeight: z.number().nullable(),
+        color: text,
+    })
+    .readonly();
+export type Typography = z.infer<typeof typographySchema>;
+/** How a screen looks, measured once when it was new. Contains no text of the page. */
+export const appearanceSchema = z
+    .strictObject({
+        view: viewSchema,
+        language: text,
+        typography: styleUse(typographySchema),
+        // Computed colours as #rrggbb, by what they paint.
+        colors: styleUse(
+            z
+                .strictObject({ paints: z.enum(['text', 'background', 'border']), color: text })
+                .readonly()
+        ),
+        spacing: styleUse(z.number()),
+        radii: styleUse(z.number()),
+        // Changes of style that a control declares, such as `background-color 150ms`.
+        motions: styleUse(text),
+    })
+    .readonly();
+export type Appearance = z.infer<typeof appearanceSchema>;
 export const stateSchema = z
     .strictObject({
         id,
@@ -192,6 +274,7 @@ export const stateSchema = z
         path: ids,
         // Session role that made this observation. Absent when it equals the scope role.
         role: id.optional(),
+        appearance: appearanceSchema.optional(),
     })
     .readonly();
 export type UIState = z.infer<typeof stateSchema>;
@@ -233,6 +316,8 @@ export const attemptSchema = z
         input: inputSchema.optional(),
         // Marker of the record this attempt is expected to create or change.
         marker: markerSchema.optional(),
+        // The network refused every change during this attempt, and none was requested.
+        local: z.literal(true).optional(),
     })
     .readonly();
 export type Attempt = z.infer<typeof attemptSchema>;

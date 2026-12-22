@@ -7,21 +7,9 @@ import type {
     SessionRecord,
 } from '@ade/contracts';
 import type { ReportExecution } from './execution.js';
+import type { ReportSection, SectionSource, SectionText } from './sections.js';
 import type { ReportUi } from './ui.js';
 
-interface SectionText {
-    readonly key: string;
-    readonly title: string;
-    readonly about: string;
-    // Shown when the run recorded the subject and found nothing.
-    readonly empty: string;
-}
-export interface AutonomySection extends SectionText {
-    readonly note: string;
-    readonly urgent: boolean;
-    readonly intro: readonly HTMLElement[];
-    readonly items: readonly HTMLElement[];
-}
 interface Outline extends SectionText {
     readonly items: (view: AutonomyView) => HTMLElement[];
     readonly intro?: (view: AutonomyView) => HTMLElement[];
@@ -30,7 +18,8 @@ interface Outline extends SectionText {
 }
 
 /** Sections of the autonomous execution tab, including those about people and data. */
-export class ReportAutonomy {
+export class ReportAutonomy implements SectionSource {
+    readonly kicker = 'AUTONOMY';
     readonly #outline: readonly Outline[] = [
         {
             key: 'access',
@@ -121,7 +110,7 @@ export class ReportAutonomy {
             items: (view) => this.execution.amendments(view),
         },
     ];
-    #sections: readonly AutonomySection[] | undefined;
+    #sections: readonly ReportSection[] | undefined;
     constructor(
         private readonly ui: ReportUi,
         private readonly execution: ReportExecution
@@ -130,11 +119,11 @@ export class ReportAutonomy {
         return this.ui.data.autonomy !== undefined;
     }
     /** Built once, so opened histories stay open while the reader searches. */
-    sections(): readonly AutonomySection[] {
+    sections(): readonly ReportSection[] {
         this.#sections ??= this.#outline.map((outline) => this.section(outline));
         return this.#sections;
     }
-    private section(outline: Outline): AutonomySection {
+    private section(outline: Outline): ReportSection {
         const { key, title, about, empty } = outline;
         const text = { key, title, about, empty };
         const view = this.ui.data.autonomy;

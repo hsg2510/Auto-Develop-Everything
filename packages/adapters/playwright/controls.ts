@@ -3,6 +3,7 @@ import type { Locator } from 'playwright';
 import type { ActionSpec } from '@ade/contracts';
 import { safeRead } from './addresses.js';
 import { clean, confidential, digest, safeUrl } from './privacy.js';
+import { readerScript } from './reader.js';
 
 export const nodeSchema = z.object({
     role: z.string().max(64),
@@ -23,6 +24,10 @@ export const nodeSchema = z.object({
 export type AriaNode = z.infer<typeof nodeSchema>;
 export interface Binding {
     readonly action: ActionSpec;
+    /** In a region that changes by itself, where the first of several equal controls stands. */
+    readonly live?: true;
+    /** The canvas as a whole. Replaced by what is drawn on it as far as that can be read. */
+    readonly canvas?: true;
     readonly target: Locator;
     readonly option?: string;
 }
@@ -42,6 +47,7 @@ const localSchema = z.object({
     menu: z.boolean(),
     readonly: z.boolean(),
     submit: z.boolean(),
+    live: z.boolean(),
 });
 const inputSchema = z.object({
     constraints: z.array(z.string()),
@@ -55,155 +61,10 @@ const inputSchema = z.object({
         })
     ),
 });
+const answerSchema = z.object({ dom: localSchema, input: inputSchema });
 type Local = z.infer<typeof localSchema>;
 type Input = z.infer<typeof inputSchema>;
 
-// Elements that already form a named region keep that meaning.
-const listItem =
-    ':is(li:not([role]),[role=listitem]):not(dialog,section,form,nav,header,aside,article,fieldset,tr)';
-const record = listItem + ',tr,article,[role=row],[role=article]';
-
-// The following functions are serialized by Playwright. Keep them free of host captures.
-/** Own text of every enclosing list item, nearest first. Empty for plain menus. */
-function itemLabels(el: Element, items: string) {
-    const controls =
-        'a,button,input,select,textarea,summary,script,style,[role=button],[role=link],[role=menuitem],[role=checkbox],[role=switch]';
-    const ownText = (item: Element) => {
-        // Without another control, a label only names its own checkbox.
-        const separate = item.querySelector('a,button,[role=button],[role=link],[role=menuitem]');
-        const excluded = separate ? controls : controls + ',label';
-        const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
-        const own: string[] = [];
-        while (walker.nextNode()) {
-            const parent = walker.currentNode.parentElement;
-            if (parent?.closest(items) !== item || !parent.checkVisibility()) continue;
-            const control = parent.closest(excluded);
-            if (!control || control === item || !item.contains(control))
-                own.push(walker.currentNode.textContent ?? '');
-        }
-        return own.join(' ').replaceAll(/\s+/g, ' ').trim().slice(0, 100);
-    };
-    const labels: string[] = [];
-    for (
-        let item = el.parentElement?.closest(items) ?? null;
-        item;
-        item = item.parentElement?.closest(items) ?? null
-    ) {
-        const label = ownText(item);
-        labels.push(/\p{L}/u.test(label) ? label : '');
-    }
-    return labels;
-}
-/** Heading or link that names the nearest record. Empty when the control itself is that title. */
-function recordTitle(el: Element, records: string) {
-    const record = el.parentElement?.closest(records);
-    if (!record) return '';
-    const text = (node: Element) => node.textContent.replaceAll(/\s+/g, ' ').trim().slice(0, 100);
-    const titles = ['h1,h2,h3,h4,h5,h6,[role=heading]', 'a,[role=link]'].flatMap((kind) => [
-        ...record.querySelectorAll(kind),
-    ]);
-    const title = titles.find(
-        (node) =>
-            node.parentElement?.closest(records) === record &&
-            node.checkVisibility() &&
-            /\p{L}/u.test(text(node))
-    );
-    return title && !title.contains(el) && !el.contains(title) ? text(title) : '';
-}
-interface RecordNames {
-    readonly items: string;
-    readonly records: string;
-    readonly labels: string[];
-    readonly title: string;
-}
-function regionOf(el: Element, { items, records, labels, title }: RecordNames) {
-    const region: string[] = [];
-    const record = el.parentElement?.closest(records);
-    const named = (group: Element) =>
-        group.getAttribute('aria-label') ??
-        group.querySelector(':scope > :is(legend,h1,h2,h3,h4,th,td,[role=heading],[role=cell])')
-            ?.textContent ??
-        group.id;
-    let parent = el.parentElement;
-    while (parent && region.length < 4) {
-        const group = parent.closest(
-            items +
-                ', dialog, section, form, nav, header, aside, article, fieldset, tr, [role=row], [role=dialog], [role=menu], [role=toolbar]'
-        );
-        if (!group) break;
-        parent = group.parentElement;
-        const listed = group.matches(items);
-        const own = listed ? (labels.shift() ?? '') : named(group);
-        const name = own.trim() === '' && group === record && title ? title : own;
-        // A menu entry is not a record.
-        if (listed && name === '') continue;
-        region.unshift((group.getAttribute('role') ?? group.localName) + ' ' + name.slice(0, 100));
-    }
-    return region;
-}
-function frameName() {
-    const frame = globalThis.frameElement;
-    if (!frame) return [];
-    return ['frame ' + (frame.getAttribute('title') ?? frame.getAttribute('name') ?? frame.id)];
-}
-function identity(el: Element) {
-    return {
-        id: el.id,
-        tag: el.localName,
-        name: el.getAttribute('name') ?? '',
-        label: el.getAttribute('title') ?? el.firstChild?.textContent?.slice(0, 100) ?? '',
-        type: el instanceof HTMLInputElement ? el.type : (el.getAttribute('type') ?? ''),
-        autocomplete: el.getAttribute('autocomplete') ?? '',
-        readonly: el.matches('[readonly],[aria-readonly=true]'),
-        click: el.hasAttribute('onclick'),
-        menu: el.matches('[aria-haspopup]:not([aria-haspopup=false])'),
-        href: el instanceof HTMLAnchorElement ? el.href : '',
-    };
-}
-function interactions(el: Element) {
-    const modal = el.ownerDocument.querySelector(':modal');
-    return {
-        hover:
-            el.matches('[onmouseenter],[onmouseover],[onpointerenter],[onpointerover]') ||
-            el
-                .querySelector(
-                    ':scope > :is(button,a,ul,[role=menu],[role=menuitem]):not([aria-hidden=false])'
-                )
-                ?.getClientRects().length === 0,
-        scroll:
-            el.scrollHeight > el.clientHeight + 10 &&
-            ['scroll', 'auto'].includes(getComputedStyle(el).overflowY),
-        hidden:
-            !el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ||
-            el.closest('[inert]') !== null ||
-            (modal !== null && !modal.contains(el)),
-        submit: el.matches(
-            'input[type=submit],input[type=image],button[type=submit],form button:not([type])'
-        ),
-    };
-}
-
-function fieldInfo(el: Element) {
-    const constraints = ['required', 'min', 'max', 'minlength', 'maxlength', 'step', 'multiple']
-        .filter((k) => el.hasAttribute(k))
-        .map((k) => k + '=' + String(el.getAttribute(k)).slice(0, 60));
-    const filled =
-        el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement
-            ? el.value.length > 0
-            : el.textContent.length > 0;
-    const checked = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
-    const invalid =
-        filled && checked && (!el.validity.valid || el.getAttribute('aria-invalid') === 'true');
-    const options =
-        el instanceof HTMLSelectElement
-            ? [...el.options].slice(0, 40).map((opt) => ({
-                  label: opt.label,
-                  selected: opt.selected,
-                  disabled: opt.matches(':disabled'),
-              }))
-            : [];
-    return { constraints, filled, invalid, options };
-}
 const clickable = new Set([
     'button',
     'link',
@@ -237,9 +98,19 @@ function accessibleName(node: AriaNode, dom: Local) {
         dom.tag === 'textarea' || dom.tag === 'select' || textRole.has(node.role) ? '' : dom.label;
     return clean((node.name ?? '') || label || dom.name || dom.id || node.role);
 }
+/** Entries of a feed come and go. Whatever tells them apart would make each a new control. */
+const liveItem = ' 실시간 항목';
+function settled(text: string, dom: Local): string {
+    return dom.live ? text.replaceAll(/\d+/gu, '#') : text;
+}
+function regionName(part: string, dom: Local): string {
+    if (dom.live && /^(?:li|listitem|tr|row|article) /u.test(part))
+        return part.replace(/ .*$/su, liveItem);
+    return settled(clean(part, 110), dom);
+}
 function describe(node: AriaNode, dom: Local) {
-    const context = dom.region.map((part) => clean(part, 110)).join(' / ');
-    const name = accessibleName(node, dom);
+    const context = dom.region.map((part) => regionName(part, dom)).join(' / ');
+    const name = settled(accessibleName(node, dom), dom);
     const signature = [dom.name, dom.type, dom.autocomplete, dom.id, name].join(' ');
     return {
         name,
@@ -314,23 +185,30 @@ function inputs(target: Locator, dom: Local, base: Description, input: Input): B
         bind(target, dom, { ...field, kind: 'press', key: 'Enter', submit: true }),
     ];
 }
-export async function bindings(target: Locator, node: AriaNode): Promise<Binding[]> {
+// Serialized by Playwright. Keep it free of host captures.
+function read(el: Element) {
+    return globalThis.window.__adeControls?.read(el);
+}
+/** All in one call. Asking for each detail on its own takes most of the time of a run. */
+async function details(target: Locator): Promise<z.infer<typeof answerSchema>> {
     const limit = { timeout: 500 };
-    const [info, labels, title, frame, flags] = await Promise.all([
-        target.evaluate(identity, undefined, limit),
-        target.evaluate(itemLabels, listItem, limit),
-        target.evaluate(recordTitle, record, limit),
-        target.evaluate(frameName, undefined, limit),
-        target.evaluate(interactions, undefined, limit),
-    ]);
-    const names = { items: listItem, records: record, labels, title };
-    const region = [...frame, ...(await target.evaluate(regionOf, names, limit))];
-    const dom = localSchema.parse({ ...info, ...flags, region });
+    const answer: unknown = await target.evaluate(read, undefined, limit);
+    if (answer !== undefined) return answerSchema.parse(answer);
+    // A frame can exist without having run the first script of the context.
+    const element = await target.elementHandle(limit);
+    const frame = await element.ownerFrame();
+    await frame?.evaluate(readerScript);
+    return answerSchema.parse(await target.evaluate(read, undefined, limit));
+}
+export async function bindings(target: Locator, node: AriaNode): Promise<Binding[]> {
+    const { dom, input } = await details(target);
     if (dom.hidden) return [];
     const base = describe(node, dom);
-    if (dom.tag === 'select' || textRole.has(node.role)) {
-        const input: unknown = await target.evaluate(fieldInfo, undefined, { timeout: 500 });
-        return inputs(target, dom, base, inputSchema.parse(input));
-    }
-    return kinds(node, dom).map((kind) => bind(target, dom, { ...base, ...kind }));
+    if (dom.tag === 'select' || textRole.has(node.role)) return inputs(target, dom, base, input);
+    const found = kinds(node, dom).map((kind) => bind(target, dom, { ...base, ...kind }));
+    const marks: Pick<Binding, 'live' | 'canvas'> = {
+        ...(dom.live ? { live: true } : {}),
+        ...(dom.tag === 'canvas' ? { canvas: true } : {}),
+    };
+    return found.map((item) => ({ ...item, ...marks }));
 }

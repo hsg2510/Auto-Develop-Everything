@@ -16,6 +16,8 @@ const destructive = /delete|remove|erase|destroy|purge|revoke|clear all|삭제|�
 const change =
     /save|edit|apply|change|submit|confirm|update|complete|enable|disable|upload|toggle|\bapprove\b|\breject\b|승인하기|반려하기|거절하기|저장|변경|수정|확인|완료|적용|제출/iu;
 const insert = /create|add|register|insert|duplicate|생성|등록|추가|만들기/iu;
+// The browser reports whether a box is ticked only once it is.
+const tickable = /^(?:checkbox|switch|radio|menuitemcheckbox|menuitemradio)$/u;
 // Signing in belongs to the session flow, which verifies the result on its own.
 const login =
     /(?<!블)로그인(?!\s*(?:기록|이력|내역))|\b(?:log|sign)[\s-]?in\b(?!\s+(?:history|activity|records?))/iu;
@@ -32,6 +34,8 @@ export function unsafeUrl(url: string): boolean {
     return [external, destructive, insert, change].some((x) => x.test(target));
 }
 function classify(a: ActionSpec): Effect {
+    // Nothing tells what a drawn shape does. Its name only describes the picture.
+    if (a.visual) return a.sensitive ? 'external' : 'unknown';
     const label = a.name + ' ' + (a.href ?? '');
     if (a.sensitive || external.test(label) || login.test(a.name) || loginPath.test(a.href ?? ''))
         return 'external';
@@ -43,8 +47,8 @@ function classify(a: ActionSpec): Effect {
 function clickEffect(a: ActionSpec, label: string): Effect {
     if (destructive.test(label)) return 'delete';
     if (insert.test(label)) return 'create';
-    if (change.test(label) || a.checked !== undefined || a.submit === true || a.key === 'Enter')
-        return 'update';
+    const keeps = a.checked !== undefined || tickable.test(a.role);
+    if (change.test(label) || keeps || a.submit === true || a.key === 'Enter') return 'update';
     if (a.href !== undefined) return 'read';
     if (a.role === 'tab' || a.expanded !== undefined || reversible.test(a.name)) return 'ui';
     return 'unknown';

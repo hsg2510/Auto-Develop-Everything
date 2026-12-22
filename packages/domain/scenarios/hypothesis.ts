@@ -14,7 +14,7 @@ const readable: Readonly<Record<string, (value: string) => string>> = {
 };
 
 /** The record a form edits, taken from its label, its submit control or the page heading. */
-function entity(form: FormGroup, state: UIState): string | undefined {
+export function formEntity(form: FormGroup, state: UIState): string | undefined {
     const labels = regions(form.key)
         .map((region) => labelOf(region))
         .toReversed();
@@ -55,7 +55,7 @@ function hypothesis(
 export function hypothesesFor(state: UIState): readonly HypothesisRecord[] {
     if (walled(state)) return [];
     const found = formsOf(state).flatMap((form) => {
-        const name = entity(form, state);
+        const name = formEntity(form, state);
         if (name === undefined) return [];
         return form.fields.flatMap(({ actions: [action] }) =>
             !action || action.sensitive || action.ambiguous

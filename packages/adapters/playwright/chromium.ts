@@ -2,7 +2,10 @@ import { chromium } from 'playwright';
 import type { Browser, BrowserContext } from 'playwright';
 import type { Scope } from '@ade/contracts';
 import { NetworkGuard, type AddressCheck } from './network.js';
-import { installObserver } from './stability.js';
+import { Album } from './album.js';
+import { LiveBook } from './live.js';
+import { monitorScript } from './monitor.js';
+import { readerScript } from './reader.js';
 import type { StoredState } from './vault.js';
 
 // The caller owns interruption. Otherwise Playwright would exit before the run is saved.
@@ -43,7 +46,7 @@ export async function guarded(
     try {
         const network = new NetworkGuard(scope, reachable);
         await network.install(context);
-        await context.addInitScript(installObserver);
+        await context.addInitScript({ content: monitorScript + readerScript });
         context.setDefaultTimeout(2000);
         return { context, network };
     } catch (error) {
@@ -52,15 +55,32 @@ export async function guarded(
     }
 }
 
+/** What the browsers of a run have learned about one service. */
+export interface ServiceMemory {
+    readonly book: LiveBook;
+    readonly album: Album;
+}
+
 /** One lazily started Chromium process shared by isolated contexts. */
 export class ChromiumProcess {
     #browser: Promise<Browser> | undefined;
     #closed = false;
+    // Nothing learned about one service is used for another.
+    readonly #memories = new Map<string, ServiceMemory>();
     constructor(private readonly reachable?: AddressCheck) {}
 
     async context(scope: Scope, options?: ContextOptions): Promise<GuardedContext> {
         const browser = await this.#running();
         return guarded(browser, scope, options, this.reachable);
+    }
+
+    memoryOf({ serviceId }: Scope): ServiceMemory {
+        const memory = this.#memories.get(serviceId) ?? {
+            book: new LiveBook(),
+            album: new Album(),
+        };
+        this.#memories.set(serviceId, memory);
+        return memory;
     }
 
     async close(): Promise<void> {

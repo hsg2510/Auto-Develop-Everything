@@ -342,3 +342,45 @@ it('does not count a shared navigation link again on another page template', () 
     expect(map.snapshot().discoveries).toHaveLength(1);
     expect(map.snapshot().features[0]?.stateIds).toEqual(['one', 'two']);
 });
+
+it('lists a drawn shape only after its result was confirmed', () => {
+    const map = new FeatureMap(scope);
+    const visual = {
+        surface: 'c_1',
+        kind: 'shape',
+        area: { x: 0.1, y: 0.1, width: 0.2, height: 0.2 },
+        point: { x: 0.2, y: 0.2 },
+        tone: '#cc4444',
+        view: { width: 1280, height: 720, scale: 1 },
+    } as const;
+    const drawn = action('shape', { role: 'graphic', context: 'canvas Plan', visual });
+    const before = state('one', [drawn, action('open')]);
+    const after = state('two', [drawn, action('open'), action('close')]);
+    map.discover(before, refs, []);
+    map.discover(after, refs, []);
+    const id = idOf(map, 'shape');
+    const names = () => map.snapshot().features.map(({ name }) => name);
+    expect(names()).toEqual(['open', 'close']);
+    expect(map.snapshot().discoveries.some(({ featureId }) => featureId === id)).toBe(false);
+    const first = attempt('try-1', id, 'shape');
+    map.record(first, transition(first, ''), before, after, refs);
+    expect(names()).not.toContain('shape');
+    const second = attempt('try-2', id, 'shape');
+    map.record(second, transition(second), before, after, refs);
+    expect(names()).not.toContain('shape');
+    // Attempts cannot refer to something that is not in the list.
+    expect(map.listedId(before.id, 'shape')).toBeNull();
+    const bare = { ...attempt('try-3', id, 'shape'), featureId: null };
+    map.record(bare, transition(bare), before, after, refs);
+    map.confirmDrawn(['shape']);
+    expect(map.listedId(before.id, 'shape')).toBe(id);
+    map.confirmDrawn([]);
+    expect(map.snapshot().features.find((f) => f.id === id)).toMatchObject({
+        name: 'shape',
+        category: '그림 조작',
+        observedEffects: ['Panel opened'],
+    });
+    const restored = FeatureMap.restore(scope, structuredClone(map.memento()));
+    restored.confirmDrawn(['shape']);
+    expect(restored.snapshot()).toEqual(map.snapshot());
+});

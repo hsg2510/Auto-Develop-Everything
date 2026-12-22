@@ -196,6 +196,47 @@ it('rejects autonomy records from another run or service', () => {
         );
     }
 });
+it('rejects derived results that point to absent records', () => {
+    const { insight } = sampleView;
+    if (!insight) throw new Error('Expected insight');
+    const { visuals, live, conditions, entities, designs, routes } = insight;
+    const change = (patch: Partial<typeof insight>) => () =>
+        new ReportBundleBuilder({ ...sampleView, insight: { ...insight, ...patch } });
+    const rule = first(conditions);
+    const lose = (patch: object) =>
+        change({ conditions: [{ ...rule, trials: [{ ...first(rule.trials), ...patch }] }] });
+    const shape = first(visuals);
+    const entity = first(entities);
+    const operation = { ...first(entity.operations), featureId: 'absent' };
+    const step = { ...first(first(routes).steps), stateId: 'absent' };
+    const cases = {
+        state: [
+            change({ visuals: [{ ...shape, stateId: 'absent' }] }),
+            change({ live: [{ ...first(live), stateIds: ['absent'] }] }),
+            change({ designs: [{ ...first(designs), stateIds: ['absent'] }] }),
+            change({ routes: [{ ...first(routes), steps: [step] }] }),
+            lose({ stateIds: ['absent'] }),
+        ],
+        attempt: [
+            change({ visuals: [{ ...shape, attemptIds: ['absent'] }] }),
+            lose({ attemptIds: ['absent'] }),
+        ],
+        evidence: [
+            change({ visuals: [{ ...shape, evidenceIds: ['absent'] }] }),
+            change({ entities: [{ ...entity, evidenceIds: ['absent'] }] }),
+            lose({ evidenceIds: ['absent'] }),
+        ],
+        feature: [
+            change({ visuals: [{ ...shape, featureId: 'absent' }] }),
+            change({ conditions: [{ ...rule, featureId: 'absent' }] }),
+            change({ entities: [{ ...entity, operations: [operation] }] }),
+            change({ routes: [{ ...first(routes), featureId: 'absent' }] }),
+        ],
+    };
+    expect(change({})).not.toThrow();
+    for (const [kind, attempts] of Object.entries(cases))
+        for (const attempt of attempts) expect(attempt, kind).toThrow(kind);
+});
 it('rejects autonomy records that point to absent states, attempts, evidence or records', () => {
     const { requirements, experiments, hypotheses, plans, recoveries } = autonomy;
     const resource = first(autonomy.resources);

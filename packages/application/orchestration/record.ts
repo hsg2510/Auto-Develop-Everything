@@ -26,7 +26,7 @@ import {
 } from '@ade/contracts';
 import { ExecutionPolicy, ExplorationRun } from '@ade/exploration';
 import { FeatureMap, Revisit, outcomeOf, type Baseline } from '@ade/knowledge';
-import { boundaryInputs, scenarios, supplierFor } from '@ade/scenarios';
+import { boundaryInputs, conditions, drawnFindings, scenarios, supplierFor } from '@ade/scenarios';
 import { z } from 'zod';
 import { AutonomyBook, concernsAutonomy, type AutonomyChange } from './autonomy.js';
 import { TaskScheduler, isMutation, type Task } from './scheduler.js';
@@ -108,6 +108,8 @@ export class RunRecord {
     // Shortest known way to each state that changes nothing on the service.
     readonly #paths = new Map<string, readonly Step[]>();
     readonly #ideas: ScenarioIdea[] = [];
+    // Derived from states and transitions, never saved.
+    #proven = 0;
     // Present in an incremental run only. Derived from states and transitions, never saved.
     readonly #revisit: Revisit | undefined;
 
@@ -268,8 +270,22 @@ export class RunRecord {
         if (change.type === 'policy') this.#amend(change);
         if (change.type === 'resource') this.#reconsider();
         if (change.type === 'plan') this.#schedule(change.record);
+        if (change.type === 'plan' && change.record.status === 'Completed') this.#deduce();
         if (change.type === 'intervention') this.#unblock(change.record);
         if (change.type !== 'plan') this.#postpone();
+    }
+    /** A proven condition is a discovery too, although it adds no feature. */
+    #deduce(): void {
+        if (this.#run.status === 'Finished') return;
+        const proven = this.#provenConditions();
+        if (proven > this.#proven) this.#run.progress(proven - this.#proven);
+        this.#proven = proven;
+    }
+    #provenConditions(): number {
+        if (this.plan.profile === 'quick') return 0;
+        const { role } = this.plan.scope;
+        const rules = conditions(this.states.all(), this.#transitions, role);
+        return rules.filter(({ status }) => status === 'Supported').length;
     }
     #settle({ taskKey, outcome, reason }: NonNullable<Observed['settles']>): void {
         this.scheduler.settle(taskKey, outcome, reason);
@@ -331,6 +347,7 @@ export class RunRecord {
             role
         );
         if (attempt) this.#finishAttempt(attempt);
+        if (change.appearance) this.states.dress(state.id, change.appearance);
         this.#remember(state.id, path);
         const known = this.#knowledge();
         this.#learn(change, state, fresh, before);
@@ -446,7 +463,15 @@ export class RunRecord {
         };
         this.#transitions.push(edge);
         this.#map.record(attempt, edge, before, after, refs);
+        const { actions } = before.observation;
+        const used = actions.find((a) => a.id === attempt.actionId);
+        if (used?.visual !== undefined) this.#judgeDrawn();
         this.#conclude(attempt, before, after);
+    }
+    #judgeDrawn(): void {
+        const found = drawnFindings(this.states.all(), this.#transitions);
+        const confirmed = found.filter(({ status }) => status === 'Confirmed');
+        this.#map.confirmDrawn(confirmed.map(({ action }) => action.id));
     }
     #visit(state: UIState): void {
         const { actions } = state.observation;
@@ -556,6 +581,11 @@ export class RunRecord {
         record.#autonomy = AutonomyBook.restore(saved.autonomy);
         for (const item of saved.attempts) record.#finishAttempt(item);
         record.#transitions.push(...saved.transitions);
+        // A feature that an attempt refers to was confirmed at that time.
+        const named = saved.attempts.filter(({ featureId }) => featureId !== null);
+        record.#map.confirmDrawn(named.map(({ actionId }) => actionId));
+        record.#judgeDrawn();
+        record.#proven = record.#provenConditions();
         for (const item of saved.evidence) record.#evidence.set(item.id, item);
         for (const message of saved.diagnostics) record.warn(message);
         for (const [stateId, path] of saved.paths) record.#paths.set(stateId, path);

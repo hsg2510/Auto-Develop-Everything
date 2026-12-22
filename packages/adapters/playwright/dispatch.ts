@@ -1,13 +1,14 @@
 import type { Locator, Page } from 'playwright';
 import type { DispatchResult, Permit } from '@ade/ports';
 import { inputSchema } from '@ade/contracts';
-import type { ActionSpec, Scope } from '@ade/contracts';
+import type { ActionSpec, Scope, Visual } from '@ade/contracts';
+import type { ServiceMemory } from './chromium.js';
 import type { Binding } from './controls.js';
 import type { NetworkGuard } from './network.js';
 import { within } from './privacy.js';
 import { settle } from './stability.js';
 
-export interface PageSession {
+export interface PageSession extends ServiceMemory {
     readonly scope: Scope;
     readonly network: NetworkGuard;
     page: Page;
@@ -43,10 +44,19 @@ async function choose(target: Locator, option: string | undefined): Promise<void
     if (option === undefined) throw new Error('missing option');
     await target.selectOption({ label: option });
 }
+/** Uses a drawn shape. Whatever lies above it at this point makes the click fail. */
+async function aim(target: Locator, { point }: Visual): Promise<void> {
+    const size = await target.evaluate((el) => ({
+        width: el.clientWidth,
+        height: el.clientHeight,
+    }));
+    const position = { x: point.x * size.width, y: point.y * size.height };
+    await target.click({ position, timeout: 3000 });
+}
 async function operate({ action, target, option }: Binding): Promise<void> {
     switch (action.kind) {
         case 'click': {
-            return target.click();
+            return action.visual ? aim(target, action.visual) : target.click();
         }
         case 'hover': {
             return target.hover();
@@ -85,7 +95,7 @@ export async function deliver(
     let accepted: boolean;
     try {
         accepted = await perform(binding, permit);
-        session.stable = await settle(session.page, network);
+        session.stable = await settle(session.page, network, session.book);
     } catch {
         network.finish();
         return { status: 'unknown', reason: 'dispatch-interrupted' };

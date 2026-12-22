@@ -1,4 +1,11 @@
-import type { ActionSpec, FeatureRecord, PlanRecord, Transition, UIState } from '@ade/contracts';
+import type {
+    ActionSpec,
+    Effect,
+    FeatureRecord,
+    PlanRecord,
+    Transition,
+    UIState,
+} from '@ade/contracts';
 import {
     expectedEffect,
     formsOf,
@@ -10,8 +17,11 @@ import {
     type Field,
     type FormGroup,
 } from './controls.js';
+import { drawnFindings } from './drawn.js';
 import { mentions } from './marker.js';
 import { compare, stableId } from './snapshot.js';
+import { trips } from './trials.js';
+import { detours } from './ways.js';
 
 export interface PlanProposal {
     readonly goal: string;
@@ -31,16 +41,22 @@ export interface PlanningInput {
     readonly known?: readonly string[];
     // Controls that already changed data. They are never used twice, so no plan can finish them.
     readonly sent?: readonly string[];
+    // Controls that were used without network access for changes and did not ask for any.
+    readonly harmless?: readonly string[];
+    // Look for controls that need several settings at once, and for shorter ways.
+    readonly experiments?: boolean;
 }
 
 const maxPlans = 12;
 const maxSteps = 12;
-const rules = ['form', 'owned', 'revisit', 'model'] as const;
+const rules = ['form', 'owned', 'revisit', 'model', 'drawn', 'shortcut', 'condition'] as const;
 interface Draft {
     readonly rule: (typeof rules)[number];
     readonly goal: string;
     readonly start: UIState;
     readonly actions: readonly ActionSpec[];
+    // Set when the same steps are planned once more.
+    readonly round?: number;
 }
 
 /** What the observations say about one session role. */
@@ -50,8 +66,10 @@ class Atlas {
     // Where a control led from any screen. Links lead to the same page wherever they appear.
     readonly #targets = new Map<string, Set<string>>();
     readonly #names = new Map<string, string>();
+    readonly #harmless: ReadonlySet<string>;
 
     constructor(private readonly input: PlanningInput) {
+        this.#harmless = new Set(input.harmless);
         this.states = statesFor(input.role, input.states).filter(
             (state) => state.observation.stable && !walled(state)
         );
@@ -91,6 +109,15 @@ class Atlas {
     ownerOf(action: ActionSpec): string | undefined {
         const region = recordOf(action.context) ?? '';
         return this.input.owned.find((marker) => mentions(region + ' / ' + action.name, marker));
+    }
+    effect(action: ActionSpec): Effect {
+        return this.#harmless.has(action.id) ? 'ui' : expectedEffect(action);
+    }
+    /** Entering a value changes nothing by itself. A box has to have proven that. */
+    repeatable(action: ActionSpec): boolean {
+        const { kind } = action;
+        const known = kind === 'fill' || kind === 'select' || this.#harmless.has(action.id);
+        return known && this.touchable(action);
     }
     /** Records of other people may be read, but no plan changes them. */
     touchable(action: ActionSpec): boolean {
@@ -266,6 +293,47 @@ function modelDraft(atlas: Atlas, proposal: PlanProposal): Draft | undefined {
     return { rule: 'model', goal, start, actions };
 }
 
+function planId({ runId, role }: PlanningInput, { rule, start, actions, round }: Draft): string {
+    const parts = [runId, role, rule, start.id, actions.map((action) => action.id)];
+    return stableId('plan', round === undefined ? parts : [...parts, round]);
+}
+/** Clicks beside a drawn shape, or on it where that is known to do nothing. */
+function drawnDrafts(atlas: Atlas, input: PlanningInput): readonly Draft[] {
+    if (input.experiments !== true) return [];
+    return drawnFindings(atlas.states, input.transitions).flatMap(
+        ({ action, question }): Draft[] => {
+            if (!question || !atlas.touchable(question.action)) return [];
+            const goal = '‘' + action.name + '’의 결과를 빈 곳을 눌렀을 때와 비교';
+            return [{ rule: 'drawn', goal, start: question.start, actions: [question.action] }];
+        }
+    );
+}
+/** Goes a known way without one of its steps. */
+function shortcutDrafts(atlas: Atlas, input: PlanningInput): readonly Draft[] {
+    if (input.experiments !== true) return [];
+    const sent = new Set(input.sent);
+    // A step that changed data belongs to no way.
+    const free = input.transitions.filter(({ actionId }) => !sent.has(actionId));
+    return detours(atlas.states, free)
+        .filter(({ actions }) => actions.length <= maxSteps)
+        .filter(({ actions }) => actions.every((action) => atlas.touchable(action)))
+        .map(({ start, actions, target }) => {
+            const goal = '‘' + atlas.name(target) + '’까지 가는 더 짧은 길 확인';
+            return { rule: 'shortcut', goal, start, actions };
+        });
+}
+function conditionDrafts(atlas: Atlas, input: PlanningInput): readonly Draft[] {
+    if (input.experiments !== true) return [];
+    const known = new Set(input.known);
+    const { states } = atlas;
+    return trips({
+        states,
+        transitions: input.transitions,
+        repeatable: (action) => atlas.repeatable(action),
+        known: (trip) => known.has(planId(input, { rule: 'condition', ...trip })),
+    }).map((trip) => ({ rule: 'condition', ...trip }));
+}
+
 function expectation(action: ActionSpec): string {
     switch (expectedEffect(action)) {
         case 'input': {
@@ -290,21 +358,20 @@ function expectation(action: ActionSpec): string {
 }
 function record(atlas: Atlas, draft: Draft, input: PlanningInput): PlanRecord {
     const { rule, start, actions } = draft;
-    const ids = actions.map((action) => action.id);
     let stateId: string | null = start.id;
     const steps = actions.map((action) => {
         const planned = {
             actionId: action.id,
             stateId,
             name: action.option === undefined ? action.name : action.name + ': ' + action.option,
-            effect: expectedEffect(action),
+            effect: atlas.effect(action),
             expect: expectation(action),
         };
         stateId = stateId === null ? null : atlas.after(stateId, action);
         return planned;
     });
     return {
-        id: stableId('plan', [input.runId, input.role, rule, start.id, ids]),
+        id: planId(input, draft),
         goal: draft.goal,
         origin: rule === 'model' ? 'model' : rule === 'revisit' ? 'observed' : 'rule',
         role: input.role,
@@ -330,9 +397,13 @@ export function planScenarios(input: PlanningInput): readonly PlanRecord[] {
         ...ownedDrafts(atlas),
         ...revisitDrafts(atlas),
         ...modelDrafts(atlas, input.proposals),
+        ...drawnDrafts(atlas, input),
+        ...shortcutDrafts(atlas, input),
+        ...conditionDrafts(atlas, input),
     ]) {
         // A proposal that repeats a rule adds nothing.
-        const key = JSON.stringify([draft.start.id, draft.actions.map((action) => action.id)]);
+        const steps = draft.actions.map((action) => action.id);
+        const key = JSON.stringify([draft.start.id, steps, draft.round]);
         if (!drafts.has(key)) drafts.set(key, draft);
     }
     const known = new Set(input.known);

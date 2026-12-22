@@ -87,6 +87,7 @@ function explanations() {
         'p,td,dd,li,small,figcaption,div,span,strong,em,[role=status],[role=alert],[role=note]';
     const found = new Set<string>();
     for (const el of document.querySelectorAll<HTMLElement>(candidates)) {
+        if (globalThis.window.__ade?.inside(el) === true) continue;
         if (el.closest('a,button,label,select,textarea,nav,script,style,[role=button]')) continue;
         const own = [...el.childNodes].some(
             (node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? '').trim() !== ''
