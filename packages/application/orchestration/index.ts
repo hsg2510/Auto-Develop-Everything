@@ -1,190 +1,156 @@
-import { randomUUID } from 'node:crypto';
-import {
-    observationSchema,
-    type Attempt,
-    type Observation,
-    type UIState,
-    type StopReason,
-} from '@ade/contracts';
-import { ExplorationAction, Service } from '@ade/exploration';
-import { CommandExecutor } from './command.js';
-import { RunJournal, type Plan, type Runtime } from './journal.js';
-import type { Task, Step } from './scheduler.js';
-export type { Plan, Runtime } from './journal.js';
+import type { Attempt, Effect, LedgerChange, RecoveryRecord, RunCommand } from '@ade/contracts';
+import { Service } from '@ade/exploration';
+import { Analyst } from './analyst.js';
+import type { Reconstruction } from './checkpoint.js';
+import { CleanupDesk } from './cleanup.js';
+import { Frontier } from './frontier.js';
+import { RunJournal, type Runtime } from './journal.js';
+import { Navigator } from './navigator.js';
+import { WorkerPool, type Ending, type PoolDesks } from './pool.js';
+import type { RunRecord } from './record.js';
+import { RecoveryDesk } from './recovery.js';
+import { RequestDesk } from './requests.js';
+import { RequestResolver } from './resolver.js';
+import { ExplorationRules } from './rules.js';
+import { SessionDesk } from './sessions.js';
+import { Worker } from './worker.js';
+import { RecordLookup } from './lookup.js';
+import { WriteDesk } from './writes.js';
 
-interface Position {
-    readonly state: UIState;
-    readonly path: readonly Step[];
+export { assertMatches, reconstruct, type Reconstruction } from './checkpoint.js';
+export { StaleLeaseError, type Boundary, type Runtime } from './journal.js';
+export { RunRecord, formats, type Plan } from './record.js';
+
+export interface Continuation {
+    readonly found: Reconstruction;
+    readonly unsettled: readonly Attempt[];
+    readonly cause: RecoveryRecord['cause'];
+    readonly commands: readonly RunCommand[];
+    readonly amendments: readonly {
+        readonly effect: Effect;
+        readonly change: 'grant' | 'revoke';
+    }[];
+    // False handles the commands only and leaves the run as it was.
+    readonly explore: boolean;
 }
-const mutations = new Set(['create', 'update', 'delete']);
 
+/** Runs one exploration from its first step, or from where another process left it. */
 export class ExplorationOrchestrator {
     readonly #journal: RunJournal;
-    readonly #commands: CommandExecutor;
-    readonly #service: Service;
-    readonly #writes = new Set<string>();
-    #position: Position | undefined;
-    #freeze = false;
+    readonly #desks: PoolDesks;
+    readonly #cleanup: CleanupDesk;
+    readonly #lookup: RecordLookup;
+    readonly #workers: readonly Worker[];
+    readonly #lead: Worker;
     constructor(
-        private readonly plan: Plan,
-        private readonly runtime: Runtime
+        private readonly record: RunRecord,
+        runtime: Runtime
     ) {
-        this.#journal = new RunJournal(plan, runtime);
-        this.#service = new Service(plan.scope);
-        this.#commands = new CommandExecutor(runtime.browser, runtime.clock, this.#journal.policy);
+        const journal = new RunJournal(record, runtime);
+        const requests = new RequestDesk(journal);
+        const sessions = new SessionDesk(journal, requests);
+        const lookup = new RecordLookup(journal);
+        const writes = new WriteDesk(journal, requests, lookup);
+        const resolver = new RequestResolver(journal, requests, sessions, writes);
+        const frontier = new Frontier(journal, requests);
+        this.#journal = journal;
+        this.#desks = { requests, sessions, writes, resolver, frontier };
+        this.#lookup = lookup;
+        this.#cleanup = new CleanupDesk(journal, lookup);
+        const rules = new ExplorationRules(journal, requests);
+        const analyst = new Analyst(journal);
+        const hire = (index: number) => {
+            const id = 'w' + String(index + 1);
+            const navigator = new Navigator(id, runtime.browser(), journal, rules, analyst);
+            return new Worker(id, navigator, journal, { sessions, writes });
+        };
+        this.#lead = hire(0);
+        const extra = Math.max(0, record.run.snapshot().limits.workers - 1);
+        this.#workers = [this.#lead, ...Array.from({ length: extra }, (_, i) => hire(i + 1))];
     }
-    async execute(): Promise<void> {
-        if (!this.#service.contains(this.plan.url)) throw new Error('Scope mismatch');
-        await this.#journal.commit('RunStarted');
+    async start(): Promise<void> {
+        const { plan } = this.record;
+        if (!new Service(plan.scope).contains(plan.url)) throw new Error('Scope mismatch');
+        await this.#journal.commit('RunStarted', [{ type: 'started' }]);
+        await this.#guarded(async () => this.#begin());
+    }
+    async #begin(): Promise<Ending> {
+        const { role } = this.record.plan.scope;
+        const opened = await this.#lead.navigator.open(role, { kind: 'seed' });
+        const reason = this.#journal.stop() ?? 'Failed';
+        return opened.status === 'done' ? this.#explore() : { type: 'finish', reason };
+    }
+    async resume(how: Continuation): Promise<void> {
+        const { found, unsettled, cause, commands, amendments, explore } = how;
+        await this.#journal.commit('RunResumed', [{ type: 'resumed' }]);
+        await this.#guarded(async () => {
+            const changes = amendments.map((item): LedgerChange => ({ type: 'policy', ...item }));
+            if (changes.length > 0) await this.#journal.commit('PolicyAmended', changes);
+            await new RecoveryDesk(this.#journal, this.#desks.writes, this.#lookup).run(
+                this.#lead.navigator,
+                found,
+                unsettled,
+                cause
+            );
+            if (explore) await this.#desks.writes.catchUp(this.#lead.navigator);
+            return this.#carryOn(commands, explore, cause);
+        });
+    }
+    async #carryOn(
+        commands: readonly RunCommand[],
+        explore: boolean,
+        cause: Continuation['cause']
+    ): Promise<Ending> {
+        for (const command of commands) {
+            if (command.type === 'cancel') return { type: 'finish', reason: 'Cancelled' };
+            if (command.type === 'pause') return { type: 'pause' };
+            await this.#desks.resolver.handle(
+                this.#lead.navigator,
+                command.requestId,
+                command.decision
+            );
+        }
+        // The previous process may have died before it saw the first screen.
+        if (explore) return this.record.states.all().length === 0 ? this.#begin() : this.#explore();
+        return { type: cause === 'waiting' ? 'wait' : 'pause' };
+    }
+    async #explore(): Promise<Ending> {
+        return new WorkerPool(this.#journal, this.#workers, this.#desks).run();
+    }
+    /** Stores how the run ended. After a storage failure it stays open for a later resume. */
+    async #guarded(run: () => Promise<Ending>): Promise<void> {
         try {
-            const opened = await this.open('seed');
-            const reason = opened ? await this.loop() : (this.#journal.stop() ?? 'Failed');
-            this.runtime.run.finish(reason);
-            await this.#journal.commit('RunFinished');
+            const ending = await run();
+            if (ending.type === 'finish') await this.#finish(ending.reason);
+            else {
+                const waits = ending.type === 'wait';
+                await this.#journal.commit(waits ? 'RunWaiting' : 'RunPaused', [
+                    ...this.#summaries(),
+                    { type: waits ? 'waiting' : 'paused' },
+                ]);
+            }
         } finally {
-            await this.runtime.browser.close();
+            await Promise.allSettled(this.#workers.map(async (w) => w.navigator.close()));
         }
     }
-    private async loop(): Promise<StopReason> {
-        const { scheduler } = this.#journal;
-        while (this.#journal.stop() === null) {
-            const task = scheduler.next(this.#position?.state.id);
-            if (!task) return scheduler.pending().length > 0 ? 'Waiting' : 'Exhausted';
-            const reason = await this.advance(task);
-            if (reason === undefined) scheduler.completed(task);
-            else scheduler.hold({ stateId: task.stateId, actionId: task.actionId, reason });
-        }
-        return this.#journal.stop() ?? 'Failed';
+    async #finish(reason: Extract<Ending, { type: 'finish' }>['reason']): Promise<void> {
+        this.#journal.beginCleanup();
+        if (reason === 'Cancelled') await this.#cleanup.keep('run-cancelled');
+        else if (this.record.plan.cleanup) {
+            await this.#desks.writes.catchUp(this.#lead.navigator);
+            await this.#cleanup.run(this.#lead.navigator);
+        } else await this.#cleanup.keep('cleanup-disabled');
+        // Removing its own records can leave nothing behind that still waits.
+        const pending = this.record.scheduler.pending().length > 0;
+        const final = reason === 'Waiting' && !pending ? 'Exhausted' : reason;
+        await this.#journal.commit('RunFinished', [
+            ...this.#summaries(),
+            { type: 'finished', reason: final },
+        ]);
     }
-    private async advance(task: Task): Promise<string | undefined> {
-        if (!(await this.restore(task))) return 'restore-unavailable';
-        return this.act(task.stateId, task.actionId, 'explore');
-    }
-    private async restore(task: Task): Promise<boolean> {
-        if (this.#position?.state.id === task.stateId) return true;
-        if (task.path.some((s) => mutations.has(s.effect))) return false;
-        if (!(await this.open('restore'))) return false;
-        for (const step of task.path) {
-            if ((await this.act(step.from, step.actionId, 'replay')) !== undefined) return false;
-            if (this.#position?.state.id !== step.to) return false;
-        }
-        return this.#position?.state.id === task.stateId;
-    }
-    private async open(kind: 'seed' | 'restore'): Promise<boolean> {
-        const attempt: Attempt = {
-            kind,
-            id: 'a-' + randomUUID(),
-            from: null,
-            actionId: 'seed',
-            featureId: null,
-            effect: 'read',
-            startedAt: this.runtime.clock.now(),
-            status: 'Dispatching',
-            reason: null,
-            evidenceIds: [],
-        };
-        if (!this.#journal.reserve(attempt)) return false;
-        this.#position = undefined;
-        const result = await this.#commands.open(attempt, () =>
-            this.runtime.browser.open(this.plan.url, this.plan.scope)
-        );
-        if (result.status !== 'sent') {
-            await this.#journal.failed(attempt, 'Unknown', result.reason);
-            return false;
-        }
-        return (await this.observeResult(attempt)) === undefined;
-    }
-    private async observe(): Promise<Observation | undefined> {
-        try {
-            const observation = observationSchema.parse(await this.runtime.browser.observe());
-            if (this.#service.contains(observation.url)) return observation;
-        } catch {
-            this.#journal.warn('observation-failed');
-        }
-        return undefined;
-    }
-    private async act(
-        stateId: string,
-        actionId: string,
-        kind: 'explore' | 'replay'
-    ): Promise<string | undefined> {
-        const position = this.#position;
-        if (position?.state.id !== stateId) return 'state-mismatch';
-        const o = await this.observe();
-        if (!o || this.#journal.states.identify(o) !== stateId) {
-            this.#position = o
-                ? { state: await this.#journal.replan(o, position.path), path: position.path }
-                : undefined;
-            return 'state-changed';
-        }
-        const before = { ...position.state, observation: o };
-        const action = ExplorationAction.bind(actionId, before);
-        const decision = this.#journal.policy.evaluate(action, o);
-        if (decision.kind !== 'Allow') return decision.reason;
-        if (
-            mutations.has(decision.effect) &&
-            (kind === 'replay' || this.#freeze || this.#writes.has(actionId))
-        )
-            return 'write-guard';
-        const attempt = this.intent(kind, stateId, actionId, decision.effect);
-        return this.dispatch(attempt, { state: before, path: position.path }, action);
-    }
-    private intent(
-        kind: 'explore' | 'replay',
-        stateId: string,
-        actionId: string,
-        effect: Attempt['effect']
-    ): Attempt {
-        return {
-            kind,
-            actionId,
-            from: stateId,
-            id: 'a-' + randomUUID(),
-            featureId: this.#journal.map.featureId(stateId, actionId),
-            effect,
-            status: 'Dispatching',
-            reason: null,
-            startedAt: this.runtime.clock.now(),
-            evidenceIds: [],
-        };
-    }
-    private async dispatch(
-        attempt: Attempt,
-        position: Position,
-        action: import('@ade/contracts').ActionSpec
-    ): Promise<string | undefined> {
-        const before = position.state;
-        if (!this.#journal.reserve(attempt)) return 'budget';
-        if (mutations.has(attempt.effect)) this.#writes.add(attempt.actionId);
-        const result = await this.#commands.dispatchOnce(attempt, before, action);
-        if (result.status === 'sent')
-            return this.observeResult(attempt, { state: before, path: position.path });
-        return this.fail(
-            attempt,
-            result.status === 'unknown' ? 'Unknown' : 'Rejected',
-            result.reason
-        );
-    }
-    private async fail(
-        attempt: Attempt,
-        status: 'Rejected' | 'Unknown',
-        reason: string
-    ): Promise<string> {
-        this.#position = undefined;
-        if (status === 'Unknown' && mutations.has(attempt.effect)) this.#freeze = true;
-        await this.#journal.failed(attempt, status, reason);
-        return reason;
-    }
-    private async observeResult(attempt: Attempt, before?: Position): Promise<string | undefined> {
-        const o = await this.observe();
-        if (!o) return this.fail(attempt, 'Unknown', 'observation-failed');
-        const { actionId, effect } = attempt;
-        const to = this.#journal.states.identify(o);
-        const path = before
-            ? [...before.path, { actionId, from: before.state.id, to, effect }]
-            : [];
-        const state = await this.#journal.observed(attempt, before?.state, o, path);
-        this.#position = { state, path: before?.state.id === to ? before.path : path };
-        return undefined;
+    #summaries(): readonly LedgerChange[] {
+        return this.#workers
+            .filter((worker) => worker.used)
+            .map((worker) => ({ type: 'worker', record: worker.summary(this.#journal.now) }));
     }
 }

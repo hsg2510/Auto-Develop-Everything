@@ -5,21 +5,54 @@ import {
     attemptSchema,
     eventSchema,
     reportSchema,
+    scopeSchema,
     type Attempt,
+    type Lease,
     type ReportView,
+    type RunCommand,
     type RunEvent,
+    type Scope,
 } from '@ade/contracts';
-import type { RunStore } from '@ade/ports';
+import type {
+    CommitDetail,
+    Fence,
+    OwnerClaim,
+    RunControl,
+    RunHistory,
+    RunOverview,
+    RunRef,
+    RunStore,
+} from '@ade/ports';
+import {
+    countAiCalls,
+    countAttempt,
+    drainCommands,
+    parseDetail,
+    readHistory,
+    saveJournal,
+    submitCommand,
+} from './journal.js';
 import { migrate, transaction } from './migrations.js';
-import { insertDispatch, project } from './projection.js';
+import {
+    acquireRun,
+    claimTask,
+    locateRequest,
+    locateRun,
+    releaseTask,
+    relinquishRun,
+    requireActive,
+    requireLease,
+    requireOwner,
+    saveOwner,
+} from './ownership.js';
+import { insertAttempt, markDispatching, project } from './projection.js';
+import { readJson, readNumber } from './rows.js';
 import { validateEvent, validateView } from './validation.js';
 
-function decode(value: unknown): unknown {
-    if (typeof value !== 'string') throw new Error('Invalid persisted payload');
-    return JSON.parse(value);
-}
+// The journal gives no lease time for a new run. This grace lets the owner renew first.
+const firstLeaseMs = 30_000;
 
-function start(db: DatabaseSync, view: ReportView): void {
+function start(db: DatabaseSync, view: ReportView, detail?: CommitDetail): void {
     const { serviceId, runId, revision, scope, run } = view;
     db.prepare('INSERT INTO service VALUES(?,?) ON CONFLICT DO NOTHING').run(
         serviceId,
@@ -35,71 +68,130 @@ function start(db: DatabaseSync, view: ReportView): void {
         Number(run.stopReason !== null),
         JSON.stringify(view)
     );
+    if (detail) saveOwner(db, view, detail.fence, detail.entry.at + firstLeaseMs);
 }
 
-function advance(db: DatabaseSync, view: ReportView, expected: number): void {
+// The target of a run is fixed. Permissions may change only together with a journaled amendment.
+function checkScope(before: Scope, after: Scope, detail?: CommitDetail): void {
+    const fixed = [
+        'serviceId',
+        'origin',
+        'environment',
+        'role',
+        'isolated',
+        'policyVersion',
+    ] as const;
+    const amended = detail?.entry.changes.some((change) => change.type === 'policy') ?? false;
+    if (
+        fixed.some((key) => before[key] !== after[key]) ||
+        (!amended && JSON.stringify(before.allow) !== JSON.stringify(after.allow))
+    ) {
+        throw new Error('Run scope changed');
+    }
+}
+
+function advance(
+    db: DatabaseSync,
+    view: ReportView,
+    expected: number,
+    detail?: CommitDetail
+): void {
     const { serviceId, runId, revision, scope, run } = view;
-    const result = db
-        .prepare(
-            `UPDATE run SET revision=?,stopped=?,snapshot=?
-        WHERE service_id=? AND id=? AND revision=? AND scope=? AND stopped=0`
-        )
-        .run(
-            revision,
-            Number(run.stopReason !== null),
-            JSON.stringify(view),
-            serviceId,
-            runId,
-            expected,
-            JSON.stringify(scope)
-        );
-    if (result.changes !== 1) throw new Error('Stale revision or inactive run');
+    requireOwner(db, view, detail?.fence);
+    requireActive(db, view, expected);
+    const row = db
+        .prepare('SELECT scope FROM run WHERE service_id=? AND id=?')
+        .get(serviceId, runId);
+    if (row) checkScope(scopeSchema.parse(readJson(row, 'scope')), scope, detail);
+    db.prepare(
+        'UPDATE run SET revision=?,stopped=?,scope=?,snapshot=? WHERE service_id=? AND id=?'
+    ).run(
+        revision,
+        Number(run.stopReason !== null),
+        JSON.stringify(scope),
+        JSON.stringify(view),
+        serviceId,
+        runId
+    );
 }
 
-export class SQLiteRunStoreAdapter implements RunStore {
+export class SQLiteRunStoreAdapter implements RunStore, RunControl {
     readonly #db: DatabaseSync;
 
     constructor(root: string) {
         mkdirSync(root, { recursive: true, mode: 0o700 });
-        this.#db = new DatabaseSync(path.join(root, 'ade.sqlite'));
+        const file = path.join(root, 'ade.sqlite');
+        this.#db = new DatabaseSync(file);
         try {
-            migrate(this.#db);
+            migrate(this.#db, file);
         } catch (error) {
             this.close();
             throw error;
         }
     }
 
-    reserve(serviceId: string, runId: string, expectedRevision: number, attempt: Attempt): void {
+    reserve(
+        serviceId: string,
+        runId: string,
+        expectedRevision: number,
+        attempt: Attempt,
+        fence?: Fence
+    ): void {
         const input = attemptSchema.parse(attempt);
+        const ref = { serviceId, runId };
         transaction(this.#db, () => {
-            const run = this.#db
-                .prepare(`SELECT revision FROM run WHERE service_id=? AND id=? AND stopped=0`)
-                .get(serviceId, runId);
-            if (run?.['revision'] !== expectedRevision)
-                throw new Error('Stale revision or inactive run');
-            insertDispatch(this.#db, serviceId, runId, input);
+            requireOwner(this.#db, ref, fence);
+            requireActive(this.#db, ref, expectedRevision);
+            insertAttempt(this.#db, ref, input);
+            countAttempt(this.#db, ref);
         });
     }
 
-    commit(expectedRevision: number, view: ReportView, event: RunEvent): void {
+    dispatching(ref: RunRef, attemptId: string, fence: Fence): void {
+        this.#owned(ref, fence, () => {
+            markDispatching(this.#db, ref, attemptId);
+        });
+    }
+
+    countAi(ref: RunRef, aiCalls: number, fence: Fence): void {
+        this.#owned(ref, fence, () => {
+            countAiCalls(this.#db, ref, aiCalls);
+        });
+    }
+
+    claim(ref: RunRef, lease: Lease, fence: Fence): void {
+        this.#owned(ref, fence, () => {
+            claimTask(this.#db, ref, lease);
+        });
+    }
+
+    release(ref: RunRef, lease: Lease, fence: Fence): void {
+        this.#owned(ref, fence, () => {
+            releaseTask(this.#db, ref, lease);
+        });
+    }
+
+    commit(
+        expectedRevision: number,
+        view: ReportView,
+        event: RunEvent,
+        detail?: CommitDetail
+    ): void {
         const report = reportSchema.parse(view);
         const message = eventSchema.parse(event);
         validateView(report, report.serviceId, report.runId, expectedRevision + 1);
         validateEvent(report, message);
+        const journal = detail && parseDetail(report, detail);
         transaction(this.#db, () => {
-            if (expectedRevision === 0) start(this.#db, report);
-            else advance(this.#db, report, expectedRevision);
-            project(this.#db, report);
+            if (expectedRevision === 0) start(this.#db, report, journal);
+            else advance(this.#db, report, expectedRevision, journal);
+            if (journal?.lease) requireLease(this.#db, report, journal.lease);
+            project(this.#db, report, journal !== undefined);
+            const { serviceId, runId, seq, id } = message;
             this.#db
                 .prepare('INSERT INTO outbox VALUES(?,?,?,?,?)')
-                .run(
-                    message.serviceId,
-                    message.runId,
-                    message.seq,
-                    message.id,
-                    JSON.stringify(message)
-                );
+                .run(serviceId, runId, seq, id, JSON.stringify(message));
+            if (journal) saveJournal(this.#db, report, journal);
         });
     }
 
@@ -107,9 +199,9 @@ export class SQLiteRunStoreAdapter implements RunStore {
         const row = this.#db
             .prepare('SELECT revision,snapshot FROM run WHERE service_id=? AND id=?')
             .get(serviceId, runId);
-        if (!row || typeof row['revision'] !== 'number') throw new Error('Run not found');
-        const report = reportSchema.parse(decode(row['snapshot']));
-        validateView(report, serviceId, runId, row['revision']);
+        if (!row) throw new Error('Run not found');
+        const report = reportSchema.parse(readJson(row, 'snapshot'));
+        validateView(report, serviceId, runId, readNumber(row, 'revision'));
         return report;
     }
 
@@ -121,7 +213,7 @@ export class SQLiteRunStoreAdapter implements RunStore {
             )
             .all(serviceId, runId);
         return rows.map((row) => {
-            const event = eventSchema.parse(decode(row['payload']));
+            const event = eventSchema.parse(readJson(row, 'payload'));
             if (
                 event.serviceId !== serviceId ||
                 event.runId !== runId ||
@@ -133,7 +225,50 @@ export class SQLiteRunStoreAdapter implements RunStore {
         });
     }
 
+    history(ref: RunRef): RunHistory {
+        return transaction(this.#db, () => readHistory(this.#db, ref), 'DEFERRED');
+    }
+
+    locate(runId: string): RunOverview {
+        return locateRun(this.#db, runId);
+    }
+
+    locateRequest(requestId: string): RunOverview {
+        return locateRequest(this.#db, requestId);
+    }
+
+    acquire(ref: RunRef, owner: OwnerClaim): Fence {
+        return transaction(this.#db, () => acquireRun(this.#db, ref, owner));
+    }
+
+    renew(ref: RunRef, fence: Fence, leaseUntil: number): void {
+        this.#owned(ref, fence, () => {
+            saveOwner(this.#db, ref, fence, leaseUntil);
+        });
+    }
+
+    relinquish(ref: RunRef, fence: Fence): void {
+        relinquishRun(this.#db, ref, fence);
+    }
+
+    submit(ref: RunRef, command: RunCommand, at: number): void {
+        transaction(this.#db, () => {
+            submitCommand(this.#db, ref, command, at);
+        });
+    }
+
+    drain(ref: RunRef, fence: Fence): readonly RunCommand[] {
+        return this.#owned(ref, fence, () => drainCommands(this.#db, ref));
+    }
+
     close(): void {
         this.#db.close();
+    }
+
+    #owned<T>(ref: RunRef, fence: Fence, work: () => T): T {
+        return transaction(this.#db, () => {
+            requireOwner(this.#db, ref, fence);
+            return work();
+        });
     }
 }

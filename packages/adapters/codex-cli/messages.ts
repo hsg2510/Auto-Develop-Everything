@@ -10,6 +10,11 @@ const instructions = [
     'Provide a short Korean feature name, category and expectedEffect as a hypothesis.',
     'Use changes as context. For mergeWith choose an existing knownFeatures id only if the same goal and effect are likely, else null.',
     'ScenarioPlanner: rank up to 8 useful, low risk candidate IDs in nextActionIds.',
+    'ScenarioPlanner: return up to 3 scenarios. Each has a short Korean goal and 2 to 6 distinct candidate IDs in the order a user would operate them, for example fields before their submit.',
+    'DomainAnalyzer: return up to 5 domain hypotheses. For a candidateId name the record it concerns in entity and one checkable constraint or relation in rule, both in Korean.',
+    'ResultInterpreter: if changes is not empty, describe in one Korean sentence what probably happened, considering goal if given, and list up to 4 candidate IDs worth checking next in followUpIds. Otherwise return null. Never state a pass or fail verdict.',
+    'Return an empty list when a role has nothing useful to add. Use only candidate IDs from candidates.',
+    'Keep every text under 60 characters, without quotes, markup, symbols such as = < > @ or numbers longer than 3 digits.',
     'Omit personal data, identifiers other than provided references, URLs, code and commands.',
 ];
 
@@ -22,7 +27,13 @@ export function prompt(input: AnalysisInput): string {
         context,
     }));
     const knownFeatures = input.knownFeatures.map(({ id, name }) => ({ id, name }));
-    const data = { schemaVersion: 1, candidates, knownFeatures, changes: input.changes };
+    const data = {
+        schemaVersion: 2,
+        candidates,
+        knownFeatures,
+        changes: input.changes,
+        ...(input.goal === undefined ? {} : { goal: input.goal }),
+    };
     const message = instructions.join('\n') + '\n' + JSON.stringify(data);
     if (Buffer.byteLength(message) > 64 * 1024) throw new Error('CODEX_INPUT_TOO_LARGE');
     return message;
@@ -30,6 +41,7 @@ export function prompt(input: AnalysisInput): string {
 
 const progress = z.object({
     type: z.string(),
+    message: z.string().optional(),
     item: z
         .object({ type: z.enum(['agent_message', 'reasoning']), text: z.string().optional() })
         .optional(),
@@ -39,8 +51,10 @@ function message(stdout: string): string {
     let answer: string | undefined;
     let completed = false;
     for (const line of stdout.trim().split('\n')) {
-        const { type, item } = progress.parse(JSON.parse(line));
-        if (completed || type === 'turn.failed' || type === 'error')
+        const { type, item, message: notice = '' } = progress.parse(JSON.parse(line));
+        // The CLI reports each reconnect as an error although the turn goes on.
+        const reconnecting = type === 'error' && /^Reconnecting\.{3} \d+\/\d+/u.test(notice);
+        if (completed || type === 'turn.failed' || (type === 'error' && !reconnecting))
             throw new Error('Bad Codex event');
         if (type === 'item.completed' && item?.type === 'agent_message') answer = item.text;
         if (type === 'turn.completed') completed = true;

@@ -1,0 +1,306 @@
+import type {
+    Attempt,
+    AutonomyView,
+    CleanupStatus,
+    Effect,
+    ExperimentRecord,
+    HypothesisRecord,
+    InputChoice,
+    InterventionKind,
+    InterventionRecord,
+    InterventionStatus,
+    Level,
+    Observation,
+    PlanRecord,
+    Reconciliation,
+    RecoveryRecord,
+    RequirementRecord,
+    RunStatus,
+    SessionRecord,
+    StopReason,
+} from '@ade/contracts';
+
+type Access = NonNullable<Observation['access']>['kind'];
+type Actor = InterventionRecord['history'][number]['actor'];
+
+/** Korean wording for recorded codes. Shared by the static page and the emitted client. */
+export class ReportLabels {
+    readonly levels: Record<Level, string> = {
+        Discovered: '발견',
+        Executed: '실행',
+        Observed: '변화 관찰',
+        Reproduced: '재현',
+        Verified: '검증',
+        Inferred: '추론',
+    };
+    readonly runs: Record<RunStatus, string> = {
+        Running: '종료 기록 없음',
+        Paused: '일시정지',
+        Waiting: '사용자 대기',
+        Finished: '종료',
+    };
+    readonly stops: Record<StopReason, string> = {
+        Exhausted: '후보 소진',
+        Waiting: '보류 항목 남음',
+        Stalled: '신규 발견 정체',
+        TimeLimit: '시간 한도',
+        ActionLimit: '행동 한도',
+        Cancelled: '취소',
+        Failed: '실행 실패',
+    };
+    readonly modes: Record<AutonomyView['mode'], string> = {
+        autonomous: '자율 실행',
+        interactive: '대화형 실행',
+    };
+    readonly tasks: Record<Attempt['kind'], string> = {
+        seed: '시작',
+        explore: '탐색',
+        replay: '재현',
+        restore: '화면 복원',
+        reconcile: '결과 대조',
+        cleanup: '데이터 정리',
+    };
+    readonly attempts: Record<Attempt['status'], string> = {
+        Reserved: '예약만 기록됨 · 실행 미확인',
+        Dispatching: '전송 여부 미확인',
+        Observed: '결과 관찰',
+        Unknown: '결과 미확인',
+        Rejected: '거부',
+        Failed: '실패',
+    };
+    readonly effects: Record<Effect, string> = {
+        read: '조회',
+        ui: '화면 조작',
+        input: '입력',
+        create: '생성',
+        update: '수정',
+        delete: '삭제',
+        external: '외부 영향',
+        unknown: '영향 미확인',
+    };
+    readonly partitions: Record<InputChoice['partition'], string> = {
+        valid: '유효값',
+        empty: '빈 값',
+        minimum: '최솟값',
+        maximum: '최댓값',
+        'below-minimum': '최솟값 미만',
+        'above-maximum': '최댓값 초과',
+        'too-long': '길이 초과',
+        fraction: '소수',
+    };
+    readonly access: Record<Access, string> = {
+        anonymous: '로그인하지 않음',
+        'signed-in': '로그인됨',
+        'login-required': '로그인 안내가 나옴',
+        'mfa-required': '추가 인증 안내가 나옴',
+        forbidden: '권한 없음 안내가 나옴',
+        unknown: '판단할 단서 없음',
+    };
+    readonly sessions: Record<SessionRecord['status'], string> = {
+        Valid: '확인됨',
+        Expired: '만료',
+        Rejected: '서비스가 거부',
+    };
+    readonly methods: Record<SessionRecord['method'], string> = {
+        saved: '저장된 세션 재사용',
+        'test-account': '테스트 계정',
+        skydive: 'Skydive 로그인 지원',
+        user: '사용자 직접 로그인',
+    };
+    readonly kinds: Record<InterventionKind, string> = {
+        LoginRequired: '로그인 필요',
+        MfaRequired: '추가 인증 필요',
+        PermissionRequired: '접근 권한 필요',
+        DataRequired: '데이터 준비 필요',
+        ApprovalRequired: '실행 승인 필요',
+        WriteConfirmation: '변경 전 확인 필요',
+        UncertainWrite: '쓰기 결과 확인 필요',
+    };
+    readonly requests: Record<InterventionStatus, string> = {
+        Waiting: '처리 대기',
+        Submitted: '완료 신고 · 재확인 전',
+        Rechecking: '재확인 중',
+        Resolved: '해결 확인',
+        Deferred: '나중에 처리',
+        Cancelled: '취소',
+    };
+    readonly actors: Record<Actor, string> = {
+        agent: 'Agent',
+        user: '사용자',
+        verifier: '재확인 절차',
+    };
+    readonly needs: Record<RequirementRecord['status'], string> = {
+        Open: '준비 전',
+        Satisfied: '충족',
+        Requested: '사용자에게 요청',
+        Unsatisfiable: '준비 불가',
+    };
+    readonly sources: Record<NonNullable<RequirementRecord['source']>, string> = {
+        existing: '기존 데이터 사용',
+        synthetic: 'Agent가 테스트 데이터 생성',
+        user: '사용자가 준비',
+    };
+    readonly cleanup: Record<CleanupStatus, string> = {
+        Pending: '정리 대기',
+        InProgress: '정리 중',
+        Cleaned: '정리 확인',
+        Failed: '정리 실패',
+        Unconfirmed: '정리 결과 미확인',
+        Blocked: '정리 보류',
+        Skipped: '정리하지 않음',
+    };
+    readonly causes: Record<RecoveryRecord['cause'], string> = {
+        interrupted: '비정상 중단',
+        paused: '일시정지',
+        waiting: '사용자 대기',
+    };
+    readonly reconciliations: Record<Reconciliation['outcome'], string> = {
+        'not-dispatched': '전송되지 않음',
+        confirmed: '실행 확인',
+        requeued: '대기열로 되돌림',
+        unresolved: '확인하지 못함',
+    };
+    readonly plans: Record<PlanRecord['status'], string> = {
+        Planned: '실행 전',
+        Running: '진행 중',
+        Completed: '완료',
+        Blocked: '막힘',
+        Abandoned: '중단',
+    };
+    readonly origins: Record<PlanRecord['origin'] | HypothesisRecord['origin'], string> = {
+        observed: '관찰한 경로',
+        rule: '규칙으로 도출',
+        model: 'AI 제안',
+        inference: 'AI 추론',
+    };
+    readonly hypotheses: Record<HypothesisRecord['status'], string> = {
+        Proposed: '확인 전',
+        Supported: '관찰과 일치',
+        Refuted: '관찰과 불일치',
+    };
+    readonly expectations: Record<ExperimentRecord['expected'], string> = {
+        accept: '허용',
+        reject: '거부',
+    };
+    readonly outcomes: Record<ExperimentRecord['outcome'], string> = {
+        accepted: '허용',
+        rejected: '거부',
+        inconclusive: '판단 불가',
+    };
+    readonly #reasons = new Map(
+        Object.entries({
+            'external-or-sensitive': '외부 영향 또는 민감 정보',
+            'isolation-required': '격리 환경 승인 필요',
+            'unsafe-navigation': '위험한 이동',
+            'outside-origin': '허용 출처 밖',
+            'restore-unavailable': '화면 복원 불가',
+            'not-persisted': '서비스에 저장되지 않는 화면 상태',
+            'dependents-remain': '연결된 데이터가 남아 있음',
+            'explicit-submit-present': '제출 버튼이 있어 Enter 생략',
+            'depth-limit': '깊이 한도',
+            'write-guard': '중복 변경 방지',
+            'state-changed': '화면 변경',
+            'already-filled': '이미 입력됨',
+            'already-selected': '이미 선택됨',
+            'blocked-network': '통신 제한',
+            'stale-target': '대상 변경',
+            disabled: '비활성 상태',
+            ambiguous: '대상 중복',
+            queued: '실행 대기',
+            unstable: '화면 불안정',
+            budget: '예산 소진',
+            'login-required': '로그인 필요',
+            'mfa-required': '추가 인증 필요',
+            forbidden: '접근 권한 없음',
+            'ownership-unconfirmed': 'Agent가 만든 데이터인지 확인되지 않아 변경하지 않음',
+            'awaiting-request': '사용자 요청 처리 대기',
+            'awaiting-data': '필요한 데이터 준비 대기',
+            'write-frozen': '앞선 쓰기 결과를 확인할 때까지 변경 중지',
+            'marker-used': '이미 사용한 표식',
+            leased: '다른 Worker가 처리 중',
+            'plan-blocked': '시나리오 계획이 막힘',
+            'stale-lease': '작업 임대 만료로 결과 거절',
+            interrupted: '실행 중단',
+            'not-dispatched': '전송되지 않음',
+            reconciled: '화면을 다시 조회해 결과 확인',
+            cleanup: '정리 단계에서 삭제할 예정',
+            'login-declined': '로그인 지원 요청이 거절됨',
+            'login-disabled': '자동 로그인을 끈 실행',
+            'login-timeout': '제한 시간 안에 로그인이 확인되지 않음',
+            'window-closed': '로그인 창이 닫힘',
+            'wrong-account': '예상과 다른 계정',
+            'session-expired': '세션 만료',
+            'session-unconfirmed': '세션을 확인하지 못함',
+            'session-lost-repeatedly': '세션이 반복해서 끊김',
+            'control-missing': '컨트롤을 찾지 못함',
+            'state-mismatch': '예상한 화면이 아님',
+            'form-incomplete': '필수 입력이 남음',
+            'not-found': '화면에서 찾지 못함',
+            'still-visible': '삭제한 뒤에도 화면에 보임',
+            'changed-by-others': '다른 사용자가 수정해 삭제하지 않음',
+            'no-permitted-delete-control': '허용된 삭제 컨트롤을 찾지 못함',
+            'observation-failed': '화면을 관찰하지 못함',
+            'dispatch-error': '전달 중 오류',
+        })
+    );
+
+    readonly #signals = new Map(
+        Object.entries({
+            'start-page-open': '시작 화면이 로그인 안내 없이 열림',
+            'protected-page-open': '보호된 화면이 로그인 안내 없이 열림',
+            'logout-visible': '로그아웃 컨트롤이 보임',
+            'account-label-visible': '예상한 계정 표시가 보임',
+        })
+    );
+
+    signal(code: string): string {
+        return this.#signals.get(code) ?? code;
+    }
+    reason(code: string): string {
+        return (
+            this.#reasons.get(code) ??
+            (code.startsWith('permission-') ? '승인 필요 · ' + code.slice(11) : code)
+        );
+    }
+    /** Explains attempts whose effect is unknown. Others need no explanation. */
+    doubt(status: Attempt['status']): string {
+        switch (status) {
+            case 'Reserved': {
+                return '전송을 시작한 기록이 없습니다. 실행한 행동으로 세지 않습니다.';
+            }
+            case 'Dispatching': {
+                return '브라우저에 전달하던 중 기록이 끝났습니다. 서비스에 반영됐는지 알 수 없습니다.';
+            }
+            case 'Unknown': {
+                return '전달한 뒤 결과를 확인하지 못했습니다.';
+            }
+            case 'Observed':
+            case 'Rejected':
+            case 'Failed': {
+                return '';
+            }
+        }
+    }
+    brief(value: string): string {
+        const [head = ''] = /^.{0,60}/su.exec(value) ?? [];
+        return head === value ? value : head + '… (' + String(value.length) + '자)';
+    }
+    input({ partition, value }: InputChoice): string {
+        const name = this.partitions[partition];
+        return value === '' ? name : name + ' “' + this.brief(value) + '”';
+    }
+    time(at: number): string {
+        return new Date(at).toLocaleString('ko-KR');
+    }
+    duration(ms: number): string {
+        const seconds = Math.round(ms / 1000);
+        if (seconds < 60) return String(Math.round(ms / 100) / 10) + '초';
+        const minutes = Math.floor(seconds / 60);
+        const [whole, rest, units] =
+            minutes < 60
+                ? [minutes, seconds % 60, ['분', '초'] as const]
+                : [Math.floor(minutes / 60), minutes % 60, ['시간', '분'] as const];
+        const tail = rest === 0 ? '' : ' ' + String(rest) + units[1];
+        return String(whole) + units[0] + tail;
+    }
+}

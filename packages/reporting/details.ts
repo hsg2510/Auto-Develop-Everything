@@ -1,5 +1,13 @@
 import type { ReportUi } from './ui.js';
-import type { FeatureRecord, UIState, Transition, Attempt } from '@ade/contracts';
+import type {
+    Attempt,
+    ExperimentRecord,
+    FeatureRecord,
+    RequirementRecord,
+    ResourceRecord,
+    Transition,
+    UIState,
+} from '@ade/contracts';
 
 type Edge = Readonly<{ from: string; to: string; caption: string }>;
 
@@ -13,8 +21,10 @@ export class ReportDetails {
             u.element('p', f.description)
         );
         const badges = u.element('div', '', 'badges');
-        for (const level of f.levels) badges.append(u.element('span', u.levels[level], level));
+        for (const level of f.levels)
+            badges.append(u.element('span', u.words.levels[level], level));
         target.append(badges);
+        this.blocked(target, f);
         this.fields(target, f);
         target.append(
             u.button(
@@ -27,6 +37,7 @@ export class ReportDetails {
         );
         this.paths(target, f);
         this.activity(target, f);
+        this.experiments(target, f);
         this.claims(target, f);
         u.heading(target, '화면과 근거');
         u.proofs(target, f.evidenceIds);
@@ -34,13 +45,86 @@ export class ReportDetails {
     private fields(target: HTMLElement, f: FeatureRecord): void {
         const u = this.ui;
         u.field(target, '검증 결과', [f.verdict === 'UNCHECKED' ? '기준 미적용' : f.verdict]);
-        u.field(target, '선행 조건', f.preconditions);
+        u.field(target, '확인한 역할', this.roles(f));
+        u.field(target, '선행 조건', this.conditions(f));
+        const data = this.resources(f).map((r) => u.resource(r));
+        u.field(target, '테스트 데이터', data);
         u.field(target, '입력', f.inputs);
         u.field(target, '제약', f.constraints);
         u.field(target, '예상 효과', f.expectedEffects);
         u.field(target, '관찰 결과', f.observedEffects);
         u.field(target, '부수 효과', f.sideEffects);
         u.field(target, '다른 이름', f.aliases);
+    }
+    private blocked(target: HTMLElement, f: FeatureRecord): void {
+        const u = this.ui;
+        const requests = u.blocking(f.stateIds, f.actionIds);
+        if (requests.length === 0) return;
+        const box = u.element('div', '', 'notice');
+        box.append(
+            u.element('strong', '이 기능을 막고 있는 요청 ' + String(requests.length) + '건')
+        );
+        for (const request of requests)
+            box.append(u.element('p', u.words.reason(request.reason)), u.request(request));
+        target.append(box);
+    }
+    private roles(f: FeatureRecord): string[] {
+        const { autonomy, scope } = this.ui.data;
+        if (!autonomy) return ['미수집'];
+        if (f.roles === undefined || f.roles.length === 0) return ['기록 없음'];
+        const { methods } = this.ui.words;
+        return f.roles.map((role) => {
+            const session = autonomy.sessions.find((s) => s.role === role);
+            if (session) return role + ' · ' + methods[session.method];
+            return role === scope.role ? role + ' · 시작 역할' : role;
+        });
+    }
+    private conditions(f: FeatureRecord): (string | Node)[] {
+        const u = this.ui;
+        const roles = f.roles ?? [];
+        const session =
+            roles.length > 0 && !roles.includes(u.data.scope.role)
+                ? [roles.join(', ') + ' 역할로 로그인한 상태']
+                : [];
+        const needs = this.requirements(f).map((r) => u.requirement(r));
+        const templates = new Set(u.data.states.map((s) => s.template));
+        const screens = f.preconditions.map((line) => (templates.has(line) ? '화면 ' : '') + line);
+        return [...session, ...needs, ...screens];
+    }
+    private requirements(f: FeatureRecord): RequirementRecord[] {
+        const { requirements = [] } = this.ui.data.autonomy ?? {};
+        return requirements.filter((r) => r.actionId !== null && f.actionIds.includes(r.actionId));
+    }
+    private resources(f: FeatureRecord): ResourceRecord[] {
+        const { resources = [] } = this.ui.data.autonomy ?? {};
+        const attempts = this.ui.data.attempts.filter((a) => a.featureId === f.id);
+        const markers = new Set(attempts.map((a) => a.marker));
+        const supplied = new Set(this.requirements(f).map((r) => r.resourceId));
+        return resources.filter((r) => markers.has(r.marker) || supplied.has(r.id));
+    }
+    private experiments(target: HTMLElement, f: FeatureRecord): void {
+        const { experiments = [] } = this.ui.data.autonomy ?? {};
+        const rows = experiments.filter((e) => f.actionIds.includes(e.actionId));
+        if (rows.length === 0) return;
+        this.ui.heading(target, '입력 경계 실험');
+        const list = rows.map((e) => this.experiment(e));
+        this.ui.folded(target, list, 6, '건');
+    }
+    experiment(e: ExperimentRecord): HTMLElement {
+        const u = this.ui;
+        const { expectations, outcomes, partitions } = u.words;
+        const row = u.element('div', '', 'row');
+        const same = e.outcome === (e.expected === 'accept' ? 'accepted' : 'rejected');
+        const verdict = e.outcome === 'inconclusive' ? '결론 없음' : '예상과 다름';
+        row.append(
+            u.element('strong', e.field + ' · ' + partitions[e.partition]),
+            u.element('small', '제약 · ' + e.constraint),
+            u.element('p', '예상 ' + expectations[e.expected] + ' → 실제 ' + outcomes[e.outcome])
+        );
+        u.badges(row, [same ? ['예상과 일치', 'good'] : [verdict, 'wait']]);
+        row.append(u.link('states', e.stateId), u.link('actions', e.attemptId));
+        for (const id of e.evidenceIds) row.append(u.proof(id, false));
+        return row;
     }
     private paths(target: HTMLElement, f: FeatureRecord): void {
         const u = this.ui;
@@ -71,7 +155,7 @@ export class ReportDetails {
                     u.link('states', item.stateId),
                     u.element(
                         'p',
-                        u.action(item.actionId) + ' · ' + u.reason(item.reason),
+                        u.action(item.actionId) + ' · ' + u.words.reason(item.reason),
                         'warning'
                     )
                 );
@@ -90,7 +174,7 @@ export class ReportDetails {
         for (const item of f.claims) {
             const row = u.element('div', '', 'row');
             row.append(
-                u.element('strong', item.origin + ' · ' + u.levels[item.level]),
+                u.element('strong', item.origin + ' · ' + u.words.levels[item.level]),
                 u.element('p', item.statement)
             );
             if (item.retracted !== undefined)
@@ -103,11 +187,12 @@ export class ReportDetails {
     attempt(target: HTMLElement, a: Attempt): void {
         const u = this.ui;
         const row = u.element('div', '', 'row');
+        row.dataset['id'] = a.id;
         const transition = u.data.transitions.find((t) => t.attemptId === a.id);
-        row.append(
-            u.element('strong', u.action(a.actionId)),
-            u.element('small', a.kind + ' · ' + a.status)
-        );
+        row.append(u.element('strong', u.action(a.actionId)));
+        for (const line of this.describe(a)) row.append(u.element('small', line));
+        const doubt = u.words.doubt(a.status);
+        if (doubt !== '') row.append(u.element('p', doubt, 'warning'));
         if (a.from !== null) row.append(u.link('states', a.from));
         if (transition)
             row.append(
@@ -115,10 +200,22 @@ export class ReportDetails {
                 u.link('states', transition.to),
                 u.element('p', transition.effect || '변화 미감지')
             );
-        if (a.reason !== null) row.append(u.element('p', u.reason(a.reason), 'warning'));
+        if (a.reason !== null) row.append(u.element('p', u.words.reason(a.reason), 'warning'));
         if (a.featureId !== null) row.append(u.link('tree', a.featureId));
         for (const id of a.evidenceIds) row.append(u.proof(id, false));
         target.append(row);
+    }
+    /** What was tried and in which session, for a row and for the search box. */
+    describe(a: Attempt): string[] {
+        const { tasks, attempts } = this.ui.words;
+        const context: string[] = [];
+        if (a.role !== undefined) context.push('역할 ' + a.role);
+        if (a.workerId !== undefined) context.push('Worker ' + a.workerId);
+        if (a.input) context.push('입력 ' + this.ui.words.input(a.input));
+        const marker = a.marker ?? a.input?.marker;
+        if (marker !== undefined) context.push('표식 ' + marker);
+        const kind = [this.ui.mark(a.id), tasks[a.kind], attempts[a.status]].join(' · ');
+        return context.length > 0 ? [kind, context.join(' · ')] : [kind];
     }
     private transitionText(t: Transition): string {
         return this.ui.action(t.actionId) + (t.effect ? '' : ' · 변화 미감지');
@@ -137,6 +234,7 @@ export class ReportDetails {
         u.field(target, '안정화', [s.observation.stable ? '확인' : '시간 초과']);
         u.field(target, '화면 문구', [s.observation.summary]);
         u.field(target, '대화상자', s.observation.dialogs);
+        this.session(target, s);
         u.path(target, s.path);
         this.scenarios(target, s);
         u.heading(target, '이 화면의 기능');
@@ -144,6 +242,18 @@ export class ReportDetails {
             if (feature.stateIds.includes(s.id)) target.append(u.link('tree', feature.id));
         u.heading(target, '화면과 근거');
         u.proofs(target, s.evidenceIds);
+    }
+    private session(target: HTMLElement, s: UIState): void {
+        const u = this.ui;
+        const { autonomy, scope } = u.data;
+        if (!autonomy) return;
+        const { access, notices } = s.observation;
+        u.field(target, '세션 역할', [s.role ?? scope.role]);
+        u.field(target, '로그인 상태', access ? [u.words.access[access.kind]] : []);
+        u.field(target, '화면 안내', notices ?? []);
+        const needs = autonomy.requirements.filter((r) => r.stateId === s.id);
+        const links = needs.map((r) => u.requirement(r));
+        u.field(target, '필요한 데이터', links);
     }
     private scenarios(target: HTMLElement, s: UIState): void {
         const u = this.ui;

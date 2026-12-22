@@ -1,16 +1,22 @@
 import { z } from 'zod';
 import type { Page } from 'playwright';
-import type { Observation } from '@ade/contracts';
+import type { Access, Observation } from '@ade/contracts';
 import { bindings, nodeSchema } from './controls.js';
 import type { Binding, AriaNode } from './controls.js';
 import { clean, safeUrl } from './privacy.js';
+import { accessOf, readNotices, readSignals } from './signals.js';
 
 export interface Reading {
     readonly bindings: ReadonlyMap<string, Binding>;
     readonly data: Pick<
         Observation,
-        'url' | 'title' | 'headings' | 'dialogs' | 'summary' | 'actions'
+        'url' | 'title' | 'headings' | 'dialogs' | 'summary' | 'actions' | 'access' | 'notices'
     >;
+}
+export interface PageContext {
+    readonly origin: string;
+    // HTTP status of the main document, unknown before the first response.
+    readonly status: number | undefined;
 }
 function flatten(input: unknown): AriaNode[] {
     const pending = z.array(z.unknown()).parse(input).toReversed();
@@ -66,11 +72,47 @@ async function choices(page: Page, nodes: AriaNode[]): Promise<ReadonlyMap<strin
     );
     return group(all.flat());
 }
-export async function inspect(page: Page): Promise<Reading> {
+export async function accessTo(
+    page: Page,
+    { origin, status }: PageContext
+): Promise<Access | undefined> {
+    return accessOf(await readSignals(page), { url: page.url(), status }, origin);
+}
+/** Credentials or one-time codes are being asked for. Such pages are never captured. */
+export function atWall(access: Access | undefined): boolean {
+    return access?.kind === 'login-required' || access?.kind === 'mfa-required';
+}
+// Only the ways out of a login page remain. Fields, buttons and texts are not recorded.
+function minimal(bindings: ReadonlyMap<string, Binding>, page: Page, access: Access): Reading {
+    const exits = new Map(
+        [...bindings].filter(
+            ([, { action }]) =>
+                action.kind === 'click' && action.href !== undefined && !action.sensitive
+        )
+    );
+    const actions = [...exits.values()].map((item) => item.action);
+    const url = safeUrl(page.url());
+    const empty = { title: '', headings: [], dialogs: [], summary: '' };
+    return { bindings: exits, data: { url, ...empty, actions, access } };
+}
+export async function inspect(page: Page, target: PageContext): Promise<Reading> {
     const raw: unknown = await page.ariaSnapshotJSON({ mode: 'ai', timeout: 2000 });
     const nodes = flatten(raw);
     const bindings = await choices(page, nodes);
+    const access = await accessTo(page, target);
+    if (access !== undefined && atWall(access)) return minimal(bindings, page, access);
     const actions = [...bindings.values()].map((item) => item.action);
     const title = clean(await page.title());
-    return { bindings, data: { url: safeUrl(page.url()), title, ...context(nodes), actions } };
+    const notices = await readNotices(page);
+    return {
+        bindings,
+        data: {
+            url: safeUrl(page.url()),
+            title,
+            ...context(nodes),
+            actions,
+            ...(access === undefined ? {} : { access }),
+            ...(notices.length === 0 ? {} : { notices }),
+        },
+    };
 }

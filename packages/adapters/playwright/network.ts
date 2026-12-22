@@ -1,5 +1,6 @@
-import type { BrowserContext, Route, Response } from 'playwright';
+import type { APIResponse, BrowserContext, Page, Request, Response, Route } from 'playwright';
 import type { Scope, Effect, Observation } from '@ade/contracts';
+import { accountAddress, loginPage, safeRead } from './addresses.js';
 import { safeUrl, within } from './privacy.js';
 
 const writeMethods: Readonly<Record<string, readonly string[]>> = {
@@ -7,24 +8,43 @@ const writeMethods: Readonly<Record<string, readonly string[]>> = {
     update: ['PATCH', 'PUT', 'POST'],
     delete: ['DELETE'],
 };
-const unsafe =
-    /(?:^|[^a-z])(log[-_]?out|sign[-_]?(?:out|in)|oauth|auth|login|unsubscribe|remove|delete|create|send|invite|update|write|reset|checkout|pay|payment|confirm|purchase|transfer|revoke|token|password)(?:$|[^a-z])|결제|탈퇴|제거|삭제|로그인|전송|구매/i;
-export function safeRead(url: string): boolean {
+const maxHops = 6;
+/**
+ * `explore` allows reads and single approved writes. `handoff` lets a person or a test account
+ * sign in: every same-origin request passes and nothing is recorded.
+ */
+export type GuardMode = 'explore' | 'handoff';
+/** Rejects when the name of an address now leads to a private network. */
+export type AddressCheck = (url: URL) => Promise<void>;
+
+function redirection(response: APIResponse): string | undefined {
+    const status = response.status();
+    return status >= 300 && status < 400 ? response.headers()['location'] : undefined;
+}
+function mainPage(response: Response): Page | undefined {
     try {
-        const { pathname, search } = new URL(url);
-        return !unsafe.test(decodeURIComponent(pathname + search));
+        const frame = response.frame();
+        return frame.parentFrame() === null ? frame.page() : undefined;
     } catch {
-        return false;
+        return undefined;
     }
 }
 
 export class NetworkGuard {
+    #mode: GuardMode = 'explore';
     #permit: Effect | undefined;
+    #effect: Effect | undefined;
+    #wall: string | undefined;
+    #next: string | undefined;
     #redirects = 0;
     readonly #log: Observation['network'][number][] = [];
+    readonly #statuses = new WeakMap<Page, number>();
     #blocked = false;
     #pending = 0;
-    constructor(private readonly scope: Scope) {}
+    constructor(
+        private readonly scope: Scope,
+        private readonly reachable?: AddressCheck
+    ) {}
     async install(context: BrowserContext): Promise<void> {
         await context.route('**/*', (route) => this.#handle(route));
         await context.routeWebSocket(/.*/, (socket) => socket.close());
@@ -35,32 +55,67 @@ export class NetworkGuard {
     get busy(): boolean {
         return this.#pending > 0;
     }
-    begin(effect: Effect): void {
+    // Switching keeps the installed handlers. Reinstalling them would accumulate listeners.
+    switchTo(mode: GuardMode): void {
+        this.#mode = mode;
+        this.#permit = undefined;
+        this.#effect = undefined;
+        this.#wall = undefined;
+        this.#redirects = 0;
+        this.#log.length = 0;
+    }
+    /** Status of the document in the main frame. */
+    status(page: Page): number | undefined {
+        return this.#statuses.get(page);
+    }
+    begin(effect: Effect, writes = true): void {
         const { environment, isolated, allow } = this.scope;
-        if (environment === 'sandbox' && isolated && allow.includes(effect)) this.#permit = effect;
+        const granted = environment === 'sandbox' && isolated && allow.includes(effect);
+        this.#permit = granted && writes ? effect : undefined;
+        this.#effect = effect;
         this.#blocked = false;
         this.#redirects = 0;
     }
     finish(): boolean {
         this.#permit = undefined;
+        this.#effect = undefined;
         return this.#blocked;
     }
     take(): Observation['network'] {
         return this.#log.splice(0);
     }
-    #allowed(url: string, method: string): boolean {
+    #allowed(request: Request): boolean {
+        const url = request.url();
+        const method = request.method();
         if (!within(url, this.scope.origin)) return false;
-        if (method === 'GET' || method === 'HEAD') return safeRead(url);
-        if (!this.#permit || writeMethods[this.#permit]?.includes(method) !== true) return false;
+        if (this.#mode === 'handoff') return true;
+        if (method === 'GET' || method === 'HEAD') return safeRead(url) || this.#atWall(request);
+        if (!this.#permit || accountAddress(url)) return false;
+        if (writeMethods[this.#permit]?.includes(method) !== true) return false;
         this.#permit = undefined;
         return true;
     }
+    // Reading may end at a login form, through a redirect or the page's own navigation.
+    #atWall(request: Request): boolean {
+        const url = request.url();
+        if (request.method() !== 'GET' || !request.isNavigationRequest() || !loginPage(url))
+            return false;
+        const redirected = url.split('#')[0] === this.#wall;
+        this.#wall = undefined;
+        return redirected || this.#effect === undefined || this.#effect === 'read';
+    }
     #record(response: Response): void {
+        const request = response.request();
+        if (request.isNavigationRequest()) {
+            const page = mainPage(response);
+            if (page) this.#statuses.set(page, response.status());
+        }
         const url = safeUrl(response.url());
-        if (!within(url, this.scope.origin) || this.#log.length >= 50) return;
+        if (this.#mode === 'handoff' || !within(url, this.scope.origin) || this.#log.length >= 50)
+            return;
         const path = new URL(url).pathname.replaceAll(/\/\d+(?=\/|$)/g, '/:id');
         this.#log.push({
-            method: response.request().method(),
+            method: request.method(),
             path: path.slice(0, 255),
             status: response.status(),
         });
@@ -70,18 +125,24 @@ export class NetworkGuard {
         if (request.isNavigationRequest() || request.method() !== 'GET') this.#blocked = true;
         await route.abort('blockedbyclient');
     }
+    #reachable(url: string): boolean {
+        if (!within(url, this.scope.origin)) return false;
+        return this.#mode === 'handoff' || safeRead(url) || loginPage(url);
+    }
     // Playwright does not invoke route handlers for subsequent HTTP redirect hops.
-    // Re-enter interception for every approved navigation. Never repeat a write.
-    async #redirect(route: Route, location: string): Promise<void> {
+    // Re-enter interception for every approved navigation. Never repeat a write: after a
+    // submitted form the browser itself continues with a plain GET.
+    async #redirect(route: Route, status: number, location: string): Promise<void> {
         const request = route.request();
         const url = new URL(location, request.url()).href;
-        if (
-            !request.isNavigationRequest() ||
-            request.method() !== 'GET' ||
-            !this.#allowed(url, 'GET') ||
-            ++this.#redirects > 6
-        )
+        const method = request.method();
+        const reading = method === 'GET' || (method === 'POST' && status <= 303);
+        if (!reading || !this.#reachable(url) || ++this.#redirects > maxHops)
             return this.#deny(route);
+        if (!request.isNavigationRequest())
+            return this.#mode === 'handoff' ? this.#follow(route, url) : this.#deny(route);
+        this.#next = url.split('#')[0];
+        if (this.#mode === 'explore' && !safeRead(url)) this.#wall = this.#next;
         const escaped = url
             .replaceAll('&', '&amp;')
             .replaceAll('"', '&quot;')
@@ -92,20 +153,41 @@ export class NetworkGuard {
             body: '<meta http-equiv="refresh" content="0; URL=' + escaped + '">',
         });
     }
+    // A scripted login request may answer with redirects. Each hop stays on the origin.
+    async #follow(route: Route, start: string): Promise<void> {
+        let url = start;
+        for (let hop = 0; hop < maxHops && within(url, this.scope.origin); hop++) {
+            await this.reachable?.(new URL(url));
+            const response = await route.fetch({
+                url,
+                method: 'GET',
+                maxRedirects: 0,
+                timeout: 10_000,
+            });
+            const location = redirection(response);
+            if (location === undefined) return route.fulfill({ response });
+            url = new URL(location, url).href;
+        }
+        await this.#deny(route);
+    }
     async #handle(route: Route): Promise<void> {
         const request = route.request();
+        // A person may follow any number of links, so only one chain is bounded here.
+        if (this.#mode === 'handoff' && request.url() !== this.#next) this.#redirects = 0;
         this.#pending++;
         try {
-            if (!this.#allowed(request.url(), request.method())) {
+            if (!this.#allowed(request)) {
                 await this.#deny(route);
                 return;
             }
+            // A name can point somewhere else than it did when the run was started.
+            await this.reachable?.(new URL(request.url()));
             const response = await route.fetch({ maxRedirects: 0, timeout: 10_000 });
             try {
-                const location = response.headers()['location'];
-                await (location !== undefined && response.status() >= 300 && response.status() < 400
-                    ? this.#redirect(route, location)
-                    : route.fulfill({ response }));
+                const location = redirection(response);
+                await (location === undefined
+                    ? route.fulfill({ response })
+                    : this.#redirect(route, response.status(), location));
             } finally {
                 await response.dispose();
             }

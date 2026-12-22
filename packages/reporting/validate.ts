@@ -1,0 +1,120 @@
+import type { AutonomyView, Condition, Location, ReportView } from '@ade/contracts';
+
+type Known = ReadonlySet<string>;
+type Identified = Readonly<{ id: string }>;
+
+function requireKnown(known: Known, ids: readonly (string | null)[], subject: string): void {
+    if (ids.some((id) => id !== null && !known.has(id)))
+        throw new Error('Missing ' + subject + ' reference');
+}
+function requireUnique(records: readonly Identified[], subject: string): Known {
+    const ids = new Set(records.map((record) => record.id));
+    if (ids.size !== records.length) throw new Error('Duplicate ' + subject + ' ID');
+    return ids;
+}
+
+function checkScope(view: ReportView): void {
+    const { serviceId, runId, run, revision } = view;
+    if (
+        run.runId !== runId ||
+        run.serviceId !== serviceId ||
+        view.scope.serviceId !== serviceId ||
+        run.seq !== revision
+    )
+        throw new Error('Inconsistent report revision');
+    if ((view.schemaVersion === 2) !== (view.autonomy !== undefined))
+        throw new Error('Report version does not match its contents');
+}
+function checkArtifacts(view: ReportView): Known {
+    const { serviceId, runId } = view;
+    const ids = new Set<string>();
+    for (const item of view.evidence) {
+        if (
+            item.serviceId !== serviceId ||
+            item.runId !== runId ||
+            !item.masked ||
+            ids.has(item.id)
+        )
+            throw new Error('Invalid evidence scope');
+        const extension = item.kind === 'screenshot' ? 'png' : 'json';
+        if (item.path !== 'evidence/' + item.sha256 + '.' + extension)
+            throw new Error('Unsafe evidence link');
+        ids.add(item.id);
+    }
+    return ids;
+}
+function checkEvidence(view: ReportView, evidence: Known): void {
+    const { features, states, attempts, transitions, autonomy } = view;
+    const cited = [
+        ...features,
+        ...features.flatMap((f) => f.claims),
+        ...states,
+        ...attempts,
+        ...transitions,
+        ...(autonomy?.requirements ?? []),
+        ...(autonomy?.resources ?? []),
+        ...(autonomy?.experiments ?? []),
+        ...(autonomy?.hypotheses ?? []),
+    ];
+    for (const entry of cited) requireKnown(evidence, entry.evidenceIds, 'evidence');
+}
+
+function conditionLocations(condition: Condition): readonly Location[] {
+    if (condition.type === 'marker') return condition.locations;
+    return 'location' in condition ? [condition.location] : [];
+}
+function checkStates(view: ReportView, autonomy: AutonomyView): void {
+    const { interventions, requirements, resources, experiments, plans, hypotheses } = autonomy;
+    const locations = [
+        ...resources.map((r) => r.location),
+        ...interventions.flatMap((r) => conditionLocations(r.condition)),
+    ];
+    const cited = [
+        ...[...requirements, ...experiments, ...hypotheses].map((record) => record.stateId),
+        ...interventions.flatMap((r) => r.affected.map((entry) => entry.stateId)),
+        ...plans.flatMap((plan) => plan.steps.map((step) => step.stateId)),
+        ...locations.map((location) => location.stateId),
+        ...locations.flatMap(({ path }) => path.flatMap((step) => [step.from, step.to])),
+    ];
+    requireKnown(new Set(view.states.map((s) => s.id)), cited, 'state');
+}
+function checkAttempts(view: ReportView, autonomy: AutonomyView): void {
+    const { interventions, resources, experiments, recoveries, unresolvedWrites } = autonomy;
+    const cited = [
+        ...unresolvedWrites,
+        ...experiments.map((e) => e.attemptId),
+        ...resources.flatMap((r) => [r.attemptId, ...r.cleanup.attemptIds]),
+        ...recoveries.flatMap((r) => r.reconciled.map((entry) => entry.attemptId)),
+        ...interventions.flatMap((r) =>
+            r.condition.type === 'marker' ? [r.condition.attemptId] : []
+        ),
+    ];
+    requireKnown(new Set(view.attempts.map((a) => a.id)), cited, 'attempt');
+}
+function checkAutonomy(view: ReportView, autonomy: AutonomyView): void {
+    const { interventions, requirements, resources, plans } = autonomy;
+    for (const record of [...interventions, ...resources])
+        if (record.serviceId !== view.serviceId || record.runId !== view.runId)
+            throw new Error('Invalid record scope');
+    if ((view.run.lifecycle?.status ?? autonomy.status) !== autonomy.status)
+        throw new Error('Inconsistent run status');
+    checkStates(view, autonomy);
+    checkAttempts(view, autonomy);
+    requireUnique(plans, 'plan');
+    const requests = requireUnique(interventions, 'intervention');
+    const needs = requireUnique(requirements, 'requirement');
+    const owned = requireUnique(resources, 'resource');
+    const uses = requirements.map((r) => r.resourceId);
+    requireKnown(owned, [...uses, ...resources.flatMap((r) => r.dependsOn)], 'resource');
+    const waits = requirements.map((r) => r.requestId);
+    requireKnown(requests, waits, 'intervention');
+    const premises = plans.flatMap((plan) => plan.requires);
+    requireKnown(needs, premises, 'requirement');
+}
+
+/** Rejects a view whose parts come from different runs or point to absent records. */
+export function validateReport(view: ReportView): void {
+    checkScope(view);
+    checkEvidence(view, checkArtifacts(view));
+    if (view.autonomy) checkAutonomy(view, view.autonomy);
+}

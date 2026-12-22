@@ -4,6 +4,8 @@ import type { Page } from 'playwright';
 const identifier = /(?:[\w.+-]+@[\w.-]+|[a-z\d_-]{24,}|(?:\+?\d[.\s()-]*){6,})/gi;
 const credential =
     /(?:password|passcode|otp|one.?time|session|token|api[ _-]?key|auth(?:orization)?|cookie|secret|bearer|비밀번호|인증.?번호|인증.?코드|세션|토큰)/i;
+// Run markers contain digits that must survive next to other numbers.
+const marker = /((?<![a-z\d])ade-[a-z]{6}-[a-z\d]{1,6}(?![a-z\d]))/;
 const personal =
     /(?:username|email|e-mail|phone|address|mobile|credit.card|cc-|birth|tel\b|전화|휴대폰|성명|주민|주소|이메일)/i;
 
@@ -17,8 +19,13 @@ export function clean(raw: string, max = 160): string {
     const text = raw.slice(0, 4096).normalize('NFKC').replaceAll(/\s+/g, ' ').trim();
     if (credential.test(text) || personal.test(text) || /^\d{4,}$/u.test(text)) return '[private]';
     return text
-        .replaceAll(identifier, '[private]')
-        .replaceAll(/https?:\/\/\S+/gi, '[url]')
+        .split(marker)
+        .map((part, index) =>
+            index % 2 === 1
+                ? part
+                : part.replaceAll(identifier, '[private]').replaceAll(/https?:\/\/\S+/gi, '[url]')
+        )
+        .join('')
         .slice(0, max);
 }
 function safePath(path: string): string {
@@ -64,9 +71,12 @@ export async function maskedScreenshot(page: Page): Promise<Uint8Array | undefin
     const mask = page.locator(
         'input, textarea, [contenteditable], select, iframe, img, canvas, video, object, embed'
     );
-    const sensitive = page.getByText(
-        new RegExp([credential.source, personal.source, identifier.source].join('|'), 'i')
-    );
+    // The value stands next to its label, in the same row, list entry or group.
+    const labels = page.getByText(new RegExp([credential.source, personal.source].join('|'), 'i'));
+    const sensitive = page
+        .getByText(new RegExp(identifier.source, 'i'))
+        .or(labels)
+        .or(labels.locator('xpath=..'));
     return page.screenshot({
         type: 'png',
         mask: [mask, sensitive],

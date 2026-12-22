@@ -1,10 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import pathsUtil from 'node:path';
 import { evidenceSchema, type Evidence, type ReportFile } from '@ade/contracts';
 import type { ArtifactStore } from '@ade/ports';
 
 type Capture = Parameters<ArtifactStore['save']>[0];
+
+const evidencePath = /^evidence\/[a-f0-9]{64}\.(?:json|png)$/;
+// Evidence files and the temporary files that an interrupted save leaves behind.
+const ownedName = /^[a-f0-9]{64}\.(?:json|png)(?:\.[a-f0-9-]{36}\.tmp)?$/;
 
 function digest(bytes: Uint8Array): string {
     return createHash('sha256').update(bytes).digest('hex');
@@ -53,6 +57,27 @@ async function replace(path: string, data: Uint8Array, sha256: string): Promise<
     }
 }
 
+// A reused file is about to be referenced again, so its grace period starts over.
+async function reuse(path: string, evidence: Evidence): Promise<boolean> {
+    try {
+        if (!(await intact(path, evidence.bytes, evidence.sha256))) return false;
+        const now = new Date();
+        await utimes(path, now, now);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+async function entries(path: Promise<string>): Promise<readonly string[]> {
+    try {
+        return await readdir(await path);
+    } catch (error) {
+        if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return [];
+        throw error;
+    }
+}
+
 function metadata({ serviceId, runId, kind, capturedAt, data }: Capture): Evidence {
     const sha256 = digest(data);
     const extension = kind === 'snapshot' ? 'json' : 'png';
@@ -84,16 +109,14 @@ export class FileSystemAdapter implements ArtifactStore {
         const run = await directory(this.#root, [input.serviceId, input.runId], true);
         await directory(run, ['evidence'], true);
         const path = pathsUtil.join(run, evidence.path);
-        if (!(await intact(path, evidence.bytes, evidence.sha256).catch(() => false))) {
-            await replace(path, input.data, evidence.sha256);
-        }
+        if (!(await reuse(path, evidence))) await replace(path, input.data, evidence.sha256);
         return evidence;
     }
 
     async check(input: Evidence): Promise<Evidence> {
         const evidence = evidenceSchema.parse(input);
         const { serviceId, runId, path, sha256, bytes, expiresAt } = evidence;
-        if (!/^evidence\/[a-f0-9]{64}\.(?:json|png)$/.test(path) || !evidence.masked) {
+        if (!evidencePath.test(path) || !evidence.masked) {
             throw new Error('Unsafe evidence reference');
         }
         if (expiresAt !== null && expiresAt <= Date.now()) return { ...evidence, missing: true };
@@ -125,5 +148,33 @@ export class FileSystemAdapter implements ArtifactStore {
             paths.push(path);
         }
         return paths;
+    }
+
+    /** Removes evidence files of one run that no committed record references. */
+    async collectOrphans(
+        serviceId: string,
+        runId: string,
+        referencedPaths: readonly string[],
+        olderThanMs: number
+    ): Promise<readonly string[]> {
+        validateId(serviceId);
+        validateId(runId);
+        // A malformed reference would make a referenced file look like an orphan.
+        if (!referencedPaths.every((path) => evidencePath.test(path)) || !(olderThanMs >= 0)) {
+            throw new Error('Invalid orphan request');
+        }
+        const kept = new Set(referencedPaths);
+        const folder = directory(this.#root, [serviceId, runId, 'evidence'], false);
+        const removed: string[] = [];
+        for (const name of await entries(folder)) {
+            const relative = `evidence/${name}`;
+            if (!ownedName.test(name) || kept.has(relative)) continue;
+            const file = pathsUtil.join(await folder, name);
+            const info = await lstat(file);
+            if (!info.isFile() || Date.now() - info.mtimeMs < olderThanMs) continue;
+            await rm(file);
+            removed.push(relative);
+        }
+        return removed;
     }
 }

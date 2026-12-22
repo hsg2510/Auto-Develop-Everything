@@ -20,12 +20,24 @@ importers:
       '@ade/evaluator':
         specifier: workspace:*
         version: link:benchmarks/evaluator
+      '@ade/filesystem':
+        specifier: workspace:*
+        version: link:packages/adapters/filesystem
       '@ade/fixture-web':
         specifier: workspace:*
         version: link:benchmarks/fixture-web
       '@ade/ports':
         specifier: workspace:*
         version: link:packages/application/ports
+      '@ade/reporting':
+        specifier: workspace:*
+        version: link:packages/reporting
+      '@ade/sqlite':
+        specifier: workspace:*
+        version: link:packages/adapters/sqlite
+      '@ade/use-cases':
+        specifier: workspace:*
+        version: link:packages/application/use-cases
       '@eslint/config-helpers':
         specifier: ^0.7.0
         version: 0.7.0
@@ -125,6 +137,15 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
 
+  packages/adapters/skydive:
+    dependencies:
+      '@ade/ports':
+        specifier: workspace:*
+        version: link:../../application/ports
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+
   packages/adapters/sqlite:
     dependencies:
       '@ade/contracts':
@@ -163,6 +184,9 @@ importers:
       '@ade/scenarios':
         specifier: workspace:*
         version: link:../../domain/scenarios
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
 
   packages/application/ports:
     dependencies:
@@ -196,6 +220,9 @@ importers:
       '@ade/codex-cli':
         specifier: workspace:*
         version: link:../adapters/codex-cli
+      '@ade/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@ade/filesystem':
         specifier: workspace:*
         version: link:../adapters/filesystem
@@ -211,6 +238,9 @@ importers:
       '@ade/sdk':
         specifier: workspace:*
         version: link:../sdk
+      '@ade/skydive':
+        specifier: workspace:*
+        version: link:../adapters/skydive
       '@ade/sqlite':
         specifier: workspace:*
         version: link:../adapters/sqlite

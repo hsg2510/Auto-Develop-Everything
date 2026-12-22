@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type {
     Attempt,
     Evidence,
@@ -12,36 +11,82 @@ import type {
 } from '@ade/contracts';
 import { EvidenceSet } from './claims.js';
 import { Feature } from './feature.js';
-import { controls, supportingAction, type Control } from './identity.js';
+import { controls, sha256, supportingAction, type Control } from './identity.js';
+import { discoveryId, featureIdOf, parseMemento, type FeatureMapMemento } from './memento.js';
 import { Relations } from './relations.js';
+export type { FeatureMapMemento, FeatureMemento } from './memento.js';
 
 type Discovery = ReportView['discoveries'][number];
 type Graph = Pick<ReportView, 'features' | 'relations' | 'discoveries'>;
 
 export class FeatureMap {
     readonly #features = new Map<string, Feature>();
+    // Identities and attempts are kept as hashes. A checkpoint would otherwise repeat every label.
     readonly #targets = new Map<string, Feature>();
     readonly #discoveries = new Map<string, Discovery>();
     readonly #bindings = new Map<string, Map<string, string>>();
     readonly #attempts = new Map<string, string>();
     readonly #relations = new Relations();
+    readonly #roles = new Set<string>();
     readonly #serviceId: string;
+    readonly #role: string;
     readonly #namespace: string;
     #runId: string | undefined;
 
     constructor(scope: Scope) {
         this.#serviceId = scope.serviceId;
+        this.#role = scope.role;
         this.#namespace = JSON.stringify([scope.serviceId, scope.environment, scope.role]);
+    }
+
+    static restore(scope: Scope, value: unknown): FeatureMap {
+        const saved = parseMemento(value);
+        const map = new FeatureMap(scope);
+        if (saved.namespace !== map.#namespace)
+            throw new Error('Feature map belongs to a different scope');
+        map.#runId = saved.runId ?? undefined;
+        for (const role of saved.roles) map.#roles.add(role);
+        for (const item of saved.features) {
+            const feature = Feature.restore(item);
+            map.#features.set(feature.id, feature);
+            map.#targets.set(item.digest, feature);
+        }
+        for (const { digest, ...discovery } of saved.discoveries)
+            map.#discoveries.set(digest, discovery);
+        for (const { stateId, actions } of saved.bindings)
+            map.#bindings.set(stateId, new Map(actions.map((a) => [a.actionId, a.featureId])));
+        for (const { id, digest } of saved.attempts) map.#attempts.set(id, digest);
+        // Linking again rebuilds the hierarchy index and rejects unknown ends and cycles.
+        for (const relation of saved.relations) map.link(relation);
+        return map;
+    }
+
+    memento(): FeatureMapMemento {
+        return {
+            version: 1,
+            namespace: this.#namespace,
+            runId: this.#runId ?? null,
+            roles: [...this.#roles],
+            features: [...this.#features.values()].map((feature) => feature.memento()),
+            discoveries: [...this.#discoveries].map(([digest, item]) => ({ ...item, digest })),
+            bindings: [...this.#bindings].map(([stateId, actions]) => ({
+                stateId,
+                actions: [...actions].map(([actionId, featureId]) => ({ actionId, featureId })),
+            })),
+            attempts: [...this.#attempts].map(([id, digest]) => ({ id, digest })),
+            relations: this.#relations.snapshot(),
+        };
     }
 
     discover(state: UIState, evidence: readonly Evidence[], proposals: readonly Proposal[]): void {
         const basis = new EvidenceSet(this.#serviceId, this.#runId, evidence);
         basis.require(state.evidenceIds);
         this.#runId = basis.runId;
+        if (state.role !== undefined) this.#roles.add(state.role);
         const bindings = new Map<string, string>();
         for (const control of controls(state)) {
             const feature = this.#register(control);
-            feature.discover(state, control);
+            feature.discover(state, control, state.role ?? this.#role);
             for (const action of control.operations) bindings.set(action.id, feature.id);
         }
         this.#bindings.set(state.id, bindings);
@@ -56,24 +101,24 @@ export class FeatureMap {
     }
 
     #register(control: Control): Feature {
-        const { target, key, action } = control;
-        let feature = this.#targets.get(target);
+        const { target, key, action, context } = control;
+        const digest = sha256(this.#namespace, target);
+        let feature = this.#targets.get(digest);
         if (!feature) {
-            const digest = createHash('sha256')
-                .update(this.#namespace)
-                .update(target)
-                .digest('hex');
-            const id = 'f_' + digest.slice(0, 24);
+            const origin = sha256(this.#namespace, control.origin);
+            const id = featureIdOf(origin);
             if (this.#features.has(id)) throw new Error('Feature identity collision');
-            feature = new Feature(id, action);
+            feature = Feature.create({ id, digest, origin }, control);
             this.#features.set(id, feature);
-            this.#targets.set(target, feature);
+            this.#targets.set(digest, feature);
         }
-        if (!this.#discoveries.has(key))
-            this.#discoveries.set(key, {
-                id: 'd' + String(this.#discoveries.size + 1),
+        // Links in the frame already share one key on all pages. Its buttons share their target.
+        const place = sha256(action.href === undefined && target !== key ? target : key);
+        if (!this.#discoveries.has(place))
+            this.#discoveries.set(place, {
+                id: discoveryId(this.#discoveries.size),
                 name: action.name || feature.name,
-                context: action.context,
+                context,
                 featureId: feature.id,
             });
         return feature;
@@ -126,11 +171,12 @@ export class FeatureMap {
         basis.require(after.evidenceIds);
         basis.require(attempt.evidenceIds);
         basis.require(edge.evidenceIds);
-        const key = JSON.stringify([attempt, edge, before.evidenceIds, after.evidenceIds]);
+        const content = [attempt, edge, before.evidenceIds, after.evidenceIds];
+        const digest = sha256(JSON.stringify(content));
         const prior = this.#attempts.get(attempt.id);
-        if (prior === key) return;
+        if (prior === digest) return;
         if (prior !== undefined) throw new Error('Conflicting attempt');
-        this.#attempts.set(attempt.id, key);
+        this.#attempts.set(attempt.id, digest);
         if (feature === null) return;
         feature.recordObservation(attempt, edge, before, after);
         if (edge.effect.trim() !== '' && before.observation.stable && after.observation.stable)
@@ -154,8 +200,9 @@ export class FeatureMap {
     }
 
     snapshot(): Graph {
+        const withRoles = this.#roles.size > 0;
         return {
-            features: [...this.#features.values()].map((feature) => feature.snapshot()),
+            features: [...this.#features.values()].map((item) => item.snapshot(withRoles)),
             relations: this.#relations.snapshot(),
             discoveries: [...this.#discoveries.values()].map((discovery) => ({ ...discovery })),
         };

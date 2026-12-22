@@ -29,21 +29,41 @@ export class EvidenceSet {
     }
 }
 
+function keyOf(claim: Pick<Claim, 'level' | 'origin' | 'statement' | 'attemptId'>): string {
+    return JSON.stringify([claim.level, claim.origin, claim.statement, claim.attemptId]);
+}
+
 export class Claims {
     readonly #items = new Map<string, Claim>();
 
     constructor(private readonly featureId: string) {}
 
+    static restore(featureId: string, saved: readonly Claim[]): Claims {
+        const claims = new Claims(featureId);
+        for (const item of saved) {
+            const key = keyOf(item);
+            if (claims.#items.has(key) || item.id !== claims.#nextId())
+                throw new Error('Invalid claim history');
+            claims.#items.set(key, item);
+        }
+        return claims;
+    }
+
+    #nextId(): string {
+        return this.featureId + '_c' + String(this.#items.size + 1);
+    }
+
     add(input: Omit<Claim, 'id' | 'retracted'>): string | undefined {
-        const { level, statement, origin, evidenceIds, attemptId } = input;
-        const key = JSON.stringify([level, origin, statement, attemptId]);
+        const { level, origin, evidenceIds, attemptId } = input;
+        const statement = input.statement.slice(0, 4096);
+        const key = keyOf({ level, origin, statement, attemptId });
         if (this.#items.has(key)) return;
-        const id = this.featureId + '_c' + String(this.#items.size + 1);
+        const id = this.#nextId();
         this.#items.set(key, {
             id,
             level,
             origin,
-            statement: statement.slice(0, 4096),
+            statement,
             attemptId,
             evidenceIds: [...new Set(evidenceIds)],
         });

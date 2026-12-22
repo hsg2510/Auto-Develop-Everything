@@ -1,104 +1,97 @@
+import { randomUUID } from 'node:crypto';
+import { closeSync, existsSync, fsyncSync, linkSync, openSync, rmSync } from 'node:fs';
+import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
+import { versions } from './schema.js';
 
-const initialSchema = `
-CREATE TABLE service (
-    id TEXT PRIMARY KEY, origin TEXT NOT NULL
-) STRICT;
-CREATE TABLE run (
-    service_id TEXT REFERENCES service(id), id TEXT, revision INTEGER NOT NULL,
-    scope TEXT NOT NULL, stopped INTEGER NOT NULL, snapshot TEXT NOT NULL CHECK(json_valid(snapshot)),
-    PRIMARY KEY (service_id,id)
-) STRICT;
-CREATE TABLE outbox (
-    service_id TEXT, run_id TEXT, seq INTEGER, id TEXT NOT NULL, payload TEXT NOT NULL,
-    PRIMARY KEY (service_id,run_id,seq), UNIQUE (service_id,run_id,id),
-    FOREIGN KEY (service_id,run_id) REFERENCES run
-) STRICT;
-CREATE TABLE ui_state (
-    service_id TEXT, run_id TEXT, id TEXT, template TEXT NOT NULL, payload TEXT NOT NULL,
-    PRIMARY KEY (service_id,run_id,id),
-    FOREIGN KEY (service_id,run_id) REFERENCES run
-) STRICT;
-CREATE TABLE feature (
-    service_id TEXT, run_id TEXT, id TEXT, payload TEXT NOT NULL,
-    PRIMARY KEY (service_id,run_id,id),
-    FOREIGN KEY (service_id,run_id) REFERENCES run
-) STRICT;
-CREATE TABLE feature_revision (
-    service_id TEXT, run_id TEXT, id TEXT, revision INTEGER, payload TEXT NOT NULL,
-    PRIMARY KEY (service_id,run_id,id,revision),
-    FOREIGN KEY (service_id,run_id,id) REFERENCES feature
-) STRICT;
-CREATE TABLE feature_relation (
-    service_id TEXT, run_id TEXT, source TEXT, target TEXT, kind TEXT, basis TEXT,
-    PRIMARY KEY (service_id,run_id,source,target,kind,basis),
-    FOREIGN KEY (service_id,run_id,source) REFERENCES feature,
-    FOREIGN KEY (service_id,run_id,target) REFERENCES feature
-) STRICT;
-CREATE TABLE evidence (
-    service_id TEXT, run_id TEXT, id TEXT, path TEXT NOT NULL, sha256 TEXT NOT NULL, payload TEXT NOT NULL,
-    PRIMARY KEY (service_id,run_id,id),
-    FOREIGN KEY (service_id,run_id) REFERENCES run
-) STRICT;
-CREATE TABLE attempt (
-    service_id TEXT, run_id TEXT, id TEXT, action_id TEXT NOT NULL, from_state TEXT, feature_id TEXT,
-    status TEXT NOT NULL CHECK(status IN ('Dispatching','Observed','Unknown','Failed','Rejected')),
-    payload TEXT NOT NULL, PRIMARY KEY (service_id,run_id,id),
-    FOREIGN KEY (service_id,run_id) REFERENCES run,
-    FOREIGN KEY (service_id,run_id,from_state) REFERENCES ui_state,
-    FOREIGN KEY (service_id,run_id,feature_id) REFERENCES feature
-) STRICT;
-CREATE UNIQUE INDEX in_flight ON attempt(service_id,run_id) WHERE status='Dispatching';
-CREATE TABLE transition (
-    service_id TEXT, run_id TEXT, id TEXT, attempt_id TEXT NOT NULL, from_state TEXT NOT NULL,
-    to_state TEXT NOT NULL, payload TEXT NOT NULL,
-    PRIMARY KEY (service_id,run_id,id), UNIQUE (service_id,run_id,attempt_id),
-    FOREIGN KEY (service_id,run_id,attempt_id) REFERENCES attempt,
-    FOREIGN KEY (service_id,run_id,from_state) REFERENCES ui_state,
-    FOREIGN KEY (service_id,run_id,to_state) REFERENCES ui_state
-) STRICT;
-CREATE INDEX paths_from ON transition(service_id,run_id,from_state);
-CREATE TABLE claim (
-    service_id TEXT, run_id TEXT, feature_id TEXT, id TEXT, attempt_id TEXT, payload TEXT NOT NULL,
-    PRIMARY KEY (service_id,run_id,feature_id,id),
-    FOREIGN KEY (service_id,run_id,feature_id) REFERENCES feature,
-    FOREIGN KEY (service_id,run_id,attempt_id) REFERENCES attempt
-) STRICT;
-CREATE TABLE claim_evidence (
-    service_id TEXT, run_id TEXT, feature_id TEXT, claim_id TEXT, evidence_id TEXT,
-    PRIMARY KEY (service_id,run_id,feature_id,claim_id,evidence_id),
-    FOREIGN KEY (service_id,run_id,feature_id,claim_id) REFERENCES claim,
-    FOREIGN KEY (service_id,run_id,evidence_id) REFERENCES evidence
-) STRICT;
-CREATE TABLE scenario (
-    service_id TEXT, run_id TEXT, id TEXT, state_id TEXT NOT NULL, payload TEXT NOT NULL,
-    PRIMARY KEY (service_id,run_id,id),
-    FOREIGN KEY (service_id,run_id,state_id) REFERENCES ui_state
-) STRICT;
-CREATE TABLE task (
-    service_id TEXT, run_id TEXT, state_id TEXT, action_id TEXT, reason TEXT NOT NULL,
-    PRIMARY KEY (service_id,run_id,state_id,action_id),
-    FOREIGN KEY (service_id,run_id,state_id) REFERENCES ui_state
-) STRICT;
-PRAGMA user_version=1;
-`;
-
-export function transaction(database: DatabaseSync, work: () => void): void {
-    database.exec('BEGIN IMMEDIATE');
+export function transaction<T>(
+    db: DatabaseSync,
+    work: () => T,
+    mode: 'IMMEDIATE' | 'DEFERRED' = 'IMMEDIATE'
+): T {
+    db.exec(`BEGIN ${mode}`);
     try {
-        work();
-        database.exec('COMMIT');
+        const result = work();
+        db.exec('COMMIT');
+        return result;
     } catch (error) {
-        database.exec('ROLLBACK');
+        // Some failures, such as a full disk, have already rolled the transaction back.
+        if (db.isTransaction) db.exec('ROLLBACK');
         throw error;
     }
 }
 
-export function migrate(database: DatabaseSync): void {
-    database.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000; PRAGMA journal_mode=WAL;');
-    transaction(database, () => {
-        const version = database.prepare('PRAGMA user_version').get()?.['user_version'];
-        if (version === 0) database.exec(initialSchema);
-        else if (version !== 1) throw new Error('Unsupported database version');
+function supportedVersion(db: DatabaseSync): number {
+    const version = db.prepare('PRAGMA user_version').get()?.['user_version'];
+    if (typeof version !== 'number' || version < 0 || version > versions.length) {
+        throw new Error('Unsupported database version');
+    }
+    return version;
+}
+
+const locked = 5;
+
+// SQLite reports a lock at once, without waiting, when several processes create the same file.
+function enableWal(db: DatabaseSync): void {
+    const pause = new Int32Array(new SharedArrayBuffer(4));
+    for (let attempt = 1; ; attempt++) {
+        try {
+            db.exec('PRAGMA journal_mode=WAL');
+            return;
+        } catch (error) {
+            const code = error instanceof Error && 'errcode' in error ? error.errcode : undefined;
+            if (code !== locked || attempt === 100) throw error;
+            Atomics.wait(pause, 0, 0, 30);
+        }
+    }
+}
+
+function flush(file: string): void {
+    const handle = openSync(file, 'r+');
+    try {
+        fsyncSync(handle);
+    } finally {
+        closeSync(handle);
+    }
+}
+
+function backup(db: DatabaseSync, file: string, version: number): void {
+    const { dir, name, ext } = path.parse(file);
+    const target = path.join(dir, `${name}.v${String(version)}${ext}`);
+    if (existsSync(target)) return;
+    const draft = `${target}.${randomUUID()}.tmp`;
+    try {
+        db.prepare('VACUUM INTO ?').run(draft);
+        flush(draft);
+        // Unlike a rename, a link never replaces a backup that another process just made.
+        linkSync(draft, target);
+    } catch (error) {
+        if (!existsSync(target)) throw error;
+    } finally {
+        rmSync(draft, { force: true });
+    }
+}
+
+function upgrade(db: DatabaseSync): void {
+    // SQLite ignores this switch inside a transaction, and dropping a referenced table needs it.
+    db.exec('PRAGMA foreign_keys=OFF');
+    transaction(db, () => {
+        // Another process may have upgraded the file while this one waited for the lock.
+        for (const script of versions.slice(supportedVersion(db))) db.exec(script);
+        if (db.prepare('PRAGMA foreign_key_check').get()) {
+            throw new Error('Migration left a broken reference');
+        }
+        db.exec(`PRAGMA user_version=${String(versions.length)}`);
     });
+}
+
+export function migrate(db: DatabaseSync, file: string): void {
+    db.exec('PRAGMA busy_timeout=3000');
+    const version = supportedVersion(db);
+    enableWal(db);
+    if (version < versions.length) {
+        if (version > 0 && db.prepare('SELECT 1 FROM run LIMIT 1').get()) backup(db, file, version);
+        upgrade(db);
+    }
+    db.exec('PRAGMA foreign_keys=ON');
 }

@@ -1,7 +1,18 @@
 import { expect, it } from 'vitest';
-import type { FeatureRecord, ReportView, FeatureRelation, Evidence } from '@ade/contracts';
+import {
+    reportSchema,
+    type AutonomyView,
+    type FeatureRecord,
+    type ReportView,
+    type FeatureRelation,
+    type Evidence,
+    type ResourceRecord,
+} from '@ade/contracts';
 import { ReportBundleBuilder, ReportBundleRenderer } from './index.js';
+import { ReportLabels } from './labels.js';
 import { projectTree } from './tree.js';
+import { hostile, poison } from './testing/hostile.js';
+import { sampleView } from './testing/sample.js';
 
 const serviceId = 'sample',
     runId = 'run',
@@ -153,4 +164,233 @@ it('projects shared features once and rejects cycles even without a root', () =>
     expect(() => projectTree({ ...report, relations: [edge('f1', 'missing')] })).toThrow(
         'Missing feature'
     );
+});
+
+function autonomyOf(view: ReportView): AutonomyView {
+    if (!view.autonomy) throw new Error('Expected autonomy');
+    return view.autonomy;
+}
+const autonomy = autonomyOf(sampleView);
+const rebuild = (change: Partial<AutonomyView>) => () =>
+    new ReportBundleBuilder({ ...sampleView, autonomy: { ...autonomy, ...change } });
+function first<T>(items: readonly T[]): T {
+    const [item] = items;
+    if (item === undefined) throw new Error('Expected an item');
+    return item;
+}
+
+it('requires autonomy in version 2 and forbids it in version 1', () => {
+    expect(() => new ReportBundleBuilder(sampleView)).not.toThrow();
+    expect(() => new ReportBundleBuilder({ ...report, schemaVersion: 2 })).toThrow('version');
+    expect(() => new ReportBundleBuilder({ ...sampleView, schemaVersion: 1 })).toThrow('version');
+    expect(rebuild({ status: 'Paused' })).toThrow('Inconsistent run status');
+});
+it('rejects autonomy records from another run or service', () => {
+    const { interventions, resources } = autonomy;
+    for (const scope of [{ runId: 'other' }, { serviceId: 'other' }]) {
+        expect(rebuild({ interventions: [{ ...first(interventions), ...scope }] })).toThrow(
+            'Invalid record scope'
+        );
+        expect(rebuild({ resources: [{ ...first(resources), ...scope }] })).toThrow(
+            'Invalid record scope'
+        );
+    }
+});
+it('rejects autonomy records that point to absent states, attempts, evidence or records', () => {
+    const { requirements, experiments, hypotheses, plans, recoveries } = autonomy;
+    const resource = first(autonomy.resources);
+    const request = first(autonomy.interventions);
+    const plan = first(plans);
+    const recovery = first(recoveries);
+    const absent = { stateId: 'absent' };
+    const evidenceIds = ['absent'];
+    const lost = { role: 'member', stateId: 'absent', path: [] };
+    const step = { actionId: 'save', from: 'absent', to: 'tasks', effect: 'ui' } as const;
+    const marker = { type: 'marker', marker: null } as const;
+    const withResource = (change: Partial<ResourceRecord>) =>
+        rebuild({ resources: [{ ...resource, ...change }, ...autonomy.resources.slice(1)] });
+    const cases = {
+        state: [
+            rebuild({ requirements: [{ ...first(requirements), ...absent }] }),
+            rebuild({ experiments: [{ ...first(experiments), ...absent }] }),
+            rebuild({ hypotheses: [{ ...first(hypotheses), ...absent }] }),
+            rebuild({ plans: [{ ...plan, steps: [{ ...first(plan.steps), ...absent }] }] }),
+            rebuild({
+                interventions: [{ ...request, affected: [{ ...absent, actionId: 'login' }] }],
+                requirements: [],
+            }),
+            rebuild({
+                interventions: [
+                    {
+                        ...request,
+                        condition: { type: 'control', location: lost, actionId: 'login' },
+                    },
+                ],
+                requirements: [],
+            }),
+            withResource({ location: lost }),
+            withResource({ location: { role: 'member', stateId: 'tasks', path: [step] } }),
+        ],
+        attempt: [
+            rebuild({ unresolvedWrites: ['absent'] }),
+            rebuild({ experiments: [{ ...first(experiments), attemptId: 'absent' }] }),
+            rebuild({
+                recoveries: [
+                    {
+                        ...recovery,
+                        reconciled: [{ ...first(recovery.reconciled), attemptId: 'absent' }],
+                    },
+                ],
+            }),
+            rebuild({
+                interventions: [
+                    { ...request, condition: { ...marker, attemptId: 'absent', locations: [] } },
+                ],
+                requirements: [],
+            }),
+            withResource({ attemptId: 'absent' }),
+            withResource({ cleanup: { ...resource.cleanup, attemptIds: ['absent'] } }),
+        ],
+        evidence: [
+            rebuild({ requirements: [{ ...first(requirements), evidenceIds }] }),
+            rebuild({ experiments: [{ ...first(experiments), evidenceIds }] }),
+            rebuild({ hypotheses: [{ ...first(hypotheses), evidenceIds }] }),
+            withResource({ evidenceIds }),
+        ],
+        resource: [
+            withResource({ dependsOn: ['absent'] }),
+            rebuild({ requirements: [{ ...first(requirements), resourceId: 'absent' }] }),
+        ],
+        intervention: [
+            rebuild({ requirements: [{ ...first(requirements), requestId: 'absent' }] }),
+        ],
+        requirement: [rebuild({ plans: [{ ...plan, requires: ['absent'] }] })],
+    };
+    for (const [subject, builds] of Object.entries(cases))
+        for (const [index, build] of builds.entries())
+            expect(build, subject + ' ' + String(index)).toThrow(`Missing ${subject} reference`);
+});
+it('rejects records whose links would be ambiguous', () => {
+    const { interventions, requirements, resources, plans } = autonomy;
+    for (const [subject, build] of [
+        ['intervention', rebuild({ interventions: [...interventions, first(interventions)] })],
+        ['requirement', rebuild({ requirements: [...requirements, first(requirements)] })],
+        ['resource', rebuild({ resources: [...resources, first(resources)] })],
+        ['plan', rebuild({ plans: [...plans, first(plans)] })],
+    ] as const)
+        expect(build).toThrow(`Duplicate ${subject} ID`);
+});
+it('refuses to publish records that carry anything beyond the contract, such as a cookie', () => {
+    const session = { ...first(autonomy.sessions), cookies: 'sid=1' };
+    const request = { ...first(autonomy.interventions), password: 'x' };
+    const attempt = { ...first(sampleView.attempts), storageState: '{}' };
+    expect(rebuild({ sessions: [session] })).toThrow('cookies');
+    expect(rebuild({ interventions: [request], requirements: [] })).toThrow('password');
+    expect(() => new ReportBundleBuilder({ ...sampleView, attempts: [attempt] })).toThrow(
+        'storageState'
+    );
+});
+
+it('exports version 2 with every autonomy record and version 1 without any', () => {
+    const renderer = new ReportBundleRenderer();
+    const [current, page] = renderer.render(sampleView, ['json', 'html']);
+    const [older, olderPage] = renderer.render(report, ['json', 'html']);
+    expect(JSON.parse(current?.content ?? '')).toEqual(sampleView);
+    expect(older?.content).toBe(JSON.stringify(reportSchema.parse(report), null, 2));
+    expect(JSON.parse(older?.content ?? '')).toEqual(report);
+    expect(older?.content).not.toContain('autonomy');
+    expect(page?.content).toContain('data-section="interventions"');
+    expect(page?.content).toContain('시도 63 / 3000회');
+    expect(page?.content).toContain('전체 경과 1시간 35분');
+    expect(olderPage?.content).toContain('활성 시간 미수집');
+    expect(olderPage?.content).toContain('행동 한도 1회를 모두 사용해 멈췄습니다.');
+    expect(olderPage?.content).not.toContain('data-section="');
+});
+it('explains each status without claiming more than was recorded', () => {
+    const page = (view: ReportView) =>
+        first(new ReportBundleRenderer().render(view, ['html'])).content;
+    const withStatus = (status: AutonomyView['status'], change: Partial<ReportView['run']> = {}) =>
+        page({
+            ...sampleView,
+            run: {
+                ...sampleView.run,
+                ...change,
+                lifecycle: { status, activeMs: 1000, activeSince: null, resumes: 0 },
+            },
+            autonomy: { ...autonomy, status },
+        });
+    expect(withStatus('Waiting')).toContain('남은 경로가 모두 사용자 처리를 기다립니다.');
+    expect(withStatus('Paused')).toContain('일시정지한 실행입니다.');
+    expect(withStatus('Running')).toContain('종료 기록이 없습니다.');
+    expect(withStatus('Finished', { stopReason: 'Exhausted' })).toContain(
+        '실행할 수 있는 후보를 모두 확인했습니다.'
+    );
+    expect(withStatus('Finished')).toContain('종료 사유가 기록되지 않았습니다.');
+    const { lifecycle, startedAt } = sampleView.run;
+    if (!lifecycle) throw new Error('Expected lifecycle');
+    const running: ReportView = {
+        ...sampleView,
+        durationMs: 10 * 60_000,
+        run: {
+            ...sampleView.run,
+            lifecycle: {
+                ...lifecycle,
+                status: 'Running',
+                activeMs: 60_000,
+                activeSince: startedAt + 8 * 60_000,
+            },
+        },
+        autonomy: { ...autonomy, status: 'Running' },
+    };
+    expect(page(running)).toContain('<b>3분</b>');
+});
+it('keeps elapsed time apart from active time even if the duration counts active time only', () => {
+    const { lifecycle, startedAt } = sampleView.run;
+    const recovery = { ...first(autonomy.recoveries), at: startedAt + 95 * 60_000 };
+    const view: ReportView = {
+        ...sampleView,
+        durationMs: lifecycle?.activeMs ?? 0,
+        autonomy: { ...autonomy, recoveries: [recovery] },
+    };
+    const page = first(new ReportBundleRenderer().render(view, ['html'])).content;
+    expect(page).toContain('<b>8분 12초</b><small>전체 경과 1시간 35분</small>');
+});
+it('has Korean words for every reason of the engine and keeps unknown codes', () => {
+    const words = new ReportLabels();
+    const codes = [
+        'login-required',
+        'mfa-required',
+        'forbidden',
+        'ownership-unconfirmed',
+        'awaiting-request',
+        'awaiting-data',
+        'write-frozen',
+        'marker-used',
+        'leased',
+        'plan-blocked',
+        'stale-lease',
+        'interrupted',
+        'not-dispatched',
+        'reconciled',
+        'cleanup',
+        'login-declined',
+    ];
+    for (const code of codes) expect(words.reason(code)).toMatch(/[가-힣]/u);
+    expect(words.reason('something-new')).toBe('something-new');
+    expect(words.reason('permission-delete')).toBe('승인 필요 · delete');
+    expect(words.doubt('Reserved')).toContain('실행한 행동으로 세지 않습니다');
+    expect(words.doubt('Dispatching')).toContain('알 수 없습니다');
+    expect(words.doubt('Observed')).toBe('');
+});
+it('keeps hostile text in every free text field inert', () => {
+    const { view, fields } = poison(sampleView);
+    expect(fields).toBeGreaterThan(60);
+    const [json, html] = new ReportBundleRenderer().render(view, ['json', 'html']);
+    expect(JSON.parse(json?.content ?? '')).toEqual(view);
+    const page = html?.content ?? '';
+    expect(page).not.toContain('<img');
+    expect(page.match(/<\/script>/gu)).toHaveLength(3);
+    const data = /id="report-data">([\s\S]+?)<\/script>/u.exec(page)?.[1];
+    expect(JSON.parse(data ?? '')).toEqual(view);
+    expect(data).not.toContain(hostile);
 });

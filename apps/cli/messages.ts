@@ -1,0 +1,52 @@
+import type { InterventionRecord, RunSummary } from '@ade/contracts';
+
+const errors = new Map(
+    Object.entries({
+        'Local or private target':
+            '내부 주소 접근을 차단했습니다. 승인된 루프백 테스트에는 --allow-local을 사용하세요.',
+        'Sensitive URL': '인증·개인정보가 포함되지 않은 시작 주소가 필요합니다.',
+        'Invalid or restricted start URL': '조회용 HTTP(S) 주소를 입력하세요.',
+        'Expected sandbox': '--isolated는 승인된 sandbox에서만 사용할 수 있습니다.',
+        'Restricted capability': '요청한 실행 권한은 이 환경에서 사용할 수 없습니다.',
+        'Service origin mismatch': '등록된 서비스의 출처와 일치하지 않습니다.',
+        'Login role must differ': '--login-role에는 --role과 다른 이름을 사용하세요.',
+        'Invalid format': 'html 또는 json 형식을 사용하세요.',
+        'Invalid decision':
+            '--recheck, --login, --approve, --defer, --cancel 중 하나만 지정하세요.',
+        'Run not found': '실행 기록을 찾을 수 없습니다. --data-dir과 두 ID를 확인하세요.',
+        'Request not found': '요청을 찾을 수 없습니다. ade requests <run-id>로 확인하세요.',
+        'Request is closed': '이미 끝난 요청입니다.',
+        'Run is finished': '이미 끝난 실행입니다. 새로 탐색하려면 ade explore를 사용하세요.',
+        'Run is already active': '다른 프로세스가 이 실행을 진행하고 있습니다.',
+        'Run cannot be resumed': '재개 정보가 저장되기 전 버전의 실행이라 이어서 할 수 없습니다.',
+        'Run ownership lost': '다른 프로세스가 이 실행을 넘겨받아 중단했습니다.',
+        'Run did not answer':
+            '실행 중인 프로세스가 제한 시간 안에 응답하지 않았습니다. 요청은 전달되어 있습니다.',
+        'Incompatible run format': '이 버전과 기록 형식이 달라 재개할 수 없습니다.',
+        'Incomplete ledger': '저장된 기록이 일부 없어 안전하게 재개할 수 없습니다.',
+    })
+);
+/** Only mapped messages are shown. Validation failures can contain raw user input. */
+export function explain(error: unknown): string {
+    const message = error instanceof Error ? error.message : '';
+    if (message.startsWith('Recovered state differs'))
+        return '저장된 상태와 복구한 상태가 달라 재개를 중단했습니다. 기록은 그대로 있습니다.';
+    return errors.get(message) ?? '실행할 수 없습니다. URL, 정책, 실행 ID, 저장 경로를 확인하세요.';
+}
+function describe(item: InterventionRecord) {
+    const { id, kind, status, reason, guide, affected, createdAt, updatedAt } = item;
+    return {
+        requestId: id,
+        kind,
+        status,
+        reason,
+        guide,
+        affected: affected.length,
+        createdAt: new Date(createdAt).toISOString(),
+        updatedAt: new Date(updatedAt).toISOString(),
+    };
+}
+/** What another terminal needs to decide the next step. */
+export function describeRun({ requests, ...run }: RunSummary): Readonly<Record<string, unknown>> {
+    return { ...run, requests: requests.map((item) => describe(item)) };
+}

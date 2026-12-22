@@ -1,0 +1,170 @@
+import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import type { BrowserPort, DispatchResult, MarkerReading, Permit, SessionRef } from '@ade/ports';
+import { observationSchema, scopeSchema } from '@ade/contracts';
+import type { ActionSpec, Observation, Scope } from '@ade/contracts';
+import { safeRead } from './addresses.js';
+import { ChromiumProcess } from './chromium.js';
+import type { Binding } from './controls.js';
+import { deliver, permitted, type PageSession } from './dispatch.js';
+import { locateMarker, validMarker } from './marker.js';
+import { accessTo, atWall, inspect, type PageContext } from './observation.js';
+import { digest, maskedScreenshot, within } from './privacy.js';
+import { settle } from './stability.js';
+import type { SessionVault } from './vault.js';
+
+interface Snapshot {
+    readonly revision: string;
+    readonly fingerprint: string;
+}
+export interface SharedBrowser {
+    readonly process: ChromiumProcess;
+    readonly vault: SessionVault;
+}
+function target({ page, scope, network }: PageSession): PageContext {
+    return { origin: scope.origin, status: network.status(page) };
+}
+async function current(
+    session: PageSession,
+    stored: Snapshot,
+    spec: ActionSpec
+): Promise<Binding | undefined> {
+    const now = await inspect(session.page, target(session));
+    const binding = now.bindings.get(spec.id);
+    if (stored.fingerprint !== digest(now.data) || !isDeepStrictEqual(binding?.action, spec))
+        return;
+    return binding;
+}
+
+/** One isolated browser context. Without a shared browser it runs its own process. */
+export class PlaywrightAdapter implements BrowserPort {
+    #own: ChromiumProcess | undefined;
+    #session: PageSession | undefined;
+    #snapshot: Snapshot | undefined;
+    readonly #used = new Set<string>();
+
+    constructor(private readonly shared?: SharedBrowser) {}
+
+    async open(url: string, scope: Scope, session?: SessionRef): Promise<void> {
+        scope = scopeSchema.parse(scope);
+        if (!within(url, scope.origin) || !safeRead(url)) throw new Error('blocked-navigation');
+        await this.#leave();
+        const state = session && (await this.shared?.vault.load(session, scope));
+        if (session && !state) throw new Error('session-unavailable');
+        const options = state === undefined ? {} : { state };
+        const { context, network } = await this.#process().context(scope, options);
+        try {
+            const page = await context.newPage();
+            const session: PageSession = { scope, page, network, stable: false };
+            context.on('page', (popup) => {
+                session.page = popup;
+            });
+            await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 15_000 });
+            session.stable = await settle(session.page, network);
+            if (!within(session.page.url(), scope.origin)) throw new Error('blocked');
+            this.#session = session;
+        } catch {
+            await context.close();
+            throw new Error('navigation-failed');
+        }
+    }
+
+    async observe(): Promise<Observation> {
+        const session = this.#active();
+        this.#snapshot = undefined;
+        try {
+            const { data } = await inspect(session.page, target(session));
+            const revision = randomUUID();
+            const network = session.network.take();
+            const snapshot = observationSchema.parse({
+                ...data,
+                stable: session.stable,
+                network: atWall(data.access) ? [] : network,
+                revision,
+            });
+            this.#snapshot = { revision, fingerprint: digest(data) };
+            return snapshot;
+        } catch {
+            throw new Error('observation-failed');
+        }
+    }
+
+    async screenshot(): Promise<Uint8Array | undefined> {
+        const session = this.#session;
+        if (
+            session?.scope.screenshots !== true ||
+            !within(session.page.url(), session.scope.origin)
+        )
+            return;
+        try {
+            if (atWall(await accessTo(session.page, target(session)))) return;
+            return await maskedScreenshot(session.page);
+        } catch {
+            return;
+        }
+    }
+
+    async locate(marker: string): Promise<MarkerReading> {
+        if (!validMarker(marker)) throw new Error('invalid-marker');
+        const { page, scope } = this.#active();
+        try {
+            return await locateMarker(page, scope.origin, marker);
+        } catch {
+            throw new Error('observation-failed');
+        }
+    }
+
+    async dispatch(spec: ActionSpec, permit: Permit): Promise<DispatchResult> {
+        const session = this.#session,
+            snapshot = this.#snapshot;
+        const invalid =
+            this.#used.has(permit.attemptId) ||
+            !permit.attemptId ||
+            permit.candidateId !== spec.id ||
+            !Number.isSafeInteger(permit.expiresAt) ||
+            Date.now() >= permit.expiresAt;
+        if (
+            invalid ||
+            !session ||
+            snapshot?.revision !== permit.revision ||
+            !permitted(session, spec, permit)
+        )
+            return { status: 'rejected', reason: 'invalid-permit' };
+        this.#used.add(permit.attemptId);
+        this.#snapshot = undefined;
+        const binding = await current(session, snapshot, spec).catch(() => {
+            return;
+        });
+        if (!binding || Date.now() >= permit.expiresAt)
+            return { status: 'rejected', reason: 'stale-target' };
+        return deliver(session, binding, permit);
+    }
+
+    async close(): Promise<void> {
+        await this.#leave();
+        const own = this.#own;
+        this.#own = undefined;
+        this.#used.clear();
+        await own?.close();
+    }
+
+    #active(): PageSession {
+        const session = this.#session;
+        if (!session || !within(session.page.url(), session.scope.origin))
+            throw new Error('no-active-page');
+        return session;
+    }
+
+    #process(): ChromiumProcess {
+        if (this.shared) return this.shared.process;
+        this.#own ??= new ChromiumProcess();
+        return this.#own;
+    }
+
+    async #leave(): Promise<void> {
+        const session = this.#session;
+        this.#snapshot = undefined;
+        this.#session = undefined;
+        await session?.page.context().close();
+    }
+}

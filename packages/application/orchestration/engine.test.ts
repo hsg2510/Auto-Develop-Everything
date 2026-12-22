@@ -9,6 +9,7 @@ import {
 import { StateIndex, difference, templateOf } from './state.js';
 import { CommandExecutor } from './command.js';
 import { TaskScheduler } from './scheduler.js';
+import { WriteLog } from './write-log.js';
 
 const scope: Scope = {
     origin: 'https://store.test',
@@ -64,6 +65,14 @@ describe('state and task selection', () => {
         index.capture(other, ['next'], ['e2']);
         expect(index.all()[0]?.instances).toEqual([o.url, other.url]);
         expect(() => templateOf('/bad')).toThrow();
+    });
+    it('keeps the evidence of the first visit when a shorter path is found', () => {
+        const index = new StateIndex(scope);
+        const { id } = index.capture(o, ['a', 'b'], ['e1']);
+        index.capture(o, ['c'], ['e2']);
+        expect(index.get(id)).toMatchObject({ path: ['c'], evidenceIds: ['e1'] });
+        index.capture(o, ['a', 'b', 'c'], ['e3']);
+        expect(index.get(id)).toMatchObject({ path: ['c'], evidenceIds: ['e1'] });
     });
     it('distinguishes role, modal, availability and hash routing', () => {
         const index = new StateIndex(scope);
@@ -131,6 +140,55 @@ describe('state and task selection', () => {
             { actionId: 'blocked', stateId: 's1', reason: 'isolation-required' },
         ]);
     });
+    it('keeps a control that a live check released, although its stored screen still disables it', () => {
+        const policy = new ExecutionPolicy(scope);
+        const scheduler = new TaskScheduler(policy, 'bfs', 4);
+        const closed = { ...action, disabled: true };
+        const s = { ...state, observation: { ...o, actions: [closed] } };
+        const reasons = () => scheduler.pending().map(({ reason }) => reason);
+        scheduler.offer(s, [], []);
+        expect(reasons()).toEqual(['disabled']);
+        expect(scheduler.release([{ stateId: 's1', actionId: action.id }])).toBe(1);
+        scheduler.adopt(policy, () => s);
+        expect(reasons()).toEqual(['queued']);
+        const restored = new TaskScheduler(policy, 'bfs', 4);
+        restored.restore(scheduler.memento());
+        restored.follow(policy);
+        expect(restored.pending()).toEqual(scheduler.pending());
+    });
+});
+describe('write log', () => {
+    const attempt: Attempt = {
+        id: 'a1',
+        kind: 'explore',
+        actionId: 'save',
+        from: 's1',
+        featureId: null,
+        effect: 'create',
+        status: 'Dispatching',
+        reason: null,
+        startedAt: 0,
+        evidenceIds: [],
+        marker: 'ade-1',
+    };
+    it('frees the marker of a creation that was never sent', () => {
+        const log = new WriteLog('run-1');
+        log.intend(attempt);
+        expect([log.sent('save'), log.spent('ade-1')]).toEqual([true, true]);
+        log.withdraw(attempt);
+        expect([log.sent('save'), log.spent('ade-1')]).toEqual([false, false]);
+    });
+    it.each(['update', 'delete'] as const)(
+        'keeps the marker of an existing record when its %s was refused',
+        (effect) => {
+            const log = new WriteLog('run-1');
+            log.intend(attempt);
+            const change = { ...attempt, id: 'a2', actionId: 'change', effect };
+            log.intend(change);
+            log.withdraw(change);
+            expect([log.sent('change'), log.spent('ade-1')]).toEqual([false, true]);
+        }
+    );
 });
 function decide(a: Partial<ActionSpec>, s: Partial<Scope> = {}) {
     const candidate = { ...action, ...a };

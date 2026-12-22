@@ -38,11 +38,25 @@ const outside = createServer((_request, response) => {
     foreignRequests++;
     response.end();
 });
+function values(key: string, secret: string, person: string, report = 'Daily'): string {
+    return `<h1>Options</h1><style>*{font:16px monospace}td,dd,span{width:200px}</style>
+<table><tr><th>API token</th><td>${key}</td></tr></table><p>Report: ${report}</p>
+<dl><dt>Temporary password</dt><dd>${secret}</dd></dl><div><span>성명</span> <span>${person}</span></div>`;
+}
 const paths: Record<string, string> = {
     '/': app,
     '/after': '<h1>Another tab</h1>',
     '/private': secrets,
     '/infinite': '<p aria-busy="true">Loading</p><button>View</button>',
+    '/settings': values('k9X2-mP4q', 'Xy7!kd92', 'Kim'),
+    '/settings-changed': values('a1B3-cD5e', 'Qw4!er56', 'Lee'),
+    '/settings-harmless': values('k9X2-mP4q', 'Xy7!kd92', 'Kim', 'Weekly'),
+    '/workers': `<h1>Workers</h1><script>new SharedWorker('/shared.js'); new Worker('/worker.js');</script>`,
+};
+const scripts: Record<string, string> = {
+    '/shared.js': `onconnect = () => fetch('/from-shared', { method: 'POST' });`,
+    '/worker.js': `fetch('/from-worker', { method: 'POST' }).catch(() => 0);
+new WebSocket(location.origin.replace('http', 'ws') + '/from-socket');`,
 };
 function serve(url: string, response: ServerResponse) {
     const redirects: Record<string, string> = {
@@ -57,8 +71,10 @@ function serve(url: string, response: ServerResponse) {
         response.end();
         return;
     }
-    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-    response.end(paths[url] ?? 'OK');
+    const script = scripts[url];
+    const type = script === undefined ? 'text/html' : 'text/javascript';
+    response.writeHead(200, { 'content-type': type + '; charset=utf-8' });
+    response.end(script ?? paths[url] ?? 'OK');
 }
 const web = createServer((request, response) => {
     const path = request.url ?? '/';
@@ -232,6 +248,40 @@ it('rejects cross-origin and write URLs, inspects every redirect hop', async () 
     expect(redirected.headings).toContain('Another tab');
     await expect(start('/bounce')).rejects.toThrow();
     expect(foreignRequests).toBe(0);
+});
+it('blocks addresses that change a record, but not pages with similar names', async () => {
+    for (const path of ['/?op=removeUser', '/leave/7/approve', '/orders/7/archive', '/plan/cancel'])
+        await expect(start(path)).rejects.toThrow('blocked-navigation');
+    for (const path of ['/archive', '/cancellation-policy', '/removable-parts'])
+        expect(await start(path)).toMatchObject({ stable: true });
+});
+it('gives workers no way around the network guard', async () => {
+    requests.length = 0;
+    await start('/workers');
+    await new Promise((done) => setTimeout(done, 1000));
+    expect(requests).toContain('GET /worker.js');
+    expect(requests.filter((item) => item.includes('/from-'))).toEqual([]);
+});
+it('refuses the write of a control that may only be explored', async () => {
+    requests.length = 0;
+    const settings = { ...scope(), environment: 'sandbox', isolated: true } as const;
+    const page = await start('/', { ...settings, allow: ['read', 'ui', 'update'] });
+    const post = find(page, 'Post');
+    const limited: Permit = { ...permit(page, post, 'update'), withoutWrite: true };
+    expect(await browser.dispatch(post, limited)).toEqual({
+        status: 'rejected',
+        reason: 'ownership-unconfirmed',
+    });
+    expect(requests).not.toContain('POST /items');
+});
+it('covers a private value next to its label in a screenshot', async () => {
+    await start('/settings');
+    const hidden = await browser.screenshot();
+    await start('/settings-changed');
+    // Only the values differ, so equal pictures prove that none of them is visible.
+    expect(await browser.screenshot()).toEqual(hidden);
+    await start('/settings-harmless');
+    expect(await browser.screenshot()).not.toEqual(hidden);
 });
 it('marks a busy UI inconclusive after a bounded observation window', async () => {
     const page = await start('/infinite');

@@ -6,9 +6,13 @@ export interface ExplorationCommand {
     execute(port: ActionPort, permit: Permit): Promise<DispatchResult>;
 }
 class ControlCommand implements ExplorationCommand {
-    constructor(private readonly action: ActionSpec) {}
+    constructor(
+        private readonly action: ActionSpec,
+        private readonly withoutWrite = false
+    ) {}
     execute(port: ActionPort, permit: Permit): Promise<DispatchResult> {
-        return port.dispatch(this.action, permit);
+        const limits = this.withoutWrite ? ({ withoutWrite: true } as const) : {};
+        return port.dispatch(this.action, { ...permit, ...limits });
     }
 }
 class OpenSeedCommand implements ExplorationCommand {
@@ -23,7 +27,7 @@ export class CommandExecutor {
     constructor(
         private readonly port: ActionPort,
         private readonly clock: Clock,
-        private readonly policy: ExecutionPolicy
+        private readonly policy: Pick<ExecutionPolicy, 'evaluate'>
     ) {}
     dispatchOnce(attempt: Attempt, state: UIState, action: ActionSpec): Promise<DispatchResult> {
         const decision = this.policy.evaluate(action, state.observation);
@@ -34,10 +38,12 @@ export class CommandExecutor {
             attempt.from !== state.id
         )
             return Promise.resolve({ status: 'rejected', reason: 'scope-changed' });
-        return this.issue(attempt, new ControlCommand(action), state.observation.revision);
+        const { withoutWrite } = decision;
+        const command = new ControlCommand(action, withoutWrite);
+        return this.issue(attempt, command, state.observation.revision);
     }
     open(attempt: Attempt, open: () => Promise<void>): Promise<DispatchResult> {
-        if (attempt.kind !== 'seed' && attempt.kind !== 'restore')
+        if (!['seed', 'restore', 'reconcile'].includes(attempt.kind))
             throw new Error('expected navigation');
         return this.issue(attempt, new OpenSeedCommand(open), 'seed');
     }
@@ -61,8 +67,12 @@ export class CommandExecutor {
                 attemptId: attempt.id,
                 candidateId: attempt.actionId,
                 effect: attempt.effect,
+                ...(attempt.input === undefined ? {} : { input: attempt.input }),
             });
-        } catch {
+        } catch (error) {
+            // The stored session is gone, so the browser never contacted the service.
+            if (error instanceof Error && error.message === 'session-unavailable')
+                return { status: 'rejected', reason: error.message };
             return { status: 'unknown', reason: 'dispatch-error' };
         }
     }

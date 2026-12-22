@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { Observation, Scope, UIState, ActionSpec } from '@ade/contracts';
 
+/** Raise when the canonical form changes. Saved queues refer to these identities. */
+export const FINGERPRINT_VERSION = 1;
 export function templateOf(url: string): string {
     const { pathname, hash } = new URL(url);
     return (pathname + hash)
@@ -18,23 +20,25 @@ function actionKey(a: ActionSpec): string {
         a.selected,
         a.filled,
         a.constraints,
+        ...(a.invalid === true ? ['invalid'] : []),
     ]);
 }
 export class StateIndex {
     readonly #forms = new Map<string, string>();
     readonly #states = new Map<string, UIState>();
     constructor(private readonly scope: Scope) {}
-    identify(o: Observation): string {
+    identify(o: Observation, role = this.scope.role): string {
         const template = templateOf(o.url);
         const form = JSON.stringify([
             1,
             this.scope.serviceId,
             this.scope.environment,
-            this.scope.role,
+            role,
             template,
             o.dialogs,
             o.actions.map((a) => actionKey(a)).toSorted(),
             o.stable,
+            ...(o.access === undefined ? [] : [o.access.kind]),
         ]);
         const id = 's-' + createHash('sha256').update(form).digest('hex').slice(0, 24);
         const prior = this.#forms.get(id);
@@ -48,23 +52,47 @@ export class StateIndex {
     all(): readonly UIState[] {
         return [...this.#states.values()];
     }
-    capture(o: Observation, path: readonly string[], evidenceIds: readonly string[]): UIState {
-        const id = this.identify(o);
+    capture(
+        o: Observation,
+        path: readonly string[],
+        evidenceIds: readonly string[],
+        role = this.scope.role
+    ): UIState {
+        const state = this.describe(o, path, evidenceIds, role);
+        const { id } = state;
         const previous = this.get(id);
-        const state = {
+        // Features refer to the evidence of the first visit. A shorter way changes only the path.
+        const shorter = previous === undefined || previous.path.length > path.length;
+        const best = shorter ? state.path : previous.path;
+        this.#states.set(id, { ...(previous ?? state), instances: state.instances, path: best });
+        return state;
+    }
+    /** The state as it would be captured, without registering it. */
+    describe(
+        o: Observation,
+        path: readonly string[],
+        evidenceIds: readonly string[],
+        role: string
+    ): UIState {
+        const id = this.identify(o, role);
+        return {
             id,
             template: templateOf(o.url),
-            instances: [...new Set([...(previous?.instances ?? []), o.url])],
+            instances: [...new Set([...(this.get(id)?.instances ?? []), o.url])],
             observation: o,
             path: [...path],
             evidenceIds: [...evidenceIds],
+            ...(role === this.scope.role ? {} : { role }),
         };
-        const best =
-            previous !== undefined && previous.path.length <= path.length
-                ? { ...previous, instances: state.instances }
-                : state;
-        this.#states.set(id, best);
-        return state;
+    }
+    /** Recomputes each identity, so a queue never resumes against another fingerprint format. */
+    restore(states: readonly UIState[]): void {
+        if (this.#states.size > 0) throw new Error('State index is already in use');
+        for (const state of states) {
+            if (this.identify(state.observation, state.role) !== state.id)
+                throw new Error('Incompatible state fingerprint');
+            this.#states.set(state.id, state);
+        }
     }
 }
 function available(o: Observation): Map<string, string> {

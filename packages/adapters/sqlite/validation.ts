@@ -28,6 +28,19 @@ function checkReferences(view: ReportView): void {
     }
 }
 
+function checkAutonomy(view: ReportView): void {
+    if (!view.autonomy) return;
+    const { interventions, resources, sessions } = view.autonomy;
+    unique(interventions);
+    unique(resources);
+    unique(sessions);
+    for (const item of [...interventions, ...resources]) {
+        if (item.serviceId !== view.serviceId || item.runId !== view.runId) {
+            throw new Error('Foreign record');
+        }
+    }
+}
+
 export function validateView(
     view: ReportView,
     serviceId: string,
@@ -45,6 +58,7 @@ export function validateView(
     )
         throw new Error('Mismatched snapshot');
     checkReferences(view);
+    checkAutonomy(view);
 }
 
 export function validateEvent(view: ReportView, event: RunEvent): void {

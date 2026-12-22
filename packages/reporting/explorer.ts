@@ -1,5 +1,6 @@
 import type { ReportUi } from './ui.js';
 import type { ReportDetails } from './details.js';
+import type { AutonomySection, ReportAutonomy } from './autonomy.js';
 import type { TreeEntry } from './tree.js';
 import type { FeatureRecord } from '@ade/contracts';
 
@@ -15,6 +16,7 @@ export class ReportExplorer {
     constructor(
         private readonly u: ReportUi,
         private readonly detail: ReportDetails,
+        private readonly autonomy: ReportAutonomy,
         private readonly tree: readonly TreeEntry[]
     ) {
         u.navigate = (name, id) => {
@@ -25,6 +27,10 @@ export class ReportExplorer {
         const grid = u.element('div', '', 'grid');
         grid.append(this.#catalog, this.#panel);
         root.append(this.navigation(), this.filters(), grid);
+        for (const shortcut of document.querySelectorAll<HTMLElement>('[data-section]'))
+            shortcut.addEventListener('click', () => {
+                this.open('autonomy', shortcut.dataset['section'] ?? '');
+            });
         this.render();
     }
     private navigation(): HTMLElement {
@@ -35,6 +41,7 @@ export class ReportExplorer {
             states: '상태 전이',
             actions: '행동 기록',
             pending: '보류와 실패',
+            autonomy: '자율 실행',
             evidence: '근거',
         };
         for (const [key, title] of Object.entries(titles)) {
@@ -55,7 +62,7 @@ export class ReportExplorer {
         this.#search.setAttribute('aria-label', '검색');
         this.#level.setAttribute('aria-label', '근거 수준');
         this.#level.append(new Option('모든 근거 수준', ''));
-        for (const [level, name] of Object.entries(u.levels))
+        for (const [level, name] of Object.entries(u.words.levels))
             this.#level.append(new Option(name, level));
         this.#level.append(new Option('미실행 기능', 'pending'));
         this.#count.setAttribute('aria-live', 'polite');
@@ -84,7 +91,15 @@ export class ReportExplorer {
                 this.#catalog.getBoundingClientRect().top +
                 this.#catalog.scrollTop -
                 56;
-        if (id) this.#panel.scrollIntoView({ block: 'start' });
+        if (id) this.reveal(id.split(':').at(-1) ?? id);
+    }
+    private reveal(id: string): void {
+        const records = this.#panel.querySelectorAll<HTMLElement>('[data-id]');
+        const record = [...records].find((item) => item.dataset['id'] === id);
+        const target = record ?? this.#panel;
+        target.tabIndex = -1;
+        target.focus({ preventScroll: true });
+        target.scrollIntoView({ block: 'start' });
     }
     private matches(...terms: string[]): boolean {
         return terms.join(' ').toLowerCase().includes(this.#search.value.trim().toLowerCase());
@@ -94,13 +109,16 @@ export class ReportExplorer {
         this.#panel.replaceChildren();
         this.#panel.scrollTop = 0;
         this.#level.hidden = this.#tab !== 'tree' && this.#tab !== 'graph';
-        this.#catalog.hidden = !['tree', 'graph', 'states'].includes(this.#tab);
+        this.#catalog.hidden = !['tree', 'graph', 'states', 'autonomy'].includes(this.#tab);
         this.#search.placeholder = (this.#tabs.get(this.#tab)?.textContent ?? '') + ' 검색';
         for (const [name, button] of this.#tabs)
             button.setAttribute('aria-pressed', String(name === this.#tab));
+        const autonomy = this.#tab === 'autonomy';
         const count = this.page();
-        this.#count.textContent = String(count) + '건';
-        if (count === 0)
+        this.#count.textContent =
+            autonomy && !this.autonomy.collected ? '미수집' : String(count) + '건';
+        // Autonomy sections explain by themselves why they are empty.
+        if (count === 0 && !(autonomy && this.#panel.hasChildNodes()))
             this.#panel.append(this.u.element('p', '표시할 항목이 없습니다.', 'empty'));
     }
     private page(): number {
@@ -118,26 +136,37 @@ export class ReportExplorer {
             case 'pending': {
                 return this.activity(true);
             }
+            case 'autonomy': {
+                return this.sections();
+            }
             default: {
                 return this.evidence();
             }
         }
     }
     private row(id: string, sub: string, level = ''): HTMLElement {
-        const u = this.u;
-        const button = u.button(
+        const name = this.u.element('span', this.u.label(id));
+        if (sub) name.append(this.u.element('small', sub));
+        return this.entry(id, [
+            this.u.element('code', this.u.mark(id)),
+            name,
+            this.u.element('em', level),
+        ]);
+    }
+    private entry(id: string, content: readonly HTMLElement[]): HTMLElement {
+        const button = this.u.button(
             '',
             () => {
                 this.#selected = id;
                 this.render();
+                const current = this.#catalog.querySelector('[aria-current=true]');
+                if (current instanceof HTMLElement) current.focus({ preventScroll: true });
                 if (globalThis.innerWidth < 760) this.#panel.scrollIntoView({ block: 'start' });
             },
             'entry'
         );
         button.setAttribute('aria-current', String(this.#selected === id));
-        const name = u.element('span', u.label(id));
-        if (sub) name.append(u.element('small', sub));
-        button.append(u.element('code', u.mark(id)), name, u.element('em', level));
+        button.append(...content);
         return button;
     }
     private filter(f: FeatureRecord): boolean {
@@ -169,7 +198,7 @@ export class ReportExplorer {
         else
             for (const f of list)
                 this.#catalog.append(
-                    this.row(f.id, f.context || f.category, u.levels[u.status(f)])
+                    this.row(f.id, f.context || f.category, u.words.levels[u.status(f)])
                 );
         if (this.#tab === 'graph') this.detail.relationships(this.#panel, selected);
         else this.detail.feature(this.#panel, selected);
@@ -195,7 +224,7 @@ export class ReportExplorer {
         if (!f) return;
         const u = this.u;
         parent.append(
-            this.row(f.id, entry.reference ? '공유 기능 ↗' : f.context, u.levels[u.status(f)])
+            this.row(f.id, entry.reference ? '공유 기능 ↗' : f.context, u.words.levels[u.status(f)])
         );
         if (entry.children.length === 0) return;
         const children = u.element('div', '', 'children');
@@ -214,19 +243,63 @@ export class ReportExplorer {
         this.detail.state(this.#panel, selected);
         return list.length;
     }
+    private sections(): number {
+        const u = this.u;
+        const found = this.autonomy.sections().map((section) => {
+            const named = this.matches(section.title);
+            const items = section.items.filter((item) => named || this.matches(item.textContent));
+            return { section, items, shown: named || items.length > 0 };
+        });
+        const list = found.filter((entry) => entry.shown);
+        const key = this.#selected.split(':')[0];
+        const selected = list.find((entry) => entry.section.key === key) ?? list[0];
+        if (!selected) return 0;
+        this.#selected = selected.section.key;
+        for (const { section, items } of list) {
+            const some = items.length !== section.items.length;
+            const note = some ? String(items.length) + '건' : section.note;
+            this.#catalog.append(
+                this.entry(section.key, [
+                    u.element('span', section.title),
+                    u.element('em', note, section.urgent ? 'warning' : ''),
+                ])
+            );
+        }
+        this.section(selected.section, selected.items);
+        return list.reduce((total, entry) => total + entry.items.length, 0);
+    }
+    private section(section: AutonomySection, items: readonly HTMLElement[]): void {
+        const u = this.u;
+        this.#panel.append(
+            u.element('div', 'AUTONOMY', 'kicker'),
+            u.element('h2', section.title),
+            u.element('p', section.about)
+        );
+        if (!this.autonomy.collected) {
+            const reason =
+                '이 실행을 기록한 버전은 이 항목을 수집하지 않았습니다. 0건이나 성공을 뜻하지 않습니다.';
+            const box = u.element('div', '', 'facts');
+            box.append(u.element('strong', '미수집'), u.element('p', reason));
+            this.#panel.append(box);
+            return;
+        }
+        this.#panel.append(...section.intro, ...items);
+        if (section.items.length === 0) this.#panel.append(u.element('p', section.empty, 'empty'));
+    }
     private activity(issues: boolean): number {
         const u = this.u;
         let count = 0;
         for (const a of u.data.attempts) {
             if (issues && a.status === 'Observed') continue;
-            if (!this.matches(u.action(a.actionId), a.kind, a.status, a.reason ?? '', a.id))
-                continue;
+            const reason = a.reason === null ? '' : u.words.reason(a.reason) + ' ' + a.reason;
+            const described = [u.action(a.actionId), ...this.detail.describe(a)];
+            if (!this.matches(...described, a.kind, a.status, reason, a.id)) continue;
             this.detail.attempt(this.#panel, a);
             count++;
         }
         if (!issues) return count;
         for (const p of u.data.pending) {
-            const reason = u.reason(p.reason);
+            const reason = u.words.reason(p.reason);
             if (!this.matches(u.action(p.actionId), reason, p.reason, u.label(p.stateId))) continue;
             const row = u.element('div', '', 'row');
             row.append(
@@ -234,6 +307,8 @@ export class ReportExplorer {
                 u.element('p', reason, 'warning'),
                 u.link('states', p.stateId)
             );
+            for (const request of u.blocking([p.stateId], [p.actionId]))
+                row.append(u.request(request));
             this.#panel.append(row);
             count++;
         }

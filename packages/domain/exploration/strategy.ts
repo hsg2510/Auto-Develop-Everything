@@ -37,30 +37,45 @@ export interface Candidate {
     readonly depth: number;
     readonly seq: number;
     readonly score: number;
+    // Position in a scenario plan. Lower runs first.
+    readonly plan?: number | undefined;
+    // Weight of missing or conflicting evidence. Zero means nothing left to check.
+    readonly doubt?: number | undefined;
 }
 export interface ExplorationStrategy {
     select<T extends Candidate>(ready: readonly T[]): T | undefined;
 }
-function choose<T extends Candidate>(ready: readonly T[], direction: number): T | undefined {
+// A negative result puts `a` first. Submission order decides any remaining tie.
+type Order = (a: Candidate, b: Candidate) => number;
+function first<T extends Candidate>(ready: readonly T[], order: Order): T | undefined {
     let best: T | undefined;
     for (const item of ready) {
-        if (
-            best === undefined ||
-            direction * (item.depth - best.depth) < 0 ||
-            (item.depth === best.depth &&
-                (item.score > best.score || (item.score === best.score && item.seq < best.seq)))
-        )
-            best = item;
+        const difference = best === undefined ? -1 : order(item, best) || item.seq - best.seq;
+        if (difference < 0) best = item;
     }
     return best;
 }
 export class BreadthFirstStrategy implements ExplorationStrategy {
     select<T extends Candidate>(ready: readonly T[]): T | undefined {
-        return choose(ready, 1);
+        return first(ready, (a, b) => a.depth - b.depth || b.score - a.score);
     }
 }
 export class DepthFirstStrategy implements ExplorationStrategy {
     select<T extends Candidate>(ready: readonly T[]): T | undefined {
-        return choose(ready, -1);
+        return first(ready, (a, b) => b.depth - a.depth || b.score - a.score);
+    }
+}
+/** Continues planned goals only. Without a plan the caller falls back to another strategy. */
+export class ScenarioStrategy implements ExplorationStrategy {
+    select<T extends Candidate>(ready: readonly T[]): T | undefined {
+        const planned = ready.filter((item) => item.plan !== undefined);
+        return first(planned, (a, b) => (a.plan ?? 0) - (b.plan ?? 0) || b.score - a.score);
+    }
+}
+/** Revisits features whose evidence is thin or contradictory. */
+export class CoverageStrategy implements ExplorationStrategy {
+    select<T extends Candidate>(ready: readonly T[]): T | undefined {
+        const doubtful = ready.filter((item) => (item.doubt ?? 0) > 0);
+        return first(doubtful, (a, b) => (b.doubt ?? 0) - (a.doubt ?? 0) || a.depth - b.depth);
     }
 }

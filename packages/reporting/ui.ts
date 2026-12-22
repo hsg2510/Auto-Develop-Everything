@@ -3,29 +3,33 @@ import type {
     FeatureRecord,
     UIState,
     ActionSpec,
+    Attempt,
     Evidence,
+    InterventionRecord,
     Level,
+    RequirementRecord,
+    ResourceRecord,
 } from '@ade/contracts';
+import type { ReportLabels } from './labels.js';
+
+export type Tone = '' | 'good' | 'wait';
+export type Badge = readonly [label: string, tone: Tone];
 
 /** Portable DOM helpers. The emitted class runs under file:// without dependencies. */
 export class ReportUi {
     readonly features = new Map<string, FeatureRecord>();
     readonly states = new Map<string, UIState>();
     readonly actions = new Map<string, ActionSpec>();
+    readonly attempts = new Map<string, Attempt>();
     readonly evidence = new Map<string, Evidence>();
     readonly ordinal = new Map<string, number>();
-    readonly levels: Record<Level, string> = {
-        Discovered: '발견',
-        Executed: '실행',
-        Observed: '변화 관찰',
-        Reproduced: '재현',
-        Verified: '검증',
-        Inferred: '추론',
-    };
     navigate: (tab: string, id: string) => void = () => {
         throw new Error('Navigation unavailable');
     };
-    constructor(readonly data: ReportView) {
+    constructor(
+        readonly data: ReportView,
+        readonly words: ReportLabels
+    ) {
         for (const [i, f] of data.features.entries()) {
             this.features.set(f.id, f);
             this.ordinal.set(f.id, i + 1);
@@ -34,6 +38,10 @@ export class ReportUi {
             this.states.set(s.id, s);
             this.ordinal.set(s.id, i + 1);
             for (const a of s.observation.actions) this.actions.set(a.id, a);
+        }
+        for (const [i, a] of data.attempts.entries()) {
+            this.attempts.set(a.id, a);
+            this.ordinal.set(a.id, i + 1);
         }
         for (const e of data.evidence) this.evidence.set(e.id, e);
     }
@@ -54,21 +62,25 @@ export class ReportUi {
         return button;
     }
     mark(id: string): string {
-        return (
-            (this.features.has(id) ? 'F' : 'S') + String(this.ordinal.get(id) ?? 0).padStart(2, '0')
-        );
+        const prefix = this.features.has(id) ? 'F' : this.attempts.has(id) ? 'A' : 'S';
+        return prefix + String(this.ordinal.get(id) ?? 0).padStart(2, '0');
     }
     label(id: string): string {
         const f = this.features.get(id);
         if (f) return f.name;
+        const a = this.attempts.get(id);
+        if (a) return this.action(a.actionId);
         const s = this.states.get(id);
         if (!s) return id;
         const { dialogs, headings, title } = s.observation;
         return dialogs.at(-1) ?? headings[0] ?? (title || s.template);
     }
     link(tab: string, id: string): HTMLButtonElement {
+        return this.refer(tab, id, this.mark(id) + ' · ' + this.label(id));
+    }
+    refer(tab: string, id: string, label: string): HTMLButtonElement {
         return this.button(
-            this.mark(id) + ' · ' + this.label(id),
+            label,
             () => {
                 this.navigate(tab, id);
             },
@@ -78,46 +90,41 @@ export class ReportUi {
     heading(target: HTMLElement, title: string): void {
         target.append(this.element('h3', title));
     }
-    field(target: HTMLElement, title: string, values: readonly string[]): void {
+    field(target: HTMLElement, title: string, values: readonly (string | Node)[]): void {
         if (values.length === 0) return;
         const dl = this.element('dl');
         dl.append(this.element('dt', title));
         const dd = this.element('dd');
-        for (const text of new Set(values)) dd.append(this.element('div', text));
+        for (const value of new Set(values))
+            dd.append(typeof value === 'string' ? this.element('div', value) : value);
         dl.append(dd);
         target.append(dl);
+    }
+    badges(target: HTMLElement, badges: readonly Badge[]): void {
+        const wrap = this.element('div', '', 'badges');
+        for (const [label, tone] of badges) wrap.append(this.element('span', label, tone));
+        target.append(wrap);
+    }
+    /** A titled block that links elsewhere in the report can point to. */
+    record(id: string, title: string, badges: readonly Badge[]): HTMLElement {
+        const box = this.element('section', '', 'record');
+        box.dataset['id'] = id;
+        box.append(this.element('h3', title));
+        if (badges.length > 0) this.badges(box, badges);
+        return box;
+    }
+    /** Keeps the first entries visible and folds a long remainder. */
+    folded(target: HTMLElement, items: readonly HTMLElement[], limit: number, unit: string): void {
+        target.append(...items.slice(0, limit));
+        if (items.length <= limit) return;
+        const more = this.element('details');
+        const rest = String(items.length - limit);
+        more.append(this.element('summary', '나머지 ' + rest + unit), ...items.slice(limit));
+        target.append(more);
     }
     status(f: FeatureRecord): Level {
         const levels: Level[] = ['Verified', 'Reproduced', 'Observed', 'Executed', 'Discovered'];
         return levels.find((l) => f.levels.includes(l)) ?? 'Inferred';
-    }
-    reason(code: string): string {
-        const reasons = new Map(
-            Object.entries({
-                'external-or-sensitive': '외부 영향 또는 민감 정보',
-                'isolation-required': '격리 환경 승인 필요',
-                'unsafe-navigation': '위험한 이동',
-                'outside-origin': '허용 출처 밖',
-                'restore-unavailable': '화면 복원 불가',
-                'explicit-submit-present': '제출 버튼이 있어 Enter 생략',
-                'depth-limit': '깊이 한도',
-                'write-guard': '중복 변경 방지',
-                'state-changed': '화면 변경',
-                'already-filled': '이미 입력됨',
-                'already-selected': '이미 선택됨',
-                'blocked-network': '통신 제한',
-                'stale-target': '대상 변경',
-                disabled: '비활성 상태',
-                ambiguous: '대상 중복',
-                queued: '실행 대기',
-                unstable: '화면 불안정',
-                budget: '예산 소진',
-            })
-        );
-        return (
-            reasons.get(code) ??
-            (code.startsWith('permission-') ? '승인 필요 · ' + code.slice(11) : code)
-        );
     }
     action(id: string): string {
         const a = this.actions.get(id);
@@ -131,6 +138,34 @@ export class ReportUi {
             scroll: '스크롤',
         };
         return [a.name, kinds[a.kind], a.option ?? a.key].filter(Boolean).join(' · ');
+    }
+    waiting(request: InterventionRecord): boolean {
+        return request.status !== 'Resolved' && request.status !== 'Cancelled';
+    }
+    /** Open requests that hold back one of the controls on one of the screens. */
+    blocking(stateIds: readonly string[], actionIds: readonly string[]): InterventionRecord[] {
+        const requests = this.data.autonomy?.interventions ?? [];
+        return requests.filter(
+            (r) =>
+                this.waiting(r) &&
+                r.affected.some(
+                    (entry) =>
+                        stateIds.includes(entry.stateId) && actionIds.includes(entry.actionId)
+                )
+        );
+    }
+    request(r: InterventionRecord): HTMLButtonElement {
+        const label = this.words.kinds[r.kind] + ' · ' + this.words.requests[r.status];
+        return this.refer('autonomy', 'interventions:' + r.id, label);
+    }
+    resource(r: ResourceRecord): HTMLButtonElement {
+        const label = this.words.brief(r.kind) + ' · ' + r.marker;
+        return this.refer('autonomy', 'resources:' + r.id, label);
+    }
+    requirement(r: RequirementRecord): HTMLButtonElement {
+        const label =
+            '데이터 · ' + this.words.brief(r.subject) + ' · ' + this.words.needs[r.status];
+        return this.refer('autonomy', 'requirements:' + r.id, label);
     }
     path(target: HTMLElement, path: readonly string[]): void {
         const wrap = this.element('ol', '', 'route');

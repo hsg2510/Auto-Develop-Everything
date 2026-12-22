@@ -1,12 +1,30 @@
-import { PlaywrightAdapter } from '@ade/playwright-adapter';
+import { PlaywrightRuntime } from '@ade/playwright-adapter';
+import { SkydiveLoginAdapter } from '@ade/skydive';
 import { SQLiteRunStoreAdapter } from '@ade/sqlite';
 import { FileSystemAdapter } from '@ade/filesystem';
-
 import { TimedModelDecorator, ValidatedModelProvider } from '@ade/analysis';
 import { ReportBundleRenderer } from '@ade/reporting';
-import type { ModelProviderPort, RunObserver } from '@ade/ports';
-import { FeatureMapAgentFacade } from '@ade/sdk';
-import { StartExplorationHandler, BuildReportHandler } from '@ade/use-cases';
+import type {
+    BuildReport,
+    LoginAssistPort,
+    ModelProviderPort,
+    RunObserver,
+    TargetGuard,
+} from '@ade/ports';
+import { FeatureMapAgentFacade, type RunCommands } from '@ade/sdk';
+import {
+    BuildReportHandler,
+    ResolveRequestHandler,
+    ResumeExplorationHandler,
+    RunContinuation,
+    RunInspector,
+    RunOwnership,
+    StartExplorationHandler,
+    StopExplorationHandler,
+    type RunDependencies,
+} from '@ade/use-cases';
+import { EnvironmentCredentials } from './credentials.js';
+import { ProcessIdentity } from './owner.js';
 import { NetworkTargetGuard } from './target.js';
 
 // No model adapter or credentials are loaded for local-only runs and report exports.
@@ -21,28 +39,71 @@ export interface AgentOptions {
     readonly model?: ModelProviderPort;
     readonly observers?: readonly RunObserver[];
     readonly onModelTime?: (durationMs: number) => void;
+    /** How long a worker may keep a task without a sign of life. */
+    readonly leaseMs?: number;
+    /** Called at each persistence boundary. Crash tests end the process there. */
+    readonly probe?: NonNullable<RunDependencies['probe']>;
+}
+function modelFor(options: AgentOptions, now: () => number): ModelProviderPort {
+    const provider = new ValidatedModelProvider(options.model ?? codex);
+    return options.onModelTime
+        ? new TimedModelDecorator(provider, now, options.onModelTime)
+        : provider;
+}
+// The command is unofficial, so it is used only when its owner names it.
+function assistants(): readonly LoginAssistPort[] {
+    const executable = process.env['ADE_SKYDIVE_CLI'] ?? '';
+    return executable === '' ? [] : [new SkydiveLoginAdapter({ executable })];
+}
+function browsersFor(root: string, guard: TargetGuard): PlaywrightRuntime {
+    return new PlaywrightRuntime({
+        root,
+        assistants: assistants(),
+        credentials: new EnvironmentCredentials(),
+        // Loopback was accepted explicitly when the run was started.
+        reachable: (url) => guard.check(url, true),
+    });
+}
+interface Shared {
+    readonly deps: RunDependencies;
+    readonly report: BuildReport;
+    readonly guard: TargetGuard;
+    readonly ownership: RunOwnership;
+}
+function commandsFor({ deps, report, guard, ownership }: Shared): RunCommands {
+    const { store, control, clock } = deps;
+    const inspector = new RunInspector(store, control, ownership);
+    const continuation = new RunContinuation(deps, guard, ownership);
+    const shared = { control, ownership, inspector, continuation, report, clock };
+    return {
+        resume: new ResumeExplorationHandler(shared),
+        stop: new StopExplorationHandler(shared),
+        requests: inspector,
+        resolve: new ResolveRequestHandler(shared),
+    };
 }
 export function createAgent(options: AgentOptions = {}): FeatureMapAgentFacade {
     const root = options.root ?? '.ade';
     const store = new SQLiteRunStoreAdapter(root);
     const files = new FileSystemAdapter(root);
     const clock = { now: () => Date.now() };
+    const guard = new NetworkTargetGuard();
+    const browsers = browsersFor(root, guard);
+    const deps: RunDependencies = {
+        store,
+        files,
+        clock,
+        control: store,
+        model: modelFor(options, clock.now),
+        observers: options.observers ?? [],
+        sessions: browsers.sessions,
+        browser: () => browsers.browser(),
+        leaseMs: options.leaseMs,
+        probe: options.probe,
+    };
+    const ownership = new RunOwnership(store, new ProcessIdentity(), clock);
     const report = new BuildReportHandler(store, files, new ReportBundleRenderer());
-    const provider = new ValidatedModelProvider(options.model ?? codex);
-    const model = options.onModelTime
-        ? new TimedModelDecorator(provider, clock.now, options.onModelTime)
-        : provider;
-    const start = new StartExplorationHandler(
-        {
-            store,
-            files,
-            clock,
-            model,
-            guard: new NetworkTargetGuard(),
-            observers: options.observers ?? [],
-            browser: () => new PlaywrightAdapter(),
-        },
-        report
-    );
-    return new FeatureMapAgentFacade(start, report, store);
+    const start = new StartExplorationHandler(deps, guard, ownership, report);
+    const commands = commandsFor({ deps, report, guard, ownership });
+    return new FeatureMapAgentFacade(start, report, store, commands, () => browsers.close());
 }

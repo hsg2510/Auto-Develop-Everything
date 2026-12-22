@@ -2,8 +2,7 @@ import { arch, homedir } from 'node:os';
 import path from 'node:path';
 import { existsSync, realpathSync } from 'node:fs';
 import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
-import { analysisSchema } from '@ade/contracts';
-import { z } from 'zod';
+import { wireSchema } from './schema.js';
 
 // A read-only CLI sandbox still lets the model read files outside its cwd.
 // Limit the entire process to its own work directory, CLI, login and OS files.
@@ -65,8 +64,8 @@ export async function isolated<T>(run: (launch: Launch) => Promise<T>): Promise<
     const cwd = await mkdtemp('/private/tmp/ade-model-');
     try {
         await symlink(auth, path.join(cwd, 'auth.json'));
-        const schema = z.toJSONSchema(analysisSchema);
-        await writeFile(path.join(cwd, 'schema.json'), JSON.stringify(schema), { mode: 0o600 });
+        const schema = JSON.stringify(wireSchema());
+        await writeFile(path.join(cwd, 'schema.json'), schema, { mode: 0o600 });
         return await run(sandbox(cwd, auth));
     } finally {
         await rm(cwd, { recursive: true, force: true });

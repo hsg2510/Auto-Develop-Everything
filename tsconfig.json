@@ -58,6 +58,9 @@
             "path": "packages/adapters/codex-cli"
         },
         {
+            "path": "packages/adapters/skydive"
+        },
+        {
             "path": "packages/reporting"
         },
         {

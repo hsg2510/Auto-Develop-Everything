@@ -2,6 +2,8 @@
 
 HTTP(S) 주소 하나로 Chromium을 열고 화면의 컨트롤을 찾아 기능 지도와 탐색 경로를 만듭니다. 소스 코드, 셀렉터, 시나리오, 기능 목록을 입력할 필요가 없습니다. 실행이 끝나면 같은 리비전으로 만든 HTML과 JSON의 절대 경로가 출력됩니다.
 
+로그인이나 권한이 필요한 화면을 만나면 요청을 남기고 나머지를 계속 탐색합니다. 실행은 일시 정지하거나 프로세스가 갑자기 종료된 뒤에도 이어갈 수 있습니다. 격리된 테스트 환경에서는 필요한 데이터를 직접 만들고, 자신이 만든 것으로 확인된 데이터만 정리합니다.
+
 ## 설치와 첫 실행
 
 Node.js 24.22.1, pnpm 10.33.0을 기준으로 검증했습니다. 아래 명령은 저장소 루트에서 실행합니다. `nvm`이 없다면 먼저 [Node.js](https://nodejs.org/)를 설치하세요.
@@ -21,10 +23,10 @@ Corepack이 없는 환경에서는 `npm install --global pnpm@10.33.0`으로 준
 
 ### Codex 설정
 
-기본 Provider는 로컬 Codex CLI입니다. 이 버전의 실제 AI 분석은 macOS의 `/usr/bin/sandbox-exec`, 네이티브 Codex 실행 파일, 파일 기반 로그인 세 가지를 사용합니다. 전용 임시 디렉터리에서 사용자 설정과 도구를 비활성화하고 실행합니다. 확인한 버전은 0.160.1입니다.
+기본 Provider는 로컬 Codex CLI입니다. 이 버전의 실제 AI 분석은 macOS의 `/usr/bin/sandbox-exec`, 네이티브 Codex 실행 파일, 파일 기반 로그인 세 가지를 사용합니다. 전용 임시 디렉터리에서 사용자 설정과 도구를 비활성화하고 실행합니다. 확인한 버전은 0.175.0입니다.
 
 ```sh
-npm install --global @openai/codex@0.160.1
+npm install --global @openai/codex@0.175.0
 codex --version
 codex login
 codex login status
@@ -32,7 +34,7 @@ codex login status
 
 이미 설치·로그인했다면 다시 설치할 필요가 없습니다. 로그인 정보는 Codex가 관리하며 ADE는 `CODEX_HOME` 또는 기본 홈의 인증 파일을 읽을 수 있도록 격리 정책을 설정합니다. 자격 증명을 URL이나 CLI 인자로 넘기지 마세요. 지원되지 않는 환경, 시간 초과, 잘못된 응답에서는 해당 실행의 나머지 탐색에 규칙을 사용합니다.
 
-**공개 주소는 기본적으로 정제한 UI 명칭·역할·근거 유형을 외부 모델로 보낼 수 있습니다.** 전송이 허용된 서비스에서만 사용하세요. 비공개 서비스에서는 `--no-ai`로 전송을 끌 수 있습니다. 로컬 허용 모드에서 전송하려면 `--ai`를 별도로 지정합니다. 스크린샷은 모델로 전송하지 않습니다.
+**공개 주소는 기본적으로 정제한 UI 명칭·역할·근거 유형을 외부 모델로 보낼 수 있습니다.** 전송이 허용된 서비스에서만 사용하세요. 비공개 서비스에서는 `--no-ai`로 전송을 끌 수 있습니다. 로컬 허용 모드에서 전송하려면 `--ai`를 별도로 지정합니다. 스크린샷은 모델로 전송하지 않습니다. 표의 행이나 목록 항목에 든 사람 이름 같은 내용도 제외하지만, 제목이나 본문에 있는 이름까지 모두 가려내지는 못합니다.
 
 ## CLI
 
@@ -48,31 +50,78 @@ ade explore https://demo.playwright.dev/todomvc/ --profile quick --no-ai --max-a
 ade report <service-id> --run <run-id> --format html,json
 ```
 
-꺾쇠를 포함한 자리표시자를 실제 ID로 바꿉니다. `--data-dir <폴더>`를 지정했다면 두 명령에서 같은 폴더를 사용하세요. stdout은 실행 결과 한 건, `--progress`는 커밋된 이벤트를 stderr로 출력합니다. Ctrl+C로 취소하면 진행 중인 시도를 정산하고 부분 결과를 남깁니다. 입력 거부·저장 실패·시작 페이지 열기 실패는 종료 코드 1로 표시합니다.
+꺾쇠를 포함한 자리표시자를 실제 ID로 바꿉니다. `--data-dir <폴더>`를 지정했다면 모든 명령에서 같은 폴더를 사용하세요. stdout은 실행 결과 한 건, `--progress`는 커밋된 이벤트를 stderr로 출력합니다. 입력 거부·저장 실패·시작 페이지 열기 실패는 종료 코드 1로 표시합니다.
+
+### 멈추고 이어가기
+
+```sh
+ade pause <run-id>
+ade resume <run-id>
+ade cancel <run-id>
+```
+
+다른 터미널에서 실행해도 되고, 원래 프로세스가 이미 종료된 뒤에도 됩니다.
+
+- `pause`는 진행 중인 조작을 정산하고 멈춥니다. `resume`은 마지막으로 저장된 단계부터 이어갑니다. 프로세스가 강제 종료된 실행도 같은 명령으로 재개합니다. 결과를 확인하지 못한 변경은 서비스에서 먼저 찾아보고, 찾지 못하면 다시 보내지 않고 요청으로 남깁니다.
+- `resume --allow input,unknown`처럼 권한 목록을 바꿀 수 있습니다. 회수한 권한이 필요한 대기 작업은 보류됩니다. 권한 추가는 격리된 sandbox에서만 됩니다.
+- `cancel`과 Ctrl+C는 실행을 끝냅니다. 취소한 실행은 재개할 수 없고 만든 테스트 데이터도 그대로 둡니다. 나중에 이어가려면 `pause`를 사용하세요.
+- 한 실행은 한 프로세스만 진행합니다. 두 번째 `resume`은 거부됩니다.
+
+### 요청에 답하기
+
+로그인, 권한, 관리자 승인, 결과를 알 수 없는 변경처럼 Agent가 해결할 수 없는 조건은 요청으로 저장됩니다. 다른 경로는 계속 탐색합니다. 관리자 승인처럼 다른 사람만 풀 수 있는 조건은 발견하는 즉시 요청합니다. 남은 작업이 모두 답을 기다리면 `Waiting` 상태로 저장하고 종료합니다.
+
+```sh
+ade requests <run-id>
+ade resolve <request-id> --recheck
+```
+
+| 선택        | 동작                                                                           |
+| ----------- | ------------------------------------------------------------------------------ |
+| `--recheck` | 브라우저에서 조건을 다시 확인합니다. 충족되지 않았으면 요청이 그대로 남습니다. |
+| `--login`   | 로그인 창을 엽니다. 직접 로그인한 뒤 새 브라우저에서 세션을 확인합니다.        |
+| `--approve` | 격리된 sandbox에서 요청한 종류의 변경을 허용합니다.                            |
+| `--defer`   | 해당 기능을 미루고 나머지를 마칩니다. 나중에 다시 답할 수 있습니다.            |
+| `--cancel`  | 요청을 거절합니다. 해당 기능은 탐색하지 않습니다.                              |
+
+답했다는 사실만으로는 해결되지 않습니다. Playwright가 화면에서 조건을 확인해야 `Resolved`가 됩니다. 종료된 실행이었다면 답한 뒤 `ade resume <run-id>`로 이어가세요. `ade explore --mode interactive`는 프로세스를 끝내지 않고 답을 기다립니다.
+
+### 로그인이 필요한 서비스
+
+```sh
+ade explore https://example.com --login-role member --account-label "표시되는 이름"
+```
+
+공개 화면을 먼저 탐색하고, 로그인 화면을 만나면 `LoginRequired` 요청을 남깁니다. `ade resolve <request-id> --login`을 실행하면 전용 Chromium 창이 열립니다. 아이디와 비밀번호, 인증번호는 그 창에 직접 입력하세요. 로그인 중에는 화면 수집, 스크린샷, 모델 전송을 하지 않습니다. 창을 닫은 뒤 별도 브라우저에서 보호된 화면이 열리는지 확인해야 세션을 인정합니다.
+
+- 세션은 `<data-dir>/sessions`에 소유자만 읽을 수 있는 파일로 저장합니다. 서비스·환경·계정 라벨·역할이 모두 같을 때만 다시 사용합니다. 이 폴더는 공유하거나 백업에 넣지 마세요. 폴더를 지우면 저장된 세션도 사라집니다.
+- `--account`는 저장된 세션을 구분하는 라벨입니다. 실제 계정 이름을 쓰지 마세요. `--account-label`을 지정하면 로그인된 화면에 그 문구가 보일 때만 세션을 인정합니다. 재개할 때 쓰려고 로컬 SQLite에 저장하며 보고서에는 넣지 않습니다. 이름보다 `회원 전용`처럼 역할을 나타내는 문구를 권합니다. `--no-login`은 로그인을 요청하지 않습니다.
+- 격리된 sandbox의 테스트 계정은 `ADE_LOGIN_ID`, `ADE_LOGIN_SECRET` 환경 변수로 줄 수 있습니다. `ADE_LOGIN_ID_MEMBER`처럼 역할 이름을 붙이면 역할마다 다르게 지정됩니다. 다른 환경에서는 이 값을 읽지 않습니다.
+- 다른 출처로 이동하는 SSO 로그인은 지원하지 않습니다.
 
 ### 탐색 범위와 예산
 
-| 프로필        |  시간 |   시도 | 최대 깊이 | AI 호출 | 신규 기능 정체 | 설계상 동시 작업 상한 |
-| ------------- | ----: | -----: | --------: | ------: | -------------: | --------------------: |
-| quick         |  10분 |    300 |         8 |      30 |             50 |                     1 |
-| standard      | 1시간 |  3,000 |        20 |     300 |            200 |                     2 |
-| deep · 기본   | 4시간 | 15,000 |        50 |   1,500 |            500 |                     3 |
-| test · 검증용 |   8분 |    450 |         8 |       1 |            100 |                     1 |
+| 프로필        |  시간 |   시도 | 최대 깊이 | AI 호출 | 신규 기능 정체 | 기본 동시 작업 |
+| ------------- | ----: | -----: | --------: | ------: | -------------: | -------------: |
+| quick         |  10분 |    300 |         8 |      30 |             50 |              1 |
+| standard      | 1시간 |  3,000 |        20 |     300 |            200 |              2 |
+| deep · 기본   | 4시간 | 15,000 |        50 |   1,500 |            500 |              3 |
+| test · 검증용 |   8분 |    450 |         8 |       1 |            100 |              1 |
 
-- Phase 2는 한 번에 한 작업을 실행합니다. `--strategy mixed`는 첫 화면의 새 행동부터 넓게 조사한 뒤 깊은 경로를 우선합니다. `bfs`와 `dfs`도 선택할 수 있습니다.
+- `--workers <1-4>`로 동시에 사용할 브라우저 수를 바꿉니다. 예산은 모든 Worker가 함께 쓰고, 데이터를 바꾸는 작업은 계정마다 한 번에 하나만 실행합니다. `--strategy mixed`는 첫 화면의 새 행동부터 넓게 조사한 뒤 깊은 경로를 우선합니다. `bfs`와 `dfs`도 선택할 수 있습니다.
 - `--max-actions`, `--max-depth`, `--max-ai`, `--max-duration-ms`, `--stagnation`은 선택한 프로필 상한을 낮춥니다. 시작 URL, 화면 복원과 경로 재생도 시도 예산에 포함됩니다. AI 예산 소진 시 규칙 탐색을 계속합니다.
-- `Exhausted`는 후보 소진, `Waiting`은 보류 항목만 남은 경우입니다. `Stalled`는 새 기능이 나오지 않고 미시도 행동이 없는 상태에서 정체 구간에 도달한 결과입니다. `TimeLimit`, `ActionLimit`, `Cancelled`, `Failed`도 구분합니다. 종료된 실행의 기능 수만으로 서비스 전체 기능 수를 추정할 수 없습니다.
+- `Exhausted`는 후보 소진, `Waiting`은 보류 항목만 남은 경우입니다. `Stalled`는 새 기능이 나오지 않고 미시도 행동이 없는 상태에서 정체 구간에 도달한 결과입니다. `TimeLimit`, `ActionLimit`, `Cancelled`, `Failed`도 구분합니다. 이 값은 끝난 이유이며, `status`는 실행이 `Paused`, `Waiting`, `Interrupted`, `Finished` 중 어디에 있는지 알려줍니다. 종료된 실행의 기능 수만으로 서비스 전체 기능 수를 추정할 수 없습니다.
 
 ### 실행 권한
 
-| 설정                     | 동작                                                                                                                |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| `--environment unknown`  | 같은 출처의 조회·가역 UI 중심. 불명확한 효과, 입력, 제출, 변경을 보류합니다.                                        |
-| `production`, `staging`  | Phase 2에서는 동일한 읽기 제한을 유지합니다.                                                                        |
-| `sandbox --isolated`     | 운영자가 격리·테스트 데이터 소유권·폐기 가능성을 확인한 환경에 한해 `--allow` 목록의 권한을 추가합니다.             |
-| `--allow-local`          | 명시적인 localhost 또는 루프백 시작 주소를 허용합니다. 사설망 전체를 허용하지 않습니다.                             |
-| `--service-id`, `--role` | 실행 범위를 지정합니다. 같은 서비스 ID를 다른 출처에 연결할 수 없습니다. 역할 라벨은 실제 권한을 변경하지 않습니다. |
-| `--screenshots`          | 새 상태의 마스킹된 PNG를 로컬에 저장합니다. 기본은 꺼져 있습니다.                                                   |
+| 설정                     | 동작                                                                                                                     |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `--environment unknown`  | 같은 출처의 조회·가역 UI 중심. 불명확한 효과, 입력, 제출, 변경을 보류합니다.                                             |
+| `production`, `staging`  | `unknown`과 같은 읽기 제한을 유지합니다.                                                                                 |
+| `sandbox --isolated`     | 운영자가 격리·테스트 데이터 소유권·폐기 가능성을 확인한 환경에 한해 `--allow` 목록의 권한을 추가합니다.                  |
+| `--allow-local`          | 명시적인 localhost 또는 루프백 시작 주소를 허용합니다. 사설망 전체를 허용하지 않습니다.                                  |
+| `--service-id`, `--role` | 실행 범위를 지정합니다. 같은 서비스 ID를 다른 출처에 연결할 수 없습니다. `--role`은 로그인하지 않은 방문자의 라벨입니다. |
+| `--screenshots`          | 새 상태의 마스킹된 PNG를 로컬에 저장합니다. 기본은 꺼져 있습니다.                                                        |
 
 격리된 테스트 서비스에만 다음과 같이 승인합니다. `input`은 일반 입력과 선택, `unknown`은 효과를 분류하지 못한 조작입니다. `create`, `update`, `delete`는 각각 별개로 허용합니다. 민감한 조작과 외부 발송·결제는 계속 거부합니다.
 
@@ -82,7 +131,15 @@ ade explore http://127.0.0.1:8080 --profile test --allow-local \
   --no-ai --screenshots
 ```
 
-대상은 직접 승인한 서비스로 제한하세요. UI 분류, GET 요청 검사와 마스킹에는 한계가 있습니다. GET으로 변경을 일으키는 서비스나 개인 정보가 많은 서비스에서는 격리된 복제본을 사용하세요. 자동 소유권 판정·생성 데이터 정리·로그인은 지원하지 않습니다.
+읽기 전용 환경에서는 페이지와 Web Worker가 보내는 쓰기 요청을 모두 막습니다. 요청할 때마다 대상 주소가 허용된 공개 주소인지 다시 확인합니다. 대상은 직접 승인한 서비스로 제한하세요. UI 분류, GET 요청 검사와 마스킹에는 한계가 있습니다. GET으로 변경을 일으키는 서비스나 개인 정보가 많은 서비스에서는 격리된 복제본을 사용하세요.
+
+### 테스트 데이터
+
+`create`를 허용하면 `ade-`로 시작하는 표식을 이름에 넣어 레코드를 만듭니다. 새로 연 조회 화면에서 그 표식이 정확히 한 건 보일 때만 자신의 데이터로 기록합니다. 삭제와 행 안의 수정은 그 표식이 확인된 곳에서만 실행합니다. 이름 규칙이 비슷한 다른 데이터는 건드리지 않습니다.
+
+표시 설정이나 필터처럼 특정 레코드에 속하지 않는 수정 버튼은 서버에 쓰는 요청을 막은 채 눌러 봅니다. 화면만 바뀌면 기능으로 기록하고, 서버에 쓰려고 하면 요청을 차단하고 `ownership-unconfirmed`로 보류합니다. `저장` 버튼만 있는 생성 폼도 여기에 해당해 데이터를 만들지 않을 수 있습니다.
+
+`delete`까지 허용하면 실행이 끝날 때 하위 데이터부터 삭제하고, 다시 조회해 사라졌는지 확인합니다. 마지막으로 확인한 모습과 달라졌거나, 여러 건이 보이거나, 삭제 버튼이 없으면 그대로 두고 이유를 보고서에 남깁니다. `--no-cleanup`은 데이터를 보존합니다. `Waiting`이나 `Paused` 상태에서는 아직 정리하지 않습니다.
 
 ## Library API
 
@@ -107,13 +164,22 @@ try {
 }
 ```
 
+같은 객체의 `pause`, `cancel`, `resume`, `requests`, `resolve`는 CLI 명령과 같은 유스케이스를 호출합니다.
+
+```ts
+const summary = agent.requests(run.runId);
+for (const request of summary.requests)
+    if (request.status === 'Waiting') await agent.resolve(request.id, 'recheck');
+const next = await agent.resume({ runId: run.runId });
+```
+
 `explore`의 두 번째 인자로 `AbortSignal`을 전달할 수 있습니다. `createAgent({ model, observers, onModelTime })`에서 `ModelProviderPort` 구현체, 커밋 이후 이벤트 구독자, 모델 지연 시간 측정 함수를 바꿀 수 있습니다.
 
 ## 결과 읽기
 
 기본 저장소는 `.ade/ade.sqlite`입니다. 같은 폴더의 `<serviceId>/<runId>/` 아래에 다음 파일이 생깁니다.
 
-- `index.html`을 브라우저에서 열면 기능을 검색하고 근거 단계로 필터링할 수 있습니다. 기능 관계와 상태 전이의 연결 노드를 선택해 이동합니다. 행동 기록과 보류 탭에서 실패·정책 사유를 확인합니다.
+- `index.html`을 브라우저에서 열면 기능을 검색하고 근거 단계로 필터링할 수 있습니다. 기능 관계와 상태 전이의 연결 노드를 선택해 이동합니다. 행동 기록과 보류 탭에서 실패·정책 사유를 확인합니다. 개입 요청, 역할별 접근 차이, 테스트 데이터와 정리 결과, 복구 기록, Worker별 작업도 볼 수 있습니다. 이전 버전에서 만든 실행에는 이 항목이 수집되지 않았다고 표시됩니다.
 - `feature-map.json`은 HTML 속 `script#report-data`와 같은 실행 리비전입니다. `features`에서 `claims`와 `evidenceIds`를 따라가고, `transitions`의 `attemptId`로 실제 시도를 찾습니다. 각 상태의 `template`, `instances`, `path`는 공통 화면 유형·실제 주소·도달 경로입니다.
 - `evidence/`에 스냅샷과 선택적 PNG가 있습니다. HTML은 서버 없이 동작합니다. 근거 파일을 함께 보려면 폴더 전체를 이동하세요. 재발행 시 유실·변조된 근거에 `missing`이 표시됩니다.
 
@@ -127,10 +193,12 @@ try {
 | `packages/domain/{knowledge,exploration,scenarios}`          | 기능 그래프, 등급, 정책, 예산, 시나리오와 인접 단위 테스트 |
 | `packages/application/{orchestration,use-cases,analysis}`    | 상태 지문, 작업 큐, Command 실행, 실행 원장, 모델 검증     |
 | `packages/adapters/{playwright,codex-cli,sqlite,filesystem}` | 실제 외부 연동 및 인접 계약·통합 테스트                    |
+| `packages/adapters/skydive`                                  | 로그인 창을 앞으로 가져오는 선택적 보조 도구               |
 | `packages/reporting`                                         | 오프라인 HTML, JSON, 트리와 그래프                         |
 | `packages/sdk`, `packages/bootstrap`, `apps/cli`             | 공개 API, 의존성 주입, Commander 진입점                    |
 | `benchmarks/fixture-web`, `benchmarks/evaluator`             | 독립 서비스와 평가 프로세스 전용 정답·채점기               |
-| `tests/library.test.ts`, `tests/e2e`                         | SDK 통합, 실제 CLI, Chromium 재생, 오프라인 HTML           |
+| `tests/*.test.ts`                                            | SDK 통합, 실제 SQLite 위의 복구·개입·병렬 시나리오         |
+| `tests/e2e`, `tests/benchmark`                               | 실제 CLI와 Chromium, 강제 종료, 로그인 포털 채점           |
 
 ```sh
 pnpm typecheck
@@ -140,9 +208,10 @@ pnpm build
 pnpm check:deps
 pnpm test
 pnpm e2e
+pnpm benchmark
 ```
 
-`pnpm test`는 Vitest로 단위·통합 테스트를 실행합니다. 기본 테스트는 실제 모델 비용을 발생시키지 않습니다. `pnpm e2e`는 게스트가 접근할 수 있는 85개 기능과 다섯 경로를 검사하고 `.ade/benchmark/<serviceId>/<runId>/benchmark.json`에 점수를 남깁니다. 직원 전용 15개는 접근 차이를 별도 확인합니다. 실제 AI를 작게 점검하려면 `ade explore https://example.com --profile test --max-ai 1 --max-actions 2` 실행 후 `run.aiCalls`, `diagnostics`와 `origin: "inference"`인 주장을 함께 확인하세요.
+`pnpm test`는 Vitest로 단위·통합 테스트를 실행합니다. 기본 테스트는 실제 모델 비용을 발생시키지 않습니다. `pnpm e2e`는 게스트가 접근할 수 있는 85개 기능과 다섯 경로를 검사하고 `.ade/benchmark/<serviceId>/<runId>/benchmark.json`에 점수를 남깁니다. 직원 전용 15개는 접근 차이를 별도 확인합니다. 복구 시나리오 11개는 CLI 프로세스를 실제로 강제 종료하거나 저장을 실패시켜 확인하고 `.ade/benchmark/recovery.json`에 기록합니다. `pnpm benchmark`는 회원 포털에서 직렬·병렬 실행과 회원·직원 로그인 결과를 채점하며 약 7분이 걸립니다. 보고서는 `.ade/benchmark/portal/`에 남습니다. 실제 AI를 작게 점검하려면 `ade explore https://example.com --profile test --max-ai 1 --max-actions 2` 실행 후 `run.aiCalls`, `diagnostics`와 `origin: "inference"`인 주장을 함께 확인하세요.
 
 설계 기준과 확장 계획은 [아키텍처 원본](docs/architecture.html), 기술 선택과 9개 패턴, 지원 범위 차이는 [구현 기록](docs/implementation.md)에 정리했습니다.
 

@@ -19,13 +19,14 @@ export function permitted(text: string, limit: number): boolean {
 
 const { id, kind, name, role, context } = actionSchema.unwrap().shape;
 const candidate = z.object({ id, name, role, context, kind });
-const feature = z.object({ id, name });
+const feature = z.object({ id, name, context: context.optional() });
 const requestSchema = z.object({
     serviceId: id,
     stateId: id,
     candidates: z.array(candidate).max(50),
     knownFeatures: z.array(feature).max(50),
     changes: z.array(z.string().max(4096)).max(8),
+    goal: z.string().max(4096).optional(),
 });
 
 // Keep landmark types for disambiguation. Row text may identify an individual.
@@ -38,6 +39,14 @@ function landmarks(context: string): string {
         .flatMap((part) => landmark.exec(part)?.[0] ?? [])
         .join(' / ');
 }
+const record = /^(?:article|li|listitem|row|tr)\b/u;
+const plain =
+    /^(?:view|open|show|details?|more|edit|update|rename|delete|remove|add|create|complete|done|close|cancel|move|save|select|expand|collapse|copy|download|상세|상세 보기|보기|열기|닫기|수정|편집|변경|삭제|제거|추가|완료|완료 처리|선택|펼치기|접기|더보기|복사|다운로드|저장|취소|확인)$/iu;
+// Records list people and their data, and a control often carries the name of its record.
+function impersonal(control: { readonly name: string; readonly context?: string | undefined }) {
+    const inside = control.context?.split(' / ').some((part) => record.test(part)) === true;
+    return !inside || plain.test(control.name.trim());
+}
 function changeTypes(change: string): string[] {
     const types = ['이동', '+', '−', '대화상자', '화면 문구 변경', '컨트롤 상태 변경'];
     const parts = change.split(' · ');
@@ -46,13 +55,18 @@ function changeTypes(change: string): string[] {
 export function redact(input: AnalysisInput): AnalysisInput {
     const request = requestSchema.safeParse(input);
     if (!request.success) throw new Error('INVALID_MODEL_INPUT');
-    const { serviceId, stateId, candidates, knownFeatures, changes } = request.data;
-    const safe = candidates.filter((c) => permitted(c.name, 100) && permitted(c.role, 32));
+    const { serviceId, stateId, candidates, knownFeatures, changes, goal } = request.data;
+    const safe = candidates.filter(
+        (c) => permitted(c.name, 100) && permitted(c.role, 32) && impersonal(c)
+    );
     return {
         serviceId,
         stateId,
         candidates: safe.map((c) => ({ ...c, context: landmarks(c.context) })),
-        knownFeatures: knownFeatures.filter((f) => permitted(f.name, 100)),
+        knownFeatures: knownFeatures
+            .filter((f) => permitted(f.name, 100) && impersonal(f))
+            .map((f) => ({ id: f.id, name: f.name })),
         changes: [...new Set(changes.flatMap((change) => changeTypes(change)))],
+        ...(goal !== undefined && permitted(goal, 200) ? { goal } : {}),
     };
 }

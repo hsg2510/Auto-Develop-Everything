@@ -8,14 +8,13 @@ import type {
     UIState,
 } from '@ade/contracts';
 import { Claims } from './claims.js';
-import { category, type Control } from './identity.js';
+import { category, describe, type Control } from './identity.js';
+import type { FeatureMemento } from './memento.js';
 
 type Check = FeatureRecord['checks'][number];
-type Details = Pick<
+type Sets = Pick<
     FeatureRecord,
-    | 'aliases'
     | 'constraints'
-    | 'expectedEffects'
     | 'preconditions'
     | 'inputs'
     | 'paths'
@@ -38,6 +37,15 @@ function addAll(target: Set<string>, values: readonly string[]): void {
     for (const value of values) if (value.trim() !== '') target.add(value.slice(0, 4096));
 }
 
+type Profile = Pick<
+    FeatureMemento,
+    'id' | 'digest' | 'origin' | 'name' | 'context' | 'description' | 'category'
+>;
+type Outcome = FeatureMemento['outcomes'][number];
+function outcomeKey({ from, to, actionId, effect }: Outcome): string {
+    return JSON.stringify([from, actionId, to, effect]);
+}
+
 export class Feature {
     readonly #claims: Claims;
     readonly #aliases = new Set<string>();
@@ -54,28 +62,94 @@ export class Feature {
     readonly #sideEffects = new Set<string>();
     readonly #evidence = new Set<string>();
     readonly #observations = new Map<string, readonly string[]>();
-    readonly #replayKeys = new Set<string>();
-    readonly name: string;
-    readonly context: string;
-    readonly #description: string;
-    readonly #category: string;
+    readonly #outcomes = new Map<string, Outcome>();
+    readonly #roles = new Set<string>();
+    readonly #profile: Profile;
 
-    constructor(
-        readonly id: string,
-        action: ActionSpec
-    ) {
-        this.name = action.name || action.role || action.kind;
-        this.context = action.context;
-        this.#description = [this.context, this.name, action.role]
-            .filter(Boolean)
-            .join(' · ')
-            .slice(0, 4096);
-        this.#category = category(action);
-        this.#claims = new Claims(id);
+    private constructor(profile: Profile, claims = new Claims(profile.id)) {
+        this.#profile = profile;
+        this.#claims = claims;
     }
 
-    discover(state: UIState, control: Control): void {
-        const { action, operations } = control;
+    static create(
+        { id, digest, origin }: Pick<Profile, 'id' | 'digest' | 'origin'>,
+        { action, context }: Control
+    ): Feature {
+        const name = action.name || action.role || action.kind;
+        return new Feature({
+            id,
+            digest,
+            origin,
+            name,
+            context,
+            description: describe({ action, context }),
+            category: category(action),
+        });
+    }
+
+    static restore(saved: FeatureMemento): Feature {
+        const { id, digest, origin, name, context, description, category } = saved;
+        const feature = new Feature(
+            { id, digest, origin, name, context, description, category },
+            Claims.restore(id, saved.claims)
+        );
+        feature.#fill(saved);
+        for (const path of saved.paths) feature.#path(path);
+        feature.#checks.push(...saved.checks);
+        for (const { claimId, ...proposal } of saved.proposals)
+            feature.#proposals.set(claimId, proposal);
+        for (const { attemptId, evidenceIds } of saved.observations)
+            feature.#observations.set(attemptId, evidenceIds);
+        for (const outcome of saved.outcomes) feature.#outcomes.set(outcomeKey(outcome), outcome);
+        return feature;
+    }
+
+    #fill(saved: FeatureMemento): void {
+        const sets: readonly (readonly [Set<string>, readonly string[]])[] = [
+            [this.#aliases, saved.aliases],
+            [this.#actions, saved.actionIds],
+            [this.#preparatory, saved.preparatoryIds],
+            [this.#states, saved.stateIds],
+            [this.#preconditions, saved.preconditions],
+            [this.#inputs, saved.inputs],
+            [this.#constraints, saved.constraints],
+            [this.#observed, saved.observedEffects],
+            [this.#sideEffects, saved.sideEffects],
+            [this.#evidence, saved.evidenceIds],
+            [this.#roles, saved.roles],
+        ];
+        for (const [target, values] of sets) for (const value of values) target.add(value);
+    }
+
+    get id(): string {
+        return this.#profile.id;
+    }
+
+    get name(): string {
+        return this.#profile.name;
+    }
+
+    memento(): FeatureMemento {
+        return {
+            ...this.#profile,
+            ...this.#sets(),
+            aliases: [...this.#aliases],
+            roles: [...this.#roles],
+            preparatoryIds: [...this.#preparatory],
+            claims: this.#claims.snapshot(),
+            checks: this.#checks.map((check) => ({ ...check })),
+            proposals: [...this.#proposals].map(([claimId, item]) => ({ ...item, claimId })),
+            observations: [...this.#observations].map(([attemptId, evidenceIds]) => ({
+                attemptId,
+                evidenceIds: [...evidenceIds],
+            })),
+            outcomes: [...this.#outcomes.values()].map((outcome) => ({ ...outcome })),
+        };
+    }
+
+    discover(state: UIState, control: Control, role: string): void {
+        const { action, context, operations } = control;
+        this.#roles.add(role);
         this.#states.add(state.id);
         this.#path(state.path);
         addAll(this.#evidence, state.evidenceIds);
@@ -87,8 +161,7 @@ export class Feature {
             origin: 'browser',
             attemptId: null,
             statement:
-                [action.context, action.role, action.name].filter(Boolean).join(' · ') ||
-                action.kind,
+                [context, action.role, action.name].filter(Boolean).join(' · ') || action.kind,
             evidenceIds: state.evidenceIds,
         });
     }
@@ -138,10 +211,11 @@ export class Feature {
         this.#claims.add({ ...basis, level: 'Observed', statement: edge.effect });
         if (['create', 'update', 'delete', 'external'].includes(attempt.effect))
             this.#sideEffects.add(attempt.effect + ' (서버 반영 미확인)');
-        const key = JSON.stringify([edge.from, edge.actionId, edge.to, edge.effect]);
-        if (attempt.kind === 'replay' && this.#replayKeys.has(key))
-            this.#claims.add({ ...basis, level: 'Reproduced', statement: edge.effect });
-        this.#replayKeys.add(key);
+        const { from, to, actionId, effect } = edge;
+        const key = outcomeKey(edge);
+        if (attempt.kind === 'replay' && this.#outcomes.has(key))
+            this.#claims.add({ ...basis, level: 'Reproduced', statement: effect });
+        this.#outcomes.set(key, { from, to, actionId, effect });
     }
 
     verify(check: Check): void {
@@ -175,21 +249,13 @@ export class Feature {
         this.#paths.set(JSON.stringify(ids), [...ids]);
     }
 
-    #details(): Details {
-        const aliases = new Set(this.#aliases);
-        const expected = new Set<string>();
-        for (const proposal of this.#proposals.values()) {
-            if (proposal.name !== this.name) addAll(aliases, [proposal.name]);
-            addAll(expected, [proposal.expectedEffect]);
-        }
+    #sets(): Sets {
         return {
-            aliases: [...aliases],
             actionIds: [...this.#actions],
             stateIds: [...this.#states],
             preconditions: [...this.#preconditions],
             inputs: [...this.#inputs],
             constraints: [...this.#constraints],
-            expectedEffects: [...expected],
             observedEffects: [...this.#observed],
             sideEffects: [...this.#sideEffects],
             evidenceIds: [...this.#evidence],
@@ -197,23 +263,37 @@ export class Feature {
         };
     }
 
-    snapshot(): FeatureRecord {
+    #hypotheses(): Pick<FeatureRecord, 'aliases' | 'expectedEffects'> {
+        const aliases = new Set(this.#aliases);
+        const expected = new Set<string>();
+        for (const proposal of this.#proposals.values()) {
+            if (proposal.name !== this.name) addAll(aliases, [proposal.name]);
+            addAll(expected, [proposal.expectedEffect]);
+        }
+        return { aliases: [...aliases], expectedEffects: [...expected] };
+    }
+
+    /** Roles are reported only when the run observed the service in more than one. */
+    snapshot(withRoles: boolean): FeatureRecord {
         const levels = this.#claims.levels();
         const latest = [...this.#proposals.values()].findLast(
             (item) => item.category.trim() !== ''
         );
+        const { id, name, context, category, description } = this.#profile;
         return {
-            id: this.id,
-            name: this.name,
-            context: this.context,
-            category: latest?.category ?? this.#category,
-            description: this.#description,
+            id,
+            name,
+            context,
+            category: latest?.category ?? category,
+            description,
             levels,
             verdict: this.#checks.at(-1)?.verdict ?? 'UNCHECKED',
             confidence: confidence(levels),
             claims: this.#claims.snapshot(),
             checks: this.#checks.map((check) => ({ ...check })),
-            ...this.#details(),
+            ...this.#hypotheses(),
+            ...this.#sets(),
+            ...(withRoles ? { roles: [...this.#roles] } : {}),
         };
     }
 }

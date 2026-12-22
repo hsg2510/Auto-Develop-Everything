@@ -18,6 +18,8 @@
         "@ade/playwright-adapter": "workspace:*",
         "@ade/codex-cli": "workspace:*",
         "@ade/reporting": "workspace:*",
-        "@ade/analysis": "workspace:*"
+        "@ade/analysis": "workspace:*",
+        "@ade/skydive": "workspace:*",
+        "@ade/contracts": "workspace:*"
     }
 }

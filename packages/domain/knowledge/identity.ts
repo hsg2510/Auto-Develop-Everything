@@ -1,15 +1,53 @@
+import { createHash } from 'node:crypto';
 import type { ActionSpec, UIState } from '@ade/contracts';
+import { addressesRecord, recordPlace, type RecordPlace } from './records.js';
 
 export interface Control {
     readonly key: string;
     readonly target: string;
+    /** Decides the feature ID when this control is the first one with its target. */
+    readonly origin: string;
+    /** Equals the context of the action, except that labels of records are left out. */
+    readonly context: string;
     readonly action: ActionSpec;
     readonly operations: readonly ActionSpec[];
 }
+/** Operations on one visible control. `key` is shared by the same control of other records. */
+interface Group {
+    readonly key: string;
+    readonly place: RecordPlace | undefined;
+    readonly operations: ActionSpec[];
+}
 
-function contextualId(state: UIState, action: ActionSpec): string {
-    const page = action.role === 'link' && action.href !== undefined ? action.href : state.template;
-    return JSON.stringify([page, action.context, action.role, action.name, action.href]);
+// Controls in the frame around the content, such as a logout button, repeat on every page.
+const frame = /^(?:header|footer|banner|contentinfo|nav|navigation)(?: |$)/iu;
+
+export function sha256(...parts: readonly string[]): string {
+    const hash = createHash('sha256');
+    for (const part of parts) hash.update(part);
+    return hash.digest('hex');
+}
+/** What a feature says about itself before anything was observed. */
+export function describe({ action, context }: Pick<Control, 'action' | 'context'>): string {
+    const name = action.name || action.role || action.kind;
+    return [context, name, action.role].filter(Boolean).join(' · ').slice(0, 4096);
+}
+/** Controls of the frame with the same description are one feature on all pages. */
+export function frameTarget(description: string): string {
+    return JSON.stringify(['frame', description]);
+}
+/** Whether a control sits in the frame that every page repeats around its content. */
+export function framed(context: string): boolean {
+    return frame.test(context);
+}
+function contextualId(
+    state: UIState,
+    action: ActionSpec,
+    context: string,
+    href: string | undefined
+): string {
+    const page = action.role === 'link' && href !== undefined ? href : state.template;
+    return JSON.stringify([page, context, action.role, action.name, href]);
 }
 
 function destination(action: ActionSpec, key: string): string {
@@ -30,21 +68,42 @@ function primary(action: ActionSpec): boolean {
     return action.kind === 'click' || action.kind === 'fill';
 }
 
-function identify(key: string, operations: ActionSpec[]): Control[] {
+// Action IDs differ between records. The position among equal controls of a row does not.
+function ordinal(operations: readonly ActionSpec[], action: ActionSpec): string {
+    const equal = operations.filter((o) => o.kind === action.kind && o.key === action.key);
+    return [action.kind, action.key ?? '', String(equal.indexOf(action))].join(':');
+}
+
+function targetOf(action: ActionSpec, place: RecordPlace | undefined, identity: string): string {
+    const context = place?.context ?? action.context;
+    if (action.href === undefined && framed(context))
+        return frameTarget(describe({ action, context }));
+    return addressesRecord(action, place) ? identity : destination(action, identity);
+}
+
+function identify({ key, place, operations }: Group): Control[] {
     const main = operations.filter((a) => primary(a));
     // When several primary controls have the same label, a shortcut cannot be
-    // attributed to any one of them solely by position.
-    const anchors = main.length > 1 ? operations : [main[0] ?? operations[0]];
+    // attributed to any one of them solely by position. Unnamed rows are the exception:
+    // their equal controls are taken as one control repeated per record.
+    const split = main.length > 1 && place?.label !== '';
+    const anchors = split ? operations : [main[0] ?? operations[0]];
     return anchors.flatMap((action) => {
         if (!action) return [];
-        const identity =
-            primary(action) || main.length > 1 ? JSON.stringify([key, action.id]) : key;
+        const own = place === undefined ? action.id : ordinal(operations, action);
+        const identity = primary(action) || split ? JSON.stringify([key, own]) : key;
+        // Equal controls side by side differ only by position, which another page can change.
+        const apart = split && action.href === undefined;
+        const target = apart ? identity : targetOf(action, place, identity);
         return [
             {
                 key: identity,
-                target: destination(action, identity),
+                target,
+                // Frame controls keep the ID they had when every page counted separately.
+                origin: action.href === undefined ? identity : target,
+                context: place?.context ?? action.context,
                 action,
-                operations: main.length > 1 ? [action] : operations,
+                operations: split ? [action] : operations,
             },
         ];
     });
@@ -86,15 +145,18 @@ export function supportingAction(action: ActionSpec): boolean {
 }
 
 export function controls(state: UIState): readonly Control[] {
-    const groups = new Map<string, ActionSpec[]>();
+    const groups = new Map<string, Group>();
     for (const action of state.observation.actions) {
         if (supportingAction(action)) continue;
-        const key = contextualId(state, action);
-        const group = groups.get(key) ?? [];
-        group.push(action);
-        groups.set(key, group);
+        const place = recordPlace(action.context);
+        const href = addressesRecord(action, place) ? undefined : action.href;
+        const visible = contextualId(state, action, action.context, href);
+        const key = place ? contextualId(state, action, place.context, href) : visible;
+        const group = groups.get(visible) ?? { key, place, operations: [] };
+        group.operations.push(action);
+        groups.set(visible, group);
     }
-    return workflows([...groups].flatMap(([key, operations]) => identify(key, operations)));
+    return workflows([...groups.values()].flatMap((group) => identify(group)));
 }
 
 export function category(action: ActionSpec): string {

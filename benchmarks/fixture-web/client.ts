@@ -86,7 +86,7 @@ async function save(title: string) {
     announce('일정을 저장했습니다.');
 }
 function forms() {
-    const form = document.querySelector('form');
+    const form = document.querySelector('main form');
     if (!form) return;
     const field = form.querySelector('input');
     const submit = form.querySelector('button');

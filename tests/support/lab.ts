@@ -1,0 +1,147 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import type {
+    Decision,
+    ExploreRequest,
+    Receipt,
+    ReportView,
+    ResumeRequest,
+    RunSummary,
+} from '@ade/contracts';
+import { FileSystemAdapter } from '@ade/filesystem';
+import { ReportBundleRenderer } from '@ade/reporting';
+import { SQLiteRunStoreAdapter } from '@ade/sqlite';
+import {
+    BuildReportHandler,
+    ResolveRequestHandler,
+    ResumeExplorationHandler,
+    RunContinuation,
+    RunInspector,
+    RunOwnership,
+    StartExplorationHandler,
+    StopExplorationHandler,
+    type RunDependencies,
+} from '@ade/use-cases';
+import { FakeSite, origin } from './site.js';
+
+type Probe = NonNullable<RunDependencies['probe']>;
+export interface ProcessOptions {
+    readonly probe?: Probe;
+    readonly leaseMs?: number;
+    readonly now?: () => number;
+    readonly model?: RunDependencies['model'];
+}
+/** One explorer process. After `kill` nothing it still does can reach the disk or the site. */
+export class FakeProcess {
+    readonly store: SQLiteRunStoreAdapter;
+    readonly #start: StartExplorationHandler;
+    readonly #resume: ResumeExplorationHandler;
+    readonly #stop: StopExplorationHandler;
+    readonly #resolve: ResolveRequestHandler;
+    readonly #inspector: RunInspector;
+    #dead = false;
+
+    constructor(
+        readonly id: string,
+        private readonly lab: Lab,
+        options: ProcessOptions
+    ) {
+        this.store = new SQLiteRunStoreAdapter(lab.root);
+        const store = this.#mortal(this.store);
+        const files = new FileSystemAdapter(lab.root);
+        const clock = { now: options.now ?? (() => Date.now()) };
+        const deps: RunDependencies = {
+            store,
+            files,
+            clock,
+            control: store,
+            model: options.model ?? { propose: () => Promise.reject(new Error('No model')) },
+            observers: [],
+            sessions: lab.site.sessionPort(),
+            browser: () => this.#mortal(lab.site.browser()),
+            leaseMs: options.leaseMs,
+            probe: options.probe,
+        };
+        const guard = { check: () => Promise.resolve() };
+        const gone = (other: string) => lab.dead.has(other);
+        const ownership = new RunOwnership(store, { id, gone }, clock);
+        const report = new BuildReportHandler(store, files, new ReportBundleRenderer());
+        const inspector = new RunInspector(store, store, ownership);
+        const continuation = new RunContinuation(deps, guard, ownership);
+        const shared = { control: store, ownership, inspector, continuation, report, clock };
+        this.#inspector = inspector;
+        this.#start = new StartExplorationHandler(deps, guard, ownership, report);
+        this.#resume = new ResumeExplorationHandler(shared);
+        this.#stop = new StopExplorationHandler(shared);
+        this.#resolve = new ResolveRequestHandler(shared);
+    }
+    #mortal<T extends object>(target: T): T {
+        return new Proxy(target, {
+            get: (object, key) => {
+                const value: unknown = Reflect.get(object, key, object);
+                if (typeof value !== 'function') return value;
+                return (...args: unknown[]): unknown => {
+                    if (this.#dead) throw new Error('Process is gone');
+                    return Reflect.apply(value, object, args);
+                };
+            },
+        });
+    }
+    kill(): never {
+        this.#dead = true;
+        this.lab.dead.add(this.id);
+        throw new Error('Killed');
+    }
+    explore(request: Partial<ExploreRequest> = {}, signal?: AbortSignal): Promise<Receipt> {
+        return this.#start.execute({ ...defaults, ...request }, signal);
+    }
+    resume(request: ResumeRequest): Promise<Receipt> {
+        return this.#resume.execute(request);
+    }
+    stop(runId: string, how: 'pause' | 'cancel'): Promise<RunSummary> {
+        return this.#stop.execute(runId, how);
+    }
+    resolve(requestId: string, decision: Decision): Promise<RunSummary> {
+        return this.#resolve.execute(requestId, decision);
+    }
+    requests(runId: string): RunSummary {
+        return this.#inspector.execute(runId);
+    }
+    view({ serviceId, runId }: Pick<Receipt, 'serviceId' | 'runId'>): ReportView {
+        return this.store.load(serviceId, runId);
+    }
+}
+const defaults: ExploreRequest = {
+    url: origin + '/',
+    serviceId: 'shop',
+    environment: 'sandbox',
+    isolated: true,
+    allow: ['input', 'create', 'update', 'delete'],
+    ai: false,
+    profile: 'test',
+    maxActions: 250,
+    login: { role: 'member', account: 'primary', policy: 'auto' },
+};
+
+/** A data directory and a site that several processes use one after the other or together. */
+export class Lab {
+    readonly dead = new Set<string>();
+    readonly #processes: FakeProcess[] = [];
+    private constructor(
+        readonly root: string,
+        readonly site: FakeSite
+    ) {}
+    static async create(): Promise<Lab> {
+        return new Lab(await mkdtemp(path.join(tmpdir(), 'ade-lab-')), new FakeSite());
+    }
+    process(options: ProcessOptions = {}): FakeProcess {
+        const item = new FakeProcess('p' + String(this.#processes.length + 1), this, options);
+        this.#processes.push(item);
+        return item;
+    }
+    async [Symbol.asyncDispose](): Promise<void> {
+        for (const { store } of this.#processes) store.close();
+        await rm(this.root, { recursive: true, force: true });
+    }
+}

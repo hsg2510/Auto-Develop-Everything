@@ -1,0 +1,382 @@
+import { randomUUID } from 'node:crypto';
+import {
+    observationSchema,
+    type ActionSpec,
+    type Analysis,
+    type Attempt,
+    type InputChoice,
+    type LedgerChange,
+    type Lease,
+    type Observation,
+    type Settlement,
+    type Step,
+    type UIState,
+} from '@ade/contracts';
+import { ExplorationAction, Service, type Decision } from '@ade/exploration';
+import type { BrowserPort, DispatchResult, MarkerReading } from '@ade/ports';
+import type { Analyst } from './analyst.js';
+import { CommandExecutor } from './command.js';
+import type { RunJournal } from './journal.js';
+import { isMutation } from './scheduler.js';
+import { difference } from './state.js';
+
+export interface Position {
+    readonly state: UIState;
+    readonly path: readonly Step[];
+    readonly role: string;
+}
+/** Everything known at the moment a control is about to be used. */
+export interface Moment extends Position {
+    readonly action: ActionSpec;
+    readonly effect: Attempt['effect'];
+    readonly kind: Attempt['kind'];
+}
+export interface Seen {
+    readonly state: UIState;
+    readonly path: readonly Step[];
+    readonly attempt: Attempt;
+    readonly analysis: Analysis | null;
+}
+export interface ActionRules {
+    // A reason keeps the control unused. Undefined lets it pass.
+    refuse(moment: Moment): string | undefined;
+    input(moment: Moment): InputChoice | undefined;
+    marker(moment: Moment): string | undefined;
+    // Follow-up records that belong to the same commit as the observation.
+    examine(seen: Seen): readonly LedgerChange[];
+}
+export type Outcome =
+    | { readonly status: 'done'; readonly attempt: Attempt; readonly after: Position }
+    // `settled` tells whether the task already left the queue together with the attempt.
+    | { readonly status: 'held'; readonly reason: string; readonly settled: boolean }
+    | { readonly status: 'lost'; readonly settled: boolean }
+    // The change may have reached the service. Nothing is committed until it has been looked up.
+    | {
+          readonly status: 'uncertain';
+          readonly reason: string;
+          readonly attempt: Attempt;
+          readonly path: readonly Step[];
+      };
+export interface How {
+    readonly kind: Attempt['kind'];
+    readonly input?: InputChoice | undefined;
+    readonly lease?: Lease | undefined;
+    // Task that leaves the queue together with this attempt.
+    readonly settles?: string | undefined;
+    readonly goal?: string | undefined;
+    // Continue on a changed screen as long as the control is still there.
+    readonly tolerant?: boolean | undefined;
+    readonly extra?: ((after: UIState, attempt: Attempt) => readonly LedgerChange[]) | undefined;
+}
+type Settle = Settlement['outcome'];
+interface Issued {
+    readonly attempt: Attempt;
+    readonly how: How;
+    readonly role: string;
+    readonly before?: Position;
+}
+// The adapter compares the page with this reading once more before it acts.
+const RECENT_MS = 1000;
+const held = (reason: string, settled = false): Outcome => ({ status: 'held', reason, settled });
+
+/** Drives one browser. All progress goes through the journal before the next step starts. */
+export class Navigator {
+    readonly #service: Service;
+    readonly #commands: CommandExecutor;
+    #position: Position | undefined;
+    #session: string | undefined;
+    #seenAt = 0;
+    // Controls whose page changed at the last moment. They get one more chance.
+    readonly #missed = new Set<string>();
+    constructor(
+        readonly id: string,
+        private readonly browser: BrowserPort,
+        private readonly journal: RunJournal,
+        private readonly rules: ActionRules,
+        private readonly analyst: Analyst
+    ) {
+        const { record, runtime } = journal;
+        this.#service = new Service(record.plan.scope);
+        this.#commands = new CommandExecutor(browser, runtime.clock, {
+            evaluate: (action, o): Decision => record.policy.evaluate(action, o),
+        });
+    }
+    get position(): Position | undefined {
+        return this.#position;
+    }
+    /** The session that the open page was started with. */
+    get session(): string | undefined {
+        return this.#session;
+    }
+    /** The page may be anywhere after a refused result. The next task starts from the seed. */
+    forget(): void {
+        this.#position = undefined;
+    }
+    async close(): Promise<void> {
+        this.#position = undefined;
+        await this.browser.close();
+    }
+    async locate(marker: string): Promise<MarkerReading> {
+        return this.browser.locate(marker);
+    }
+
+    /** Starts a clean context in the role. Only a verified session can open another role. */
+    async open(role: string, how: How): Promise<Outcome> {
+        const { record } = this.journal;
+        const session = record.autonomy.session(role);
+        const { scope, url } = record.plan;
+        if (role !== scope.role && !session) return held('login-required');
+        const attempt = this.journal.reserve(
+            this.#intent(how, { actionId: 'seed', from: null, effect: 'read', role }),
+            how.lease
+        );
+        if (!attempt) return held('budget');
+        this.#position = undefined;
+        const ref = role === scope.role ? undefined : session;
+        this.#session = ref?.id;
+        const result = await this.#commands.open(attempt, () =>
+            this.browser.open(url, record.scope, ref && { id: ref.id, role })
+        );
+        this.journal.runtime.probe?.('dispatched', attempt);
+        return this.#conclude(result, { attempt, how, role });
+    }
+    #intent(
+        how: How,
+        target: Pick<Attempt, 'actionId' | 'from' | 'effect'> & { role: string }
+    ): Attempt {
+        const { role, ...rest } = target;
+        const { record } = this.journal;
+        const known = target.from !== null && record.map.featureId(target.from, target.actionId);
+        return {
+            ...rest,
+            id: 'a-' + randomUUID(),
+            kind: how.kind,
+            featureId: known === false ? null : known,
+            startedAt: this.journal.now,
+            status: 'Dispatching',
+            reason: null,
+            evidenceIds: [],
+            // A lookup runs while the change it checks is still open, so it needs its own lane.
+            workerId: how.kind === 'reconcile' ? this.id + '-check' : this.id,
+            ...(how.lease ? { epoch: how.lease.epoch } : {}),
+            ...(role === record.plan.scope.role ? {} : { role }),
+        };
+    }
+
+    /** Replays a path from the seed. Steps that change data are refused before anything opens. */
+    async travel(
+        role: string,
+        path: readonly Step[],
+        lease?: Lease,
+        purpose: 'replay' | 'reconcile' = 'replay'
+    ): Promise<Outcome> {
+        if (path.some((step) => isMutation(step.effect))) return held('restore-unavailable');
+        const kind = purpose === 'replay' ? 'restore' : purpose;
+        let outcome = await this.open(role, { kind, lease });
+        for (const step of path) {
+            if (outcome.status !== 'done') return outcome;
+            const how = { kind: purpose, input: step.input, lease, tolerant: true } as const;
+            outcome = await this.act(step.actionId, how);
+        }
+        return outcome;
+    }
+    /** Reaches exactly the given state, or reports why the way there no longer exists. */
+    async restore(
+        target: { stateId: string; path: readonly Step[]; role: string },
+        lease?: Lease
+    ): Promise<Outcome | undefined> {
+        if (this.#position?.state.id === target.stateId) return undefined;
+        const outcome = await this.travel(target.role, target.path, lease);
+        if (outcome.status === 'lost') return outcome;
+        return this.#position?.state.id === target.stateId
+            ? undefined
+            : held('restore-unavailable');
+    }
+
+    async act(actionId: string, how: How): Promise<Outcome> {
+        const ready = await this.#prepare(actionId, how);
+        if (!('action' in ready)) return ready;
+        const { action, ...before } = ready;
+        const decision = this.journal.record.policy.evaluate(action, before.state.observation);
+        if (decision.kind !== 'Allow') return held(decision.reason);
+        const moment = { ...before, action, effect: decision.effect, kind: how.kind };
+        const refusal = this.rules.refuse(moment);
+        if (refusal !== undefined) return held(refusal);
+        const attempt = this.journal.reserve(this.#plan(moment, how), how.lease);
+        if (!attempt) return held('budget');
+        const result = await this.#commands.dispatchOnce(attempt, before.state, action);
+        this.journal.runtime.probe?.('dispatched', attempt);
+        return this.#conclude(result, { attempt, how, role: before.role, before });
+    }
+    #plan(moment: Moment, how: How): Attempt {
+        const { action, effect, role, state } = moment;
+        const input = how.input ?? (action.kind === 'fill' ? this.rules.input(moment) : undefined);
+        const marker = this.rules.marker(moment);
+        return {
+            ...this.#intent(how, { actionId: action.id, from: state.id, effect, role }),
+            ...(input === undefined ? {} : { input }),
+            ...(marker === undefined ? {} : { marker }),
+        };
+    }
+    /** Re-reads the page, so the decision is about what is visible now. */
+    async #prepare(
+        actionId: string,
+        how: How
+    ): Promise<Outcome | (Position & { action: ActionSpec })> {
+        const position = this.#position;
+        if (!position) return held('state-mismatch');
+        const recent = this.journal.now - this.#seenAt < RECENT_MS;
+        const o = recent ? position.state.observation : await this.#observe();
+        if (!o) {
+            this.#position = undefined;
+            return held('state-changed');
+        }
+        if (this.#signedOut(o, position.role)) return this.#lose();
+        let state: UIState = { ...position.state, observation: o };
+        if (this.journal.record.states.identify(o, position.role) !== position.state.id) {
+            state = await this.#replan(o, position, how.lease);
+            if (how.tolerant !== true) return held('state-changed');
+        }
+        if (!o.actions.some((a) => a.id === actionId)) return held('control-missing');
+        return { ...position, state, action: ExplorationAction.bind(actionId, state) };
+    }
+    #lose(): Outcome {
+        this.#position = undefined;
+        return { status: 'lost', settled: false };
+    }
+    #signedOut({ access }: Observation, role: string): boolean {
+        if (role === this.journal.record.plan.scope.role) return false;
+        return access?.kind === 'login-required' || access?.kind === 'anonymous';
+    }
+    async #observe(): Promise<Observation | undefined> {
+        try {
+            const observation = observationSchema.parse(await this.browser.observe());
+            this.#seenAt = this.journal.now;
+            if (this.#service.contains(observation.url)) return observation;
+        } catch {
+            this.journal.record.warn('observation-failed');
+        }
+        return undefined;
+    }
+    // A late UI change is an independent observation. Do not invent an action or a transition.
+    async #replan(o: Observation, { path, role }: Position, lease?: Lease): Promise<UIState> {
+        const { record } = this.journal;
+        const fresh = record.states.get(record.states.identify(o, role)) === undefined;
+        const evidence = await this.journal.capture(o, fresh ? this.browser : undefined);
+        const refs = evidence.map((e) => e.id);
+        const state = record.states.describe(
+            o,
+            path.map((s) => s.actionId),
+            refs,
+            role
+        );
+        record.warn('state-changed');
+        const change = {
+            type: 'observed',
+            attempt: null,
+            role,
+            path,
+            before: null,
+            beforeEvidenceIds: [],
+            observation: o,
+            evidence,
+            analysis: null,
+            settles: null,
+        } as const;
+        await this.journal.commit('ObservationRecorded', [change], lease);
+        this.#position = { state, path, role };
+        return state;
+    }
+
+    async #conclude(result: DispatchResult, issued: Issued): Promise<Outcome> {
+        if (result.status === 'rejected' && result.reason === 'session-unavailable') {
+            await this.#fail(issued, 'Rejected', result.reason, 'requeued');
+            return { status: 'lost', settled: issued.how.settles !== undefined };
+        }
+        if (result.status !== 'sent') {
+            const status = result.status === 'unknown' ? 'Unknown' : 'Rejected';
+            return this.#fail(issued, status, result.reason, this.#verdict(issued, result.reason));
+        }
+        const o = await this.#observe();
+        if (!o) return this.#fail(issued, 'Unknown', 'observation-failed');
+        if (this.#signedOut(o, issued.role)) {
+            const outcome = await this.#fail(issued, 'Unknown', 'session-expired', 'requeued');
+            return outcome.status === 'held'
+                ? { status: 'lost', settled: outcome.settled }
+                : outcome;
+        }
+        return this.#succeed(issued, o);
+    }
+    #verdict({ attempt }: Issued, reason: string): Settle {
+        if (reason !== 'stale-target' || this.#missed.has(attempt.actionId)) return 'held';
+        this.#missed.add(attempt.actionId);
+        return 'requeued';
+    }
+    async #fail(
+        { attempt, how, before }: Issued,
+        status: 'Unknown' | 'Rejected',
+        reason: string,
+        outcome: Settle = 'held'
+    ): Promise<Outcome> {
+        this.#position = undefined;
+        if (status === 'Unknown' && isMutation(attempt.effect))
+            return { status: 'uncertain', reason, attempt, path: before?.path ?? [] };
+        const settles =
+            how.settles === undefined ? null : { taskKey: how.settles, outcome, reason };
+        const change = {
+            type: 'failed',
+            settles,
+            attempt: { ...attempt, status, reason },
+        } as const;
+        await this.journal.commit('AttemptFinished', [change], how.lease);
+        return held(reason, settles !== null);
+    }
+    async #succeed(issued: Issued, o: Observation): Promise<Outcome> {
+        const { attempt, how, role, before } = issued;
+        const { states } = this.journal.record;
+        const to = states.identify(o, role);
+        const fresh = states.get(to) === undefined;
+        const evidence = await this.journal.capture(o, fresh ? this.browser : undefined);
+        const path = this.#extend(issued, to);
+        const steps = path.map((step) => step.actionId);
+        const ids = evidence.map((e) => e.id);
+        const state = states.describe(o, steps, ids, role);
+        const change = before ? difference(before.state.observation, o) : '';
+        const { goal, lease } = how;
+        const analysis = fresh ? await this.analyst.analyze(state, { change, goal, lease }) : null;
+        const finished: Attempt = { ...attempt, status: 'Observed', evidenceIds: ids };
+        const observed = this.#observed({ ...issued, attempt: finished }, state, path);
+        // Domain records below change before the commit, so the claim must be certain first.
+        if (lease) this.journal.renew(lease);
+        const seen = { state, path, analysis, attempt: finished };
+        const changes = [
+            { ...observed, evidence, analysis },
+            ...(fresh ? this.rules.examine(seen) : []),
+            ...(how.extra?.(state, finished) ?? []),
+        ];
+        await this.journal.commit('ObservationRecorded', changes, lease);
+        const kept = before?.state.id === to ? before.path : path;
+        this.#position = { state, path: kept, role };
+        return { status: 'done', attempt: finished, after: this.#position };
+    }
+    #observed({ attempt, how, role, before }: Issued, state: UIState, path: readonly Step[]) {
+        const { settles: taskKey } = how;
+        const settled = { outcome: 'completed', reason: null } as const;
+        return {
+            type: 'observed',
+            attempt,
+            role,
+            path,
+            before: before?.state.observation ?? null,
+            beforeEvidenceIds: before?.state.evidenceIds ?? [],
+            observation: state.observation,
+            settles: taskKey === undefined ? null : { ...settled, taskKey },
+        } as const;
+    }
+    #extend({ attempt, before }: Issued, to: string): readonly Step[] {
+        if (!before) return [];
+        const { actionId, effect, input } = attempt;
+        const step = { actionId, effect, to, from: before.state.id };
+        return [...before.path, input === undefined ? step : { ...step, input }];
+    }
+}

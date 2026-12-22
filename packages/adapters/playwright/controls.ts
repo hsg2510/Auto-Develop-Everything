@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { Locator } from 'playwright';
 import type { ActionSpec } from '@ade/contracts';
-import { safeRead } from './network.js';
+import { safeRead } from './addresses.js';
 import { clean, confidential, digest, safeUrl } from './privacy.js';
 
 export const nodeSchema = z.object({
@@ -46,6 +46,7 @@ const localSchema = z.object({
 const inputSchema = z.object({
     constraints: z.array(z.string()),
     filled: z.boolean(),
+    invalid: z.boolean(),
     options: z.array(
         z.object({
             label: z.string(),
@@ -57,29 +58,93 @@ const inputSchema = z.object({
 type Local = z.infer<typeof localSchema>;
 type Input = z.infer<typeof inputSchema>;
 
+// Elements that already form a named region keep that meaning.
+const listItem =
+    ':is(li:not([role]),[role=listitem]):not(dialog,section,form,nav,header,aside,article,fieldset,tr)';
+const record = listItem + ',tr,article,[role=row],[role=article]';
+
 // The following functions are serialized by Playwright. Keep them free of host captures.
-function regionOf(el: Element) {
+/** Own text of every enclosing list item, nearest first. Empty for plain menus. */
+function itemLabels(el: Element, items: string) {
+    const controls =
+        'a,button,input,select,textarea,summary,script,style,[role=button],[role=link],[role=menuitem],[role=checkbox],[role=switch]';
+    const ownText = (item: Element) => {
+        // Without another control, a label only names its own checkbox.
+        const separate = item.querySelector('a,button,[role=button],[role=link],[role=menuitem]');
+        const excluded = separate ? controls : controls + ',label';
+        const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
+        const own: string[] = [];
+        while (walker.nextNode()) {
+            const parent = walker.currentNode.parentElement;
+            if (parent?.closest(items) !== item || !parent.checkVisibility()) continue;
+            const control = parent.closest(excluded);
+            if (!control || control === item || !item.contains(control))
+                own.push(walker.currentNode.textContent ?? '');
+        }
+        return own.join(' ').replaceAll(/\s+/g, ' ').trim().slice(0, 100);
+    };
+    const labels: string[] = [];
+    for (
+        let item = el.parentElement?.closest(items) ?? null;
+        item;
+        item = item.parentElement?.closest(items) ?? null
+    ) {
+        const label = ownText(item);
+        labels.push(/\p{L}/u.test(label) ? label : '');
+    }
+    return labels;
+}
+/** Heading or link that names the nearest record. Empty when the control itself is that title. */
+function recordTitle(el: Element, records: string) {
+    const record = el.parentElement?.closest(records);
+    if (!record) return '';
+    const text = (node: Element) => node.textContent.replaceAll(/\s+/g, ' ').trim().slice(0, 100);
+    const titles = ['h1,h2,h3,h4,h5,h6,[role=heading]', 'a,[role=link]'].flatMap((kind) => [
+        ...record.querySelectorAll(kind),
+    ]);
+    const title = titles.find(
+        (node) =>
+            node.parentElement?.closest(records) === record &&
+            node.checkVisibility() &&
+            /\p{L}/u.test(text(node))
+    );
+    return title && !title.contains(el) && !el.contains(title) ? text(title) : '';
+}
+interface RecordNames {
+    readonly items: string;
+    readonly records: string;
+    readonly labels: string[];
+    readonly title: string;
+}
+function regionOf(el: Element, { items, records, labels, title }: RecordNames) {
     const region: string[] = [];
+    const record = el.parentElement?.closest(records);
+    const named = (group: Element) =>
+        group.getAttribute('aria-label') ??
+        group.querySelector(':scope > :is(legend,h1,h2,h3,h4,th,td,[role=heading],[role=cell])')
+            ?.textContent ??
+        group.id;
     let parent = el.parentElement;
     while (parent && region.length < 4) {
         const group = parent.closest(
-            'dialog, section, form, nav, header, aside, article, fieldset, tr, [role=row], [role=dialog], [role=menu], [role=toolbar]'
+            items +
+                ', dialog, section, form, nav, header, aside, article, fieldset, tr, [role=row], [role=dialog], [role=menu], [role=toolbar]'
         );
         if (!group) break;
-        const name =
-            group.getAttribute('aria-label') ??
-            group.querySelector(':scope > :is(legend,h1,h2,h3,h4,th,td,[role=heading],[role=cell])')
-                ?.textContent ??
-            group.id;
-        region.unshift((group.getAttribute('role') ?? group.localName) + ' ' + name.slice(0, 100));
         parent = group.parentElement;
+        const listed = group.matches(items);
+        const own = listed ? (labels.shift() ?? '') : named(group);
+        const name = own.trim() === '' && group === record && title ? title : own;
+        // A menu entry is not a record.
+        if (listed && name === '') continue;
+        region.unshift((group.getAttribute('role') ?? group.localName) + ' ' + name.slice(0, 100));
     }
-    const frame = globalThis.frameElement;
-    if (frame)
-        region.unshift(
-            'frame ' + (frame.getAttribute('title') ?? frame.getAttribute('name') ?? frame.id)
-        );
     return region;
+}
+function frameName() {
+    const frame = globalThis.frameElement;
+    if (!frame) return [];
+    return ['frame ' + (frame.getAttribute('title') ?? frame.getAttribute('name') ?? frame.id)];
 }
 function identity(el: Element) {
     return {
@@ -126,6 +191,9 @@ function fieldInfo(el: Element) {
         el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement
             ? el.value.length > 0
             : el.textContent.length > 0;
+    const checked = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
+    const invalid =
+        filled && checked && (!el.validity.valid || el.getAttribute('aria-invalid') === 'true');
     const options =
         el instanceof HTMLSelectElement
             ? [...el.options].slice(0, 40).map((opt) => ({
@@ -134,7 +202,7 @@ function fieldInfo(el: Element) {
                   disabled: opt.matches(':disabled'),
               }))
             : [];
-    return { constraints, filled, options };
+    return { constraints, filled, invalid, options };
 }
 const clickable = new Set([
     'button',
@@ -151,6 +219,9 @@ const clickable = new Set([
     'combobox',
     'listbox',
 ]);
+// Ends or starts a session. Only the login hand-over may use it.
+const sessionControl =
+    /^(?:log|sign)[\s-]?(?:in|out|off)(?:$|\s+(?:with|to|as|of|using|now)\b)|^(?:.{0,12}\s)?로그(?:인|아웃)(?:하기|하러 가기)?$/i;
 const textRole = new Set(['textbox', 'searchbox', 'spinbutton']);
 function flags(node: AriaNode): Partial<ActionSpec> {
     const checked = node.checked ?? node.pressed;
@@ -178,6 +249,7 @@ function describe(node: AriaNode, dom: Local) {
         ambiguous: false,
         sensitive:
             confidential(signature) ||
+            sessionControl.test(name) ||
             context.includes('[private]') ||
             (dom.href !== '' && !safeRead(dom.href)) ||
             name.includes('[private]') ||
@@ -205,9 +277,16 @@ function bind(target: Locator, dom: Local, spec: Omit<ActionSpec, 'id'>, option?
     const id = 'a_' + digest([context, role, name, kind, href, key, dom.id, dom.name, option]);
     return { action: { ...spec, id }, target, ...(option === undefined ? {} : { option }) };
 }
+// The general filter would take the limits of a date field for a phone number.
+const calendar = new Set(['date', 'datetime-local', 'month', 'week', 'time']);
+const moment =
+    /^(?:min|max)=(?:\d{4}-(?:W\d{2}|\d{2}(?:-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?)?)?)|\d{2}:\d{2}(?::\d{2})?)$/u;
+function cleanRule(rule: string, fieldType: string): string {
+    return calendar.has(fieldType) && moment.test(rule) ? rule : clean(rule);
+}
 function inputs(target: Locator, dom: Local, base: Description, input: Input): Binding[] {
     const fieldType = dom.type || dom.tag;
-    const constraints = input.constraints.map((rule) => clean(rule));
+    const constraints = input.constraints.map((rule) => cleanRule(rule, fieldType));
     const common = { ...base, fieldType, constraints };
     if (dom.tag === 'select') {
         return input.options.map((option) =>
@@ -225,18 +304,27 @@ function inputs(target: Locator, dom: Local, base: Description, input: Input): B
             )
         );
     }
-    const field = { ...common, filled: input.filled };
+    const field = {
+        ...common,
+        filled: input.filled,
+        ...(input.invalid ? { invalid: true } : {}),
+    };
     return [
         bind(target, dom, { ...field, kind: 'fill' }),
         bind(target, dom, { ...field, kind: 'press', key: 'Enter', submit: true }),
     ];
 }
 export async function bindings(target: Locator, node: AriaNode): Promise<Binding[]> {
-    const [info, region, flags] = await Promise.all([
-        target.evaluate(identity, undefined, { timeout: 500 }),
-        target.evaluate(regionOf, undefined, { timeout: 500 }),
-        target.evaluate(interactions, undefined, { timeout: 500 }),
+    const limit = { timeout: 500 };
+    const [info, labels, title, frame, flags] = await Promise.all([
+        target.evaluate(identity, undefined, limit),
+        target.evaluate(itemLabels, listItem, limit),
+        target.evaluate(recordTitle, record, limit),
+        target.evaluate(frameName, undefined, limit),
+        target.evaluate(interactions, undefined, limit),
     ]);
+    const names = { items: listItem, records: record, labels, title };
+    const region = [...frame, ...(await target.evaluate(regionOf, names, limit))];
     const dom = localSchema.parse({ ...info, ...flags, region });
     if (dom.hidden) return [];
     const base = describe(node, dom);

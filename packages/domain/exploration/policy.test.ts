@@ -1,0 +1,208 @@
+import { describe, expect, it } from 'vitest';
+import type { ActionSpec, Effect, Observation, Scope } from '@ade/contracts';
+import { ExecutionPolicy, type OwnershipView } from './index.js';
+
+const mine = 'ade-abcdef-1';
+const foreign = 'ade-zzzzzz-1';
+const ownership: OwnershipView = { owns: (item) => item === mine, markers: () => [mine] };
+const scope: Scope = {
+    serviceId: 'svc',
+    origin: 'https://app.test',
+    environment: 'sandbox',
+    role: 'member',
+    isolated: true,
+    allow: ['read', 'ui', 'input', 'create', 'update', 'delete', 'unknown'],
+    ai: false,
+    screenshots: false,
+    policyVersion: 2,
+};
+const action = (patch: Partial<ActionSpec>): ActionSpec => ({
+    id: 'a',
+    kind: 'click',
+    name: 'Delete',
+    role: 'button',
+    context: 'section Projects',
+    disabled: false,
+    ambiguous: false,
+    sensitive: false,
+    ...patch,
+});
+function observe(spec: ActionSpec, patch: Partial<Observation> = {}): Observation {
+    return {
+        url: scope.origin + '/projects',
+        title: '',
+        revision: 'r',
+        actions: [spec],
+        dialogs: [],
+        headings: [],
+        summary: '',
+        stable: true,
+        network: [],
+        ...patch,
+    };
+}
+interface Setup {
+    readonly scope?: Partial<Scope>;
+    readonly screen?: Partial<Observation>;
+    readonly view?: OwnershipView | null;
+}
+function decide(patch: Partial<ActionSpec>, setup: Setup = {}): string {
+    const spec = action(patch);
+    const view = setup.view === undefined ? ownership : setup.view;
+    const target = { ...scope, ...setup.scope };
+    const policy = view ? new ExecutionPolicy(target, view) : new ExecutionPolicy(target);
+    const decision = policy.evaluate(spec, observe(spec, setup.screen));
+    if (decision.kind !== 'Allow') return decision.reason;
+    return 'Allow ' + decision.effect + (decision.withoutWrite === true ? ' without write' : '');
+}
+const unconfirmed = 'ownership-unconfirmed';
+
+describe('ownership of a record row', () => {
+    const changes: [string, Partial<ActionSpec>, Effect][] = [
+        ['update', { name: '수정' }, 'update'],
+        ['delete', { name: '삭제' }, 'delete'],
+        ['checkbox', { name: 'Done', role: 'checkbox', checked: false }, 'update'],
+        ['unknown effect', { name: '별표' }, 'unknown'],
+    ];
+    it.each(changes)('requires proof for %s', (_name, patch, effect) => {
+        for (const region of ['row', 'tr', 'li', 'listitem', 'article']) {
+            const context = 'section Projects / ' + region + ' ';
+            expect(decide({ ...patch, context: context + mine })).toBe('Allow ' + effect);
+            for (const label of ['Payroll', foreign, mine + ' of ' + foreign, ''])
+                expect(decide({ ...patch, context: (context + label).trim() })).toBe(unconfirmed);
+            expect(decide({ ...patch, context: context + mine }, { view: null })).toBe(unconfirmed);
+        }
+    });
+    it('reads the marker as a whole word', () => {
+        for (const label of [mine + '2', mine + '-old', 'x' + mine, mine.toUpperCase()])
+            expect(decide({ context: 'row ' + label })).toBe(unconfirmed);
+        for (const label of [`"${mine}"`, mine + ', 3 tasks', `[${mine}] Draft`, `작업 ${mine}을`])
+            expect(decide({ context: 'row ' + label })).toBe('Allow delete');
+    });
+    it('accepts no proof from outside the row', () => {
+        const screen = { headings: [mine], dialogs: [mine] };
+        const context = `article ${mine} / row Payroll`;
+        expect(decide({ context }, { screen })).toBe(unconfirmed);
+    });
+    it('still sees the row when its label contains the region separator', () => {
+        for (const name of ['Edit', 'Delete'])
+            expect(decide({ name, context: 'section A / row Sales / Payroll' })).toBe(unconfirmed);
+        expect(decide({ context: `row Sales / ${mine}` })).toBe('Allow delete');
+    });
+    it('leaves reading, creating and typing to the general rules', () => {
+        const context = 'row Payroll';
+        expect(decide({ name: 'Open', context })).toBe('Allow ui');
+        expect(decide({ name: 'Add task', context })).toBe('Allow create');
+        expect(decide({ name: 'Title', kind: 'fill', context })).toBe('Allow input');
+    });
+});
+
+describe('ownership of a deletion outside a row', () => {
+    it('accepts the context, a dialog title or a heading', () => {
+        expect(decide({})).toBe(unconfirmed);
+        expect(decide({ context: 'dialog Delete ' + mine })).toBe('Allow delete');
+        expect(decide({}, { screen: { dialogs: [`Delete ${mine}?`] } })).toBe('Allow delete');
+        const dialogs = [`${mine}을(를) 삭제할까요?`];
+        expect(decide({}, { screen: { dialogs } })).toBe('Allow delete');
+        expect(decide({}, { screen: { headings: ['Projects', mine] } })).toBe('Allow delete');
+        expect(decide({}, { screen: { headings: [mine] }, view: null })).toBe(unconfirmed);
+    });
+    it('lets the closest text decide', () => {
+        const headings = [mine];
+        expect(decide({ context: 'dialog ' + foreign }, { screen: { headings } })).toBe(
+            unconfirmed
+        );
+        expect(decide({}, { screen: { headings, dialogs: [foreign] } })).toBe(unconfirmed);
+        expect(decide({}, { screen: { headings, dialogs: ['Are you sure?'] } })).toBe(
+            'Allow delete'
+        );
+        expect(decide({}, { screen: { headings: [mine, foreign] } })).toBe(unconfirmed);
+    });
+});
+
+it('does not let a heading vouch for one of several equal controls', () => {
+    const spec = action({});
+    const screen = { headings: [mine] };
+    const twin = action({ id: 'b' });
+    const list = { ...screen, actions: [spec, twin] };
+    expect(decide({}, { screen })).toBe('Allow delete');
+    expect(decide({}, { screen: list })).toBe(unconfirmed);
+    // Cards whose labels the observation could not read look like sections of one page.
+    const other = action({ id: 'b', context: 'section project-42' });
+    expect(decide({}, { screen: { ...screen, actions: [spec, other] } })).toBe(unconfirmed);
+    const reading = action({ id: 'b', name: 'Open', context: 'section Members' });
+    expect(decide({}, { screen: { ...screen, actions: [spec, reading] } })).toBe('Allow delete');
+});
+it('lets a dialog vouch for the controls inside it', () => {
+    const context = 'dialog Confirmation';
+    const inside = [action({ context }), action({ context, id: 'b' })];
+    const dialogs = [`Delete ${mine}?`];
+    expect(decide({ context }, { screen: { actions: inside, dialogs } })).toBe('Allow delete');
+    const behind = [action({}), action({ id: 'b' })];
+    expect(decide({}, { screen: { actions: behind, dialogs } })).toBe(unconfirmed);
+});
+it('does not let an outer region vouch for one inside it', () => {
+    const context = `section ${mine} / section Payroll`;
+    const twin = action({ id: 'b', context: `section ${mine}` });
+    expect(decide({ context }, { screen: { actions: [action({ context }), twin] } })).toBe(
+        unconfirmed
+    );
+    expect(decide({ context: `section ${mine} / form Settings` })).toBe('Allow delete');
+});
+
+describe('ownership of an update outside a row', () => {
+    const edit = { name: 'Complete' };
+    it('writes only to a record that is proven to be its own', () => {
+        const unwritten = 'Allow update without write';
+        expect(decide(edit)).toBe(unwritten);
+        expect(decide(edit, { screen: { headings: ['Payroll'] } })).toBe(unwritten);
+        expect(decide(edit, { screen: { dialogs: ['Archive Payroll?'] } })).toBe(unwritten);
+        expect(decide({ ...edit, context: 'row Payroll / form Task' })).toBe(unwritten);
+        expect(decide(edit, { view: null })).toBe(unwritten);
+        expect(decide({ ...edit, context: 'section ' + mine })).toBe('Allow update');
+        expect(decide({ ...edit, context: `row ${mine} / form Task` })).toBe('Allow update');
+        expect(decide(edit, { screen: { headings: [mine] } })).toBe('Allow update');
+        expect(decide(edit, { scope: { policyVersion: 1 } })).toBe('Allow update');
+    });
+});
+
+describe('order and versions', () => {
+    const context = 'row Payroll';
+    it('reports the more basic obstacle first', () => {
+        expect(decide({ context }, { scope: { isolated: false } })).toBe('isolation-required');
+        expect(decide({ context }, { scope: { allow: ['read'] } })).toBe('permission-delete');
+        expect(decide({ context, disabled: true })).toBe('disabled');
+        expect(decide({ context, sensitive: true })).toBe('external-or-sensitive');
+    });
+    it('keeps version 1 decisions, with or without an ownership view', () => {
+        for (const view of [null, ownership])
+            for (const patch of [{ context }, {}, { name: '별표', context }])
+                expect(decide(patch, { scope: { policyVersion: 1 }, view })).toMatch(/^Allow/u);
+    });
+    it('grants ownership no power over a denied effect', () => {
+        expect(decide({ name: 'Share', context: 'row ' + mine })).toBe('external-or-sensitive');
+    });
+});
+
+describe('login entries', () => {
+    it.each([1, 2] as const)('never dispatches one under policy version %i', (policyVersion) => {
+        const labels = [
+            '로그인',
+            'Google로 로그인',
+            'Log in',
+            'Login',
+            'Sign in',
+            'SIGN-IN with SSO',
+        ];
+        for (const name of labels)
+            expect(decide({ name }, { scope: { policyVersion } })).toBe('external-or-sensitive');
+        const link = { name: '내 계정', role: 'link', href: scope.origin + '/login' };
+        expect(decide(link, { scope: { policyVersion } })).toBe('external-or-sensitive');
+    });
+    it('does not mistake similar words for one', () => {
+        for (const name of ['Open catalog index', 'View design insights', '보기 블로그인기글'])
+            expect(decide({ name, expanded: false })).toBe('Allow ui');
+        expect(decide({ name: '로그인 기록', expanded: false })).toBe('Allow ui');
+        expect(decide({ name: 'Login history', expanded: false })).toBe('Allow ui');
+    });
+});

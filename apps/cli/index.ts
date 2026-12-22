@@ -1,8 +1,19 @@
 #!/usr/bin/env node
 import { Command, Option } from 'commander';
 import { createAgent } from '@ade/bootstrap';
-import { requestSchema, type Format, type Receipt, type RunEvent } from '@ade/contracts';
+import {
+    requestSchema,
+    resumeSchema,
+    type Decision,
+    type Format,
+    type Receipt,
+    type RunEvent,
+    type RunSummary,
+} from '@ade/contracts';
 import type { RunObserver } from '@ade/ports';
+import { describeRun, explain } from './messages.js';
+
+type Agent = ReturnType<typeof createAgent>;
 class ProgressObserver implements RunObserver {
     #seq = 0;
     onEvent(event: RunEvent): Promise<void> {
@@ -22,9 +33,19 @@ function formats(value: string): Format[] {
         throw new Error('Invalid format');
     });
 }
+function print(value: unknown): void {
+    process.stdout.write(JSON.stringify(value) + '\n');
+}
 function output(result: Receipt): void {
-    process.stdout.write(JSON.stringify(result) + '\n');
+    print(result);
     if (result.stopReason === 'Failed') process.exitCode = 1;
+    if ((result.openRequests ?? 0) > 0)
+        process.stderr.write(
+            `ade: 사용자 확인이 필요한 항목이 있습니다. ade requests ${result.runId}\n`
+        );
+}
+function show(summary: RunSummary): void {
+    print(describeRun(summary));
 }
 const cli = new Command()
     .name('ade')
@@ -34,15 +55,36 @@ cli.option('--data-dir <path>', 'directory for SQLite and reports', '.ade').opti
     '--progress',
     'print committed events to stderr'
 );
-function agent(): ReturnType<typeof createAgent> {
+/** Runs one use case. An interrupt lets it store its state before the process ends. */
+async function run(work: (client: Agent, signal: AbortSignal) => Promise<void> | void) {
     const options = cli.opts<{ dataDir: string; progress?: boolean }>();
-    return createAgent({
+    const client = createAgent({
         root: options.dataDir,
         observers: options.progress === true ? [new ProgressObserver()] : [],
     });
+    const abort = new AbortController();
+    const cancel = () => {
+        abort.abort();
+    };
+    process.once('SIGINT', cancel);
+    process.once('SIGTERM', cancel);
+    try {
+        await work(client, abort.signal);
+    } finally {
+        process.off('SIGINT', cancel);
+        process.off('SIGTERM', cancel);
+        client.close();
+    }
 }
+const mode = () =>
+    new Option(
+        '--mode <mode>',
+        'interactive keeps the process open while it waits for the user'
+    ).choices(['autonomous', 'interactive']);
+
 const explore = cli
     .command('explore <url>')
+    .description('explore a service and write its reports')
     .addOption(
         new Option('--profile <profile>')
             .choices(['quick', 'standard', 'deep', 'test'])
@@ -51,13 +93,20 @@ const explore = cli
     .addOption(
         new Option('--strategy <strategy>').choices(['bfs', 'dfs', 'mixed']).default('mixed')
     )
+    .addOption(mode())
     .addOption(
         new Option('--environment <type>')
             .choices(['production', 'unknown', 'sandbox', 'staging'])
             .default('unknown')
     )
     .option('--service-id <id>', 'bind service to an origin')
-    .option('--role <name>', 'scope label for the current anonymous session')
+    .option('--role <name>', 'scope label for the anonymous session')
+    .option('--login-role <name>', 'explore protected screens with this role after signing in')
+    .option('--account <name>', 'label of the stored session (never an account name)')
+    .option('--account-label <text>', 'text the signed-in page shows for the expected account')
+    .option('--no-login', 'never ask for or restore a signed-in session')
+    .option('--workers <n>', 'parallel browser workers (1-4)', Number)
+    .option('--no-cleanup', 'keep test data that this run created')
     .option('--allow-local', 'permit an explicit loopback seed')
     .option('--isolated', 'confirm sandbox isolation, test data ownership and disposable changes')
     .option('--allow <actions>', 'sandbox capabilities (input,unknown,create,update,delete)', split)
@@ -69,58 +118,104 @@ const explore = cli
     .option('--max-depth <n>', 'cap path depth', Number)
     .option('--max-duration-ms <n>', 'cap active time', Number)
     .option('--stagnation <n>', 'stop after attempts without a new feature', Number);
-explore.action(async (url: string) => {
-    const request = requestSchema.parse({ ...explore.opts(), url });
-    const client = agent();
-    const abort = new AbortController();
-    const cancel = () => {
-        abort.abort();
+interface LoginOptions {
+    readonly login: boolean;
+    readonly loginRole?: string;
+    readonly account?: string;
+    readonly accountLabel?: string;
+}
+/** Without any login option the run asks for a session only when it meets a protected screen. */
+function loginPlan({ login, loginRole, account, accountLabel }: LoginOptions) {
+    if (login && [loginRole, account, accountLabel].every((value) => value === undefined))
+        return {};
+    return {
+        login: {
+            role: loginRole ?? 'member',
+            policy: login ? 'auto' : 'never',
+            ...(account === undefined ? {} : { account }),
+            ...(accountLabel === undefined ? {} : { label: accountLabel }),
+        },
     };
-    process.once('SIGINT', cancel);
-    process.once('SIGTERM', cancel);
-    try {
-        output(await client.explore(request, abort.signal));
-    } finally {
-        process.off('SIGINT', cancel);
-        process.off('SIGTERM', cancel);
-        client.close();
-    }
+}
+explore.action(async (url: string) => {
+    const { login, loginRole, account, accountLabel, ...options } = explore.opts<LoginOptions>();
+    const plan = loginPlan({
+        login,
+        ...(loginRole === undefined ? {} : { loginRole }),
+        ...(account === undefined ? {} : { account }),
+        ...(accountLabel === undefined ? {} : { accountLabel }),
+    });
+    const request = requestSchema.parse({ ...options, ...plan, url });
+    await run(async (client, signal) => {
+        output(await client.explore(request, signal));
+    });
+});
+const resume = cli
+    .command('resume <run-id>')
+    .description('continue a paused, waiting or interrupted run')
+    .addOption(mode())
+    .option('--allow <actions>', 'replace the sandbox capabilities of the run', split);
+resume.action(async (runId: string) => {
+    const request = resumeSchema.parse({ ...resume.opts(), runId });
+    await run(async (client, signal) => {
+        output(await client.resume(request, signal));
+    });
+});
+cli.command('pause <run-id>')
+    .description('stop a run so that it can be resumed')
+    .action(async (runId: string) => {
+        await run(async (client, signal) => {
+            show(await client.pause(runId, signal));
+        });
+    });
+cli.command('cancel <run-id>')
+    .description('end a run and keep what it has found')
+    .action(async (runId: string) => {
+        await run(async (client, signal) => {
+            show(await client.cancel(runId, signal));
+        });
+    });
+cli.command('requests <run-id>')
+    .description('list what a run needs from the user')
+    .action(async (runId: string) => {
+        await run((client) => {
+            show(client.requests(runId));
+        });
+    });
+const decisions = ['recheck', 'login', 'approve', 'defer', 'cancel'] as const;
+const resolve = cli
+    .command('resolve <request-id>')
+    .description('answer a request; its condition is always checked in the browser')
+    .option('--recheck', 'check the condition again')
+    .option('--login', 'open a login window and check the session afterwards')
+    .option('--approve', 'permit the requested effect in an isolated sandbox')
+    .option('--defer', 'leave the affected features unexplored for now')
+    .option('--cancel', 'decline the request');
+function decision(options: Readonly<Record<string, unknown>>): Decision {
+    const [chosen, ...others] = decisions.filter((name) => options[name] === true);
+    if (chosen === undefined || others.length > 0) throw new Error('Invalid decision');
+    return chosen;
+}
+resolve.action(async (requestId: string) => {
+    const chosen = decision(resolve.opts());
+    await run(async (client, signal) => {
+        show(await client.resolve(requestId, chosen, signal));
+    });
 });
 const report = cli
     .command('report <service-id>')
+    .description('write the stored state of a run as HTML and JSON')
     .requiredOption('--run <id>')
     .option('--format <formats>', 'html,json', 'html,json');
 report.action(async (serviceId: string) => {
-    const { run, format } = report.opts<{ run: string; format: string }>();
-    const client = agent();
-    try {
-        output(await client.report(serviceId, run, formats(format)));
-    } finally {
-        client.close();
-    }
+    const { run: runId, format } = report.opts<{ run: string; format: string }>();
+    await run(async (client) => {
+        output(await client.report(serviceId, runId, formats(format)));
+    });
 });
 try {
     await cli.parseAsync();
 } catch (error) {
-    // Only emit mapped messages. Validation failures can contain raw user input.
-    const errors = new Map(
-        Object.entries({
-            'Local or private target':
-                '내부 주소 접근을 차단했습니다. 승인된 루프백 테스트에는 --allow-local을 사용하세요.',
-            'Sensitive URL': '인증·개인정보가 포함되지 않은 시작 주소가 필요합니다.',
-            'Invalid or restricted start URL': '조회용 HTTP(S) 주소를 입력하세요.',
-            'Expected sandbox': '--isolated는 승인된 sandbox에서만 사용할 수 있습니다.',
-            'Restricted capability': '요청한 실행 권한은 이 환경에서 사용할 수 없습니다.',
-            'Service origin mismatch': '등록된 서비스의 출처와 일치하지 않습니다.',
-            'Invalid format': 'html 또는 json 형식을 사용하세요.',
-            'Run not found': '실행 기록을 찾을 수 없습니다. --data-dir과 두 ID를 확인하세요.',
-        })
-    );
-    const explanation = error instanceof Error ? errors.get(error.message) : undefined;
-    process.stderr.write(
-        'ade: ' +
-            (explanation ?? '실행할 수 없습니다. URL, 정책, 실행 ID, 저장 경로를 확인하세요.') +
-            '\n'
-    );
+    process.stderr.write('ade: ' + explain(error) + '\n');
     process.exitCode = 1;
 }

@@ -1,0 +1,92 @@
+import { chromium } from 'playwright';
+import type { Browser, BrowserContext } from 'playwright';
+import type { Scope } from '@ade/contracts';
+import { NetworkGuard, type AddressCheck } from './network.js';
+import { installObserver } from './stability.js';
+import type { StoredState } from './vault.js';
+
+// The caller owns interruption. Otherwise Playwright would exit before the run is saved.
+const signals = { handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false };
+// The guard fetches every permitted request itself, so the browser needs no way out of its own.
+// Shared workers and other targets that no route handler sees end at a proxy that does not exist.
+// The `proxy` option would not do: the guard's own requests would inherit it.
+const args = [
+    '--proxy-server=http://127.0.0.1:9',
+    '--proxy-bypass-list=<-loopback>',
+    '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+];
+export type Launch = () => Promise<Browser>;
+export const launchHeadless: Launch = () => chromium.launch({ headless: true, args, ...signals });
+/** No debugging port is ever opened: control stays in the process pipe. */
+export const launchHeaded: Launch = () => chromium.launch({ headless: false, args, ...signals });
+
+export interface GuardedContext {
+    readonly context: BrowserContext;
+    readonly network: NetworkGuard;
+}
+export interface ContextOptions {
+    readonly state?: StoredState;
+    readonly headed?: boolean;
+}
+export async function guarded(
+    browser: Browser,
+    scope: Scope,
+    { state, headed }: ContextOptions = {},
+    reachable?: AddressCheck
+): Promise<GuardedContext> {
+    const context = await browser.newContext({
+        serviceWorkers: 'block',
+        acceptDownloads: false,
+        ...(state === undefined ? {} : { storageState: state }),
+        ...(headed === true ? { viewport: null } : {}),
+    });
+    try {
+        const network = new NetworkGuard(scope, reachable);
+        await network.install(context);
+        await context.addInitScript(installObserver);
+        context.setDefaultTimeout(2000);
+        return { context, network };
+    } catch (error) {
+        await context.close();
+        throw error;
+    }
+}
+
+/** One lazily started Chromium process shared by isolated contexts. */
+export class ChromiumProcess {
+    #browser: Promise<Browser> | undefined;
+    #closed = false;
+    constructor(private readonly reachable?: AddressCheck) {}
+
+    async context(scope: Scope, options?: ContextOptions): Promise<GuardedContext> {
+        const browser = await this.#running();
+        return guarded(browser, scope, options, this.reachable);
+    }
+
+    async close(): Promise<void> {
+        this.#closed = true;
+        const browser = await this.#browser?.catch(() => null);
+        this.#browser = undefined;
+        await browser?.close();
+    }
+
+    async #running(): Promise<Browser> {
+        if (this.#closed) throw new Error('browser-closed');
+        const current = this.#browser;
+        if (current) {
+            const browser = await current;
+            if (browser.isConnected()) return browser;
+            // Another caller may have restarted the crashed process in the meantime.
+            if (this.#browser === current) this.#browser = undefined;
+            return this.#running();
+        }
+        const starting = launchHeadless();
+        this.#browser = starting;
+        try {
+            return await starting;
+        } catch {
+            if (this.#browser === starting) this.#browser = undefined;
+            throw new Error('browser-unavailable');
+        }
+    }
+}
