@@ -10,6 +10,7 @@ import type {
     RunSummary,
 } from '@ade/contracts';
 import { FileSystemAdapter } from '@ade/filesystem';
+import type { PlaywrightRuntime } from '@ade/playwright-adapter';
 import { ReportBundleRenderer } from '@ade/reporting';
 import { FeatureMapAgentFacade } from '@ade/sdk';
 import { SQLiteRunStoreAdapter } from '@ade/sqlite';
@@ -35,6 +36,8 @@ export interface ProcessOptions {
     readonly now?: () => number;
     readonly model?: RunDependencies['model'];
     readonly analyzer?: RunDependencies['analyzer'];
+    /** Real browsers instead of the service in memory. */
+    readonly runtime?: Pick<PlaywrightRuntime, 'browser' | 'sessions'>;
 }
 /** One explorer process. After `kill` nothing it still does can reach the disk or the site. */
 export class FakeProcess {
@@ -68,8 +71,8 @@ export class FakeProcess {
                 analyze: () => Promise.reject(new Error('No source')),
             },
             observers: [],
-            sessions: lab.site.sessionPort(),
-            browser: () => this.#mortal(lab.site.browser()),
+            sessions: options.runtime?.sessions ?? lab.site.sessionPort(),
+            browser: () => this.#mortal((options.runtime ?? lab.site).browser()),
             leaseMs: options.leaseMs,
             probe: options.probe,
         };

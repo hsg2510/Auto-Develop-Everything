@@ -51,6 +51,8 @@ const paths: Record<string, string> = {
     '/settings': values('k9X2-mP4q', 'Xy7!kd92', 'Kim'),
     '/settings-changed': values('a1B3-cD5e', 'Qw4!er56', 'Lee'),
     '/settings-harmless': values('k9X2-mP4q', 'Xy7!kd92', 'Kim', 'Weekly'),
+    '/long': `<h1>Long</h1>${'<p>Some text</p>'.repeat(1600)}<table>${'<tr><td>1</td><td>2</td></tr>'.repeat(200)}</table>
+        <footer><a href="/after">Terms</a><button>Contact</button><input aria-label="Newsletter"></footer>`,
     '/workers': `<h1>Workers</h1><script>new SharedWorker('/shared.js'); new Worker('/worker.js');</script>`,
 };
 const scripts: Record<string, string> = {
@@ -162,7 +164,9 @@ it('binds by accessible name and region, defers ambiguities and changes form ava
     const painted = await act(filled, option, 'input');
     expect(find(painted, 'Paint')).toBeDefined();
     const screenshot = await browser.screenshot();
-    expect(screenshot?.slice(0, 4)).toEqual(Buffer.from([137, 80, 78, 71]));
+    expect(Buffer.from(screenshot?.data.subarray(0, 4) ?? []).toString()).toBe('RIFF');
+    const places = screenshot?.spots.map((spot) => spot.actionId);
+    expect(places).toContain(find(painted, 'Paint').id);
 });
 
 it('discovers hidden menus on hover, modal escape, delayed updates, nested frames and new tabs', async () => {
@@ -183,6 +187,13 @@ it('discovers hidden menus on hover, modal escape, delayed updates, nested frame
     expect(find(toggled, 'Switched')).toBeDefined();
     const tab = await act(toggled, find(toggled, 'Next'), 'read');
     expect(tab.headings).toContain('Another tab');
+});
+
+it('finds the controls below a long text', async () => {
+    const o = await start('/long');
+    expect(find(o, 'Terms').href).toBe(origin + '/after');
+    expect(find(o, 'Contact').disabled).toBe(false);
+    expect(find(o, 'Newsletter', 'fill').role).toBe('textbox');
 });
 
 it('excludes controls hidden behind a native modal', async () => {

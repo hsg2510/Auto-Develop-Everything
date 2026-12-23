@@ -103,8 +103,9 @@ export class WorkerPool {
             }
             if (await this.#signIn(worker)) continue;
             // Others may still repeat known controls. Waiting for all of them would take forever.
-            if (!scheduler.hasFreshWork() && (await this.#extend(worker))) continue;
-            const work = halted === null ? this.#claim(worker) : undefined;
+            const saving = this.#saving();
+            if (!saving && !scheduler.hasFreshWork() && (await this.#extend(worker))) continue;
+            const work = halted === null && !saving ? this.#claim(worker) : undefined;
             if (work) {
                 // Counted before anyone else runs, or an idle worker would end the run now.
                 this.#active++;
@@ -124,16 +125,25 @@ export class WorkerPool {
     /** Public work goes first, but signing in may not wait until the budget is gone. */
     async #signIn(worker: Worker): Promise<boolean> {
         const { sessions } = this.desks;
-        const { run, scheduler, plan } = this.journal.record;
+        const { scheduler, plan } = this.journal.record;
         if (!sessions.due()) return false;
-        const { used, limits } = run.snapshot();
-        const half =
-            used * 2 >= limits.maxActions ||
-            run.activeMs(this.journal.now) * 2 >= limits.maxDurationMs;
-        if (scheduler.hasFreshWork(plan.scope.role) && !half) return false;
+        if (scheduler.hasFreshWork(plan.scope.role) && !this.#halfUsed) return false;
         const attended = plan.mode === 'interactive';
         await this.#occupied(async () => sessions.establish(worker.navigator, attended));
         return true;
+    }
+    get #halfUsed(): boolean {
+        const { run } = this.journal.record;
+        const { used, limits } = run.snapshot();
+        return (
+            used * 2 >= limits.maxActions ||
+            run.activeMs(this.journal.now) * 2 >= limits.maxDurationMs
+        );
+    }
+    /** Without a user at hand, the other half is kept for what a login opens up. */
+    #saving(): boolean {
+        const { plan } = this.journal.record;
+        return plan.mode !== 'interactive' && this.#halfUsed && this.desks.sessions.asking();
     }
     get #sequence(): number {
         return this.journal.record.run.snapshot().seq;
@@ -192,7 +202,7 @@ export class WorkerPool {
 
     async #conclude(worker: Worker, halted: StopReason | null): Promise<void> {
         const { frontier, requests } = this.desks;
-        if (await this.#deepen(worker)) return;
+        if (!this.#saving() && (await this.#deepen(worker))) return;
         await frontier.askPermissions();
         const { scheduler, plan } = this.journal.record;
         if (requests.open().some(({ status }) => status !== 'Deferred')) {
@@ -220,6 +230,7 @@ export class WorkerPool {
         this.#collect();
         await this.#recover(worker);
         await this.desks.frontier.askApprovals();
+        await this.desks.frontier.askPayments();
         await this.#answer(worker);
     }
     /** The previous holder may come back at any time, but not before its attempts are closed. */

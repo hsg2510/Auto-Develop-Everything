@@ -26,6 +26,8 @@ export class ReportUi {
     navigate: (tab: string, id: string) => void = () => {
         throw new Error('Navigation unavailable');
     };
+    /** Address of a stored file. Captures inside the report have one of their own. */
+    source: (evidenceId: string) => string = (id) => this.evidence.get(id)?.path ?? '';
     constructor(
         readonly data: ReportView,
         readonly words: ReportLabels
@@ -45,6 +47,10 @@ export class ReportUi {
         }
         for (const e of data.evidence) this.evidence.set(e.id, e);
     }
+    /** Icon fonts use characters that only their own font can draw. Here they would be boxes. */
+    legible(text: string): string {
+        return text.replaceAll(/\p{Co}/gu, '');
+    }
     element<K extends keyof HTMLElementTagNameMap>(
         tag: K,
         label = '',
@@ -52,7 +58,7 @@ export class ReportUi {
     ): HTMLElementTagNameMap[K] {
         const el = document.createElement(tag);
         el.className = css;
-        el.textContent = label;
+        el.textContent = this.legible(label);
         return el;
     }
     button(label: string, handle: () => void, css = ''): HTMLButtonElement {
@@ -129,6 +135,9 @@ export class ReportUi {
     action(id: string): string {
         const a = this.actions.get(id);
         if (!a) return id === 'seed' ? '시작 페이지 열기' : id;
+        return [a.name, this.gesture(id), a.option ?? a.key].filter(Boolean).join(' · ');
+    }
+    gesture(id: string): string {
         const kinds = {
             click: '클릭',
             hover: '마우스 올리기',
@@ -137,7 +146,29 @@ export class ReportUi {
             press: '키 입력',
             scroll: '스크롤',
         };
-        return [a.name, kinds[a.kind], a.option ?? a.key].filter(Boolean).join(' · ');
+        const a = this.actions.get(id);
+        return a ? kinds[a.kind] : '';
+    }
+    /** How the control is called, even if the page gives it no name. */
+    named(id: string): string {
+        const a = this.actions.get(id);
+        if (!a) return this.action(id);
+        if (a.name === '[private]') return '이름을 가린 항목';
+        const roles = new Map([
+            ['link', '링크'],
+            ['button', '버튼'],
+        ]);
+        const name = this.legible(a.name).trim();
+        if (name === '' || name === a.role || name === 'generic')
+            return '이름 없는 ' + (roles.get(a.role) ?? '영역');
+        const choice = a.option ?? (a.kind === 'press' ? a.key : undefined);
+        return choice === undefined ? name : name + ' · ' + choice;
+    }
+    /** The article, row or form around a control. It tells controls of the same name apart. */
+    place(id: string): string {
+        const inner = this.actions.get(id)?.context.split(' / ').at(-1) ?? '';
+        const [, name = ''] = /^(?:article|section|form|row|tr|li) (.{1,40})$/u.exec(inner) ?? [];
+        return name.includes('[private]') || this.named(id).includes(name) ? '' : name;
     }
     waiting(request: InterventionRecord): boolean {
         return request.status !== 'Resolved' && request.status !== 'Cancelled';
@@ -186,7 +217,7 @@ export class ReportUi {
             const image = this.element('img');
             image.alt = '마스킹한 탐색 화면';
             image.loading = 'lazy';
-            image.src = e.path;
+            image.src = this.source(e.id);
             a.append(image);
         }
         a.append(this.words.proofs[e.kind] + ' ↗ ' + e.sha256.slice(0, 8));

@@ -40,9 +40,12 @@ function seed(raw: string): URL {
         throw new Error('Sensitive URL');
     return url;
 }
+const everything = ['input', 'unknown', 'create', 'update', 'delete'];
 function effectsFor(request: ExploreRequest, isolated: boolean): readonly string[] {
-    const allow = [...new Set(['read', 'ui', ...(request.allow ?? [])])];
-    if (allow.includes('external') || (!isolated && allow.length > 2))
+    const live = request.liveChanges === true;
+    const allow = [...new Set(['read', 'ui', ...(request.allow ?? (live ? everything : []))])];
+    // An isolated copy has its own rules, which prove more before they change anything.
+    if (allow.includes('external') || (isolated ? live : !live && allow.length > 2))
         throw new Error('Restricted capability');
     return allow;
 }
@@ -66,7 +69,18 @@ function scopeFor(request: ExploreRequest, url: URL): Scope {
         policyVersion: 2,
         ai: request.ai ?? !local,
         screenshots: request.screenshots ?? false,
+        ...paceFor(request, url),
+        ...(request.designHosts === undefined ? {} : { designHosts: request.designHosts }),
+        ...(request.scriptHosts === undefined ? {} : { scriptHosts: request.scriptHosts }),
+        ...(request.liveChanges === true ? { liveChanges: true } : {}),
     });
+}
+// A service on this computer only slows itself down.
+const loopback = /^(?:localhost|.+\.localhost|127(?:\.\d{1,3}){3}|\[::1\])$/iu;
+const PACE_MS = 2000;
+function paceFor({ paceMs }: ExploreRequest, { hostname }: URL): { readonly paceMs?: number } {
+    const pace = paceMs ?? (loopback.test(hostname) ? 0 : PACE_MS);
+    return pace === 0 ? {} : { paceMs: pace };
 }
 function limitsFor(request: ExploreRequest): Limits {
     const base = profiles[request.profile ?? 'deep'];

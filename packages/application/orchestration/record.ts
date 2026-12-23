@@ -34,6 +34,9 @@ import { TaskScheduler, isMutation, type Task } from './scheduler.js';
 import { WriteLog } from './write-log.js';
 import { FINGERPRINT_VERSION, StateIndex, difference } from './state.js';
 
+// Finding a record again, removing it with a confirmation and checking that it is gone.
+const CLEANUP_STEPS = 12;
+
 export type Plan = Pick<
     ReportView,
     'scope' | 'serviceId' | 'runId' | 'url' | 'profile' | 'strategy'
@@ -122,7 +125,7 @@ export class RunRecord {
     ) {
         this.#run = run;
         this.#scope = plan.scope;
-        this.#policy = new ExecutionPolicy(plan.scope, this.#autonomy.resources);
+        this.#policy = this.#judge();
         this.states = new StateIndex(plan.scope);
         this.writes = new WriteLog(plan.runId);
         this.#revisit = plan.baseline ? new Revisit(plan.baseline, plan.runId) : undefined;
@@ -148,6 +151,17 @@ export class RunRecord {
     }
     get scope(): Scope {
         return this.#scope;
+    }
+    #judge(): ExecutionPolicy {
+        return new ExecutionPolicy(this.#scope, this.#autonomy.resources, {
+            writes: (id) => this.writes.asked(id),
+            // The same button may stand next to another article, which nobody was asked about.
+            consented: (id, observation) => {
+                const place = this.#autonomy.interventions.agreed(id);
+                if (place === undefined) return false;
+                return this.states.identify(observation, place.role) === place.stateId;
+            },
+        });
     }
     warn(message: string): void {
         this.#diagnostics.add(message);
@@ -180,10 +194,13 @@ export class RunRecord {
     ideas(): readonly ScenarioIdea[] {
         return [...this.#ideas];
     }
-    /** Part of the budget that exploration leaves for finding, removing and checking its records. */
-    cleanupReserve(): number {
-        const records = this.plan.cleanup ? this.#autonomy.resources.cleanupOrder().length : 0;
-        return Math.min(records * 12, Math.floor(this.#run.snapshot().limits.maxActions / 5));
+    /**
+     * Part of the budget that exploration leaves for finding, removing and checking its records,
+     * and that many more that nobody has found yet.
+     */
+    cleanupReserve(more = 0): number {
+        if (!this.plan.cleanup) return 0;
+        return (this.#autonomy.resources.cleanupOrder().length + more) * CLEANUP_STEPS;
     }
     /** Whether the control was tried before, anywhere or on the given screen. */
     explored(actionId: string, from?: string): boolean {
@@ -271,6 +288,8 @@ export class RunRecord {
             this.#run.progress(0);
         }
         if (change.settles) this.#settle(change.settles);
+        if (change.type === 'failed' && change.attempt.reason === 'write-needed')
+            this.#reconsider();
     }
     // Some records change what may run next.
     #follow(change: AutonomyChange): void {
@@ -305,6 +324,8 @@ export class RunRecord {
     // An uncertain write is never queued again. Its answer only lifts the freeze for others.
     #unblock({ status, condition, affected }: InterventionRecord): void {
         if (status === 'Resolved' && condition.type !== 'marker') this.scheduler.release(affected);
+        // From now on the control counts as a change, which other workers have to respect.
+        if (condition.type === 'payment') this.#reconsider();
         if (!this.frozen()) this.scheduler.release(this.scheduler.heldFor('write-frozen'));
     }
     #lifecycle(change: Change<'paused' | 'waiting' | 'resumed' | 'finished'>, at: number): void {
@@ -333,7 +354,7 @@ export class RunRecord {
     }
     // Proven ownership and changed permissions both alter which parked tasks may run.
     #reconsider(): void {
-        this.#policy = new ExecutionPolicy(this.#scope, this.#autonomy.resources);
+        this.#policy = this.#judge();
         this.scheduler.adopt(this.#policy, (id) => this.states.get(id));
     }
     #finishAttempt(attempt: Attempt): void {
@@ -354,7 +375,7 @@ export class RunRecord {
             role
         );
         if (attempt) this.#finishAttempt(attempt);
-        if (change.appearance) this.states.dress(state.id, change.appearance);
+        this.states.dress(state.id, change);
         this.#remember(state.id, path);
         const known = this.#knowledge();
         this.#learn(change, state, fresh, before);
@@ -597,7 +618,7 @@ export class RunRecord {
         for (const message of saved.diagnostics) record.warn(message);
         for (const [stateId, path] of saved.paths) record.#paths.set(stateId, path);
         record.#ideas.push(...saved.ideas);
-        record.#policy = new ExecutionPolicy(saved.scope, record.#autonomy.resources);
+        record.#policy = record.#judge();
         // The saved queue already reflects this policy and every request resolved since.
         record.scheduler.follow(record.#policy);
         record.#recall();

@@ -1,4 +1,5 @@
-import type { Condition, Decision, InterventionRecord, LedgerChange } from '@ade/contracts';
+import type { Condition, Decision, Effect, InterventionRecord, LedgerChange } from '@ade/contracts';
+import { changeable } from '@ade/contracts';
 import type { RunJournal } from './journal.js';
 import type { Navigator } from './navigator.js';
 import type { RequestDesk } from './requests.js';
@@ -31,7 +32,8 @@ export class RequestResolver {
             await this.#close(item, decision);
             return;
         }
-        if ((decision === 'approve') !== (item.condition.type === 'permission')) {
+        const { type } = item.condition;
+        if ((decision === 'approve') !== (type === 'permission' || type === 'payment')) {
             this.journal.record.warn('request-decision-mismatch');
             return;
         }
@@ -81,12 +83,10 @@ export class RequestResolver {
     async #verify(navigator: Navigator, condition: Condition): Promise<Verdict> {
         switch (condition.type) {
             case 'permission': {
-                const { isolated, environment } = this.journal.record.plan.scope;
-                if (!isolated || environment !== 'sandbox') return no('isolation-required');
-                const { effect } = condition;
-                return yes('격리된 sandbox 실행임을 확인함', [
-                    { type: 'policy', effect, change: 'grant' },
-                ]);
+                return this.#permit(condition.effect);
+            }
+            case 'payment': {
+                return yes('사용자가 이 결제 동작의 실행을 승인함');
             }
             case 'marker': {
                 const resource = await this.writes.recheck(navigator, condition.attemptId);
@@ -104,6 +104,15 @@ export class RequestResolver {
                 return this.#visit(navigator, condition);
             }
         }
+    }
+    #permit(effect: Effect): Verdict {
+        const { scope } = this.journal.record.plan;
+        if (!changeable(scope)) return no('isolation-required');
+        const basis =
+            scope.liveChanges === true
+                ? '데이터 변경을 허용한 실행임을 확인함'
+                : '격리된 sandbox 실행임을 확인함';
+        return yes(basis, [{ type: 'policy', effect, change: 'grant' }]);
     }
     async #visit(
         navigator: Navigator,

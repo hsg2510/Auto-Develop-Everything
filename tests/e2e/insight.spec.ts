@@ -113,6 +113,7 @@ test('drawn shapes, live regions, conditions and routes come with their proof', 
         ]);
 
         await page.goto(pathToFileURL(file('index.html')).href);
+        await page.locator('[data-tab=records]').click();
         await page.locator('[data-tab=insight]').click();
         await expect(page.locator('article')).toContainText('Show the price');
     } finally {

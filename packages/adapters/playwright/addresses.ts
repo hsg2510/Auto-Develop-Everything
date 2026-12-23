@@ -2,6 +2,11 @@ import { within } from './privacy.js';
 
 const unsafe =
     /(?:^|[^a-z])(log[-_]?out|sign[-_]?(?:out|in)|oauth|auth|login|unsubscribe|remove|delete|create|send|invite|update|write|reset|checkout|pay|payment|confirm|purchase|transfer|revoke|token|password|approve|reject|cancel|dismiss|deactivate|destroy|erase|purge)(?:$|[^a-z])|결제|탈퇴|제거|삭제|로그인|전송|구매|해지/i;
+// Pages that merely lead to a change may be opened when changes are accepted.
+const unsafeLive =
+    /(?:^|[^a-z])(log[-_]?out|sign[-_]?(?:out|in)|oauth|auth|login|unsubscribe|remove|delete|checkout|pay|payment|purchase|transfer|revoke|token|password|deactivate|destroy|erase|purge)(?:$|[^a-z])|결제|탈퇴|제거|삭제|로그인|구매|해지/i;
+const payment =
+    /(?:^|[^a-z])(?:checkouts?|pay|payments?|billing|purchases?|orders?|transfers?|refunds?|donations?|subscribe|subscriptions?)(?:$|[^a-z])|결제|구매|주문|송금|환불/i;
 // Harmless as the name of a page, but not behind the identifier of a record.
 const changesRecord =
     /\/[^/]*\d[^/]*\/(?:accept|activate|archive|clear|close|complete|decline|disable|enable|publish|restore)(?:$|[/?])/i;
@@ -15,14 +20,26 @@ const secretKey = /token|code|ticket|otp|key|secret|pass/i;
 function words(address: string): string {
     return decodeURIComponent(address).replaceAll(/([a-z\d])([A-Z])/g, '$1-$2');
 }
-export function safeRead(url: string): boolean {
+export function safeRead(url: string, live = false): boolean {
     try {
         const { pathname, search } = new URL(url);
         const address = words(pathname + search);
-        return !unsafe.test(address) && !changesRecord.test(address);
+        return !(live ? unsafeLive : unsafe).test(address) && !changesRecord.test(address);
     } catch {
         return false;
     }
+}
+/** Addresses that may take money. They are used only for a payment the user agreed to. */
+export function paymentAddress(url: string): boolean {
+    try {
+        return payment.test(words(new URL(url).pathname));
+    } catch {
+        return true;
+    }
+}
+/** Whether a link may be judged by its name. The others count as private. */
+export function approachable(url: string, live: boolean): boolean {
+    return safeRead(url, live) || (live && paymentAddress(url));
 }
 /** Addresses that start or end a session. Exploration never writes to them. */
 export function accountAddress(url: string): boolean {

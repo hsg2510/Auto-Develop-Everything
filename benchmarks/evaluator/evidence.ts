@@ -33,8 +33,9 @@ export interface VerifiedEvidence {
 }
 async function inspect(dir: string, evidence: Evidence): Promise<Observation | boolean> {
     if (!evidence.masked || evidence.missing === true) return false;
-    const ext = evidence.kind === 'screenshot' ? 'png' : 'json';
-    if (evidence.path !== 'evidence/' + evidence.sha256 + '.' + ext) return false;
+    const types = evidence.kind === 'screenshot' ? ['webp', 'png'] : ['json'];
+    if (!types.some((type) => evidence.path === `evidence/${evidence.sha256}.${type}`))
+        return false;
     try {
         const data = await readFile(path.join(dir, evidence.path));
         if (

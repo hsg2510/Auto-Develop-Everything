@@ -37,6 +37,7 @@
         "@ade/fixture-web": "workspace:*",
         "@ade/fixture-source": "workspace:*",
         "@ade/contracts": "workspace:*",
+        "@ade/playwright-adapter": "workspace:*",
         "@ade/ports": "workspace:*",
         "@ade/use-cases": "workspace:*",
         "@ade/sqlite": "workspace:*",

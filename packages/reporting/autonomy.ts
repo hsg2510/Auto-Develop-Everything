@@ -192,12 +192,10 @@ export class ReportAutonomy implements SectionSource {
                 const account = c.role + ' 역할(계정 ' + c.account + ')의 세션이 확인됨';
                 return [account, '로그인 주소 ' + c.loginUrl];
             }
-            case 'access': {
-                return ['로그인이나 권한 안내 없이 화면이 열림', ...this.place(c.location.stateId)];
-            }
-            case 'control': {
-                const control = '‘' + u.action(c.actionId) + '’ 컨트롤을 사용할 수 있음';
-                return [control, ...this.place(c.location.stateId)];
+            case 'access':
+            case 'control':
+            case 'payment': {
+                return [this.local(c), ...this.place(c.location.stateId)];
             }
             case 'marker': {
                 const places = c.locations.flatMap((location) => this.place(location.stateId));
@@ -212,6 +210,13 @@ export class ReportAutonomy implements SectionSource {
                 return ['‘' + effect + '’ 행동을 허용 · 격리된 테스트 환경에서만 가능'];
             }
         }
+    }
+    private local(c: Extract<Condition, { type: 'access' | 'control' | 'payment' }>): string {
+        if (c.type === 'access') return '로그인이나 권한 안내 없이 화면이 열림';
+        const name = '‘' + this.ui.action(c.actionId) + '’';
+        return c.type === 'control'
+            ? name + ' 컨트롤을 사용할 수 있음'
+            : '사용자가 ' + name + ' 실행을 승인함';
     }
     private place(stateId: string | null): Node[] {
         return stateId === null ? [] : [this.ui.link('states', stateId)];

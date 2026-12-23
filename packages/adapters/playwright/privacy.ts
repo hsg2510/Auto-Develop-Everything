@@ -63,7 +63,27 @@ export function within(raw: string, origin: string): boolean {
         !url.password
     );
 }
-export async function maskedScreenshot(page: Page): Promise<Uint8Array | undefined> {
+const loopback = /^(?:localhost|.+\.localhost|127\..+|\[::1\])$/u;
+/** Where a person who signs in may be sent: the service itself or a login provider on the web. */
+export function signInAddress(raw: string, origin: string): boolean {
+    if (within(raw, origin)) return true;
+    if (!URL.canParse(raw)) return false;
+    const url = new URL(raw);
+    const home = new URL(origin);
+    const secure =
+        url.protocol === 'https:' || (url.protocol === 'http:' && home.protocol === 'http:');
+    // A page of the web has no business on this computer.
+    const foreign = loopback.test(url.hostname) && !loopback.test(home.hostname);
+    return secure && !foreign && !url.username && !url.password;
+}
+/** Part of the page in its own coordinates, whether it is scrolled into view or not. */
+export interface Frame {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+}
+export async function maskedScreenshot(page: Page, clip: Frame): Promise<Uint8Array | undefined> {
     const credentials = page.locator(
         'input[type=password], [autocomplete*=one-time], [autocomplete*=password]'
     );
@@ -78,10 +98,13 @@ export async function maskedScreenshot(page: Page): Promise<Uint8Array | undefin
         .or(labels)
         .or(labels.locator('xpath=..'));
     return page.screenshot({
-        type: 'png',
+        type: 'webp',
+        quality: 90,
+        fullPage: true,
+        clip,
         mask: [mask, sensitive],
-        maskColor: '#52626a',
+        maskColor: '#cfd8d4',
         animations: 'disabled',
-        timeout: 2000,
+        timeout: 5000,
     });
 }

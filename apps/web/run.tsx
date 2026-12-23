@@ -162,18 +162,20 @@ function Request({
                 막힌 기능 {count(item.affected.length)}건 · {item.recheck}
             </small>
             <div className="controls">
-                {answersFor(item.kind, item.condition.type === 'permission').map((decision) => (
-                    <button
-                        key={decision}
-                        type="button"
-                        disabled={busy || checking}
-                        onClick={() => {
-                            answer(decision);
-                        }}
-                    >
-                        {answers[decision]}
-                    </button>
-                ))}
+                {answersFor(item.kind, ['permission', 'payment'].includes(item.condition.type)).map(
+                    (decision) => (
+                        <button
+                            key={decision}
+                            type="button"
+                            disabled={busy || checking}
+                            onClick={() => {
+                                answer(decision);
+                            }}
+                        >
+                            {answers[decision]}
+                        </button>
+                    )
+                )}
             </div>
             {error !== null && <Notice title={error} />}
         </div>

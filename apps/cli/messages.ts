@@ -56,6 +56,29 @@ function describe(item: InterventionRecord) {
         updatedAt: new Date(updatedAt).toISOString(),
     };
 }
+/** How to go on with a run that stopped for its user. */
+export function nextSteps({ runId, status, requests }: RunSummary): readonly string[] {
+    const open = requests.filter((item) => !closed.has(item.status));
+    const login = open.find(({ kind }) => kind === 'LoginRequired' || kind === 'MfaRequired');
+    const others = open.length - (login ? 1 : 0);
+    const more = others > 0 || (login !== undefined && status !== 'Waiting');
+    return [
+        ...(login && status === 'Waiting'
+            ? [
+                  '로그인하면 볼 수 있는 기능이 남아 있습니다. 전용 창을 열어 직접 로그인한 뒤 이어서 탐색하세요.',
+                  `  ade resolve ${login.id} --login`,
+                  `  ade resume ${runId}`,
+                  '로그인 없이 계속하려면 --login 대신 --defer를 사용하세요.',
+              ]
+            : []),
+        ...(more ? [`사용자 확인이 필요한 항목이 있습니다. ade requests ${runId}`] : []),
+    ];
+}
+const closed: ReadonlySet<InterventionRecord['status']> = new Set([
+    'Resolved',
+    'Cancelled',
+    'Deferred',
+]);
 /** What another terminal needs to decide the next step. */
 export function describeRun({ requests, ...run }: RunSummary): Readonly<Record<string, unknown>> {
     return { ...run, requests: requests.map((item) => describe(item)) };

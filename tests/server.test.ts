@@ -229,6 +229,22 @@ describe('the local server', () => {
         const foreign = await desk.fetch(`services/other/maps/${base.runId}`);
         expect(foreign.status).toBe(404);
     });
+    it('shows the captures and puts them into the report that is saved', async () => {
+        await using desk = await Desk.open();
+        const data = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBPVP8 ')]);
+        const size = { width: 800, height: 450, view: { top: 0, height: 450 }, whole: true };
+        desk.lab.site.picture = { ...size, spots: [], data };
+        const { runId } = await desk.process.explore({ screenshots: true });
+        const map = await desk.fetch(`services/shop/maps/${runId}`);
+        const view = reportSchema.parse(await map.json());
+        const pictures = view.states.map(({ picture }) => picture?.evidenceId);
+        expect(pictures).not.toContain(undefined);
+        const image = await desk.fetch(`services/shop/maps/${runId}/evidence/${pictures[0] ?? ''}`);
+        expect(image.headers.get('content-type')).toBe('image/webp');
+        expect(Buffer.from(await image.arrayBuffer())).toEqual(data);
+        const saved = await desk.post(`runs/${runId}/exports`, { format: 'html' });
+        expect(await saved.text()).toContain(data.toString('base64'));
+    });
     it('explains why a request was refused', async () => {
         await using desk = await Desk.open();
         const refused = async (body: unknown) => {

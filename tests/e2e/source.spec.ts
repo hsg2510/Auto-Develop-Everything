@@ -143,6 +143,7 @@ test('the code of a service explains, suggests and is contradicted, but proves n
     expect(text).not.toContain(harbour.folder);
 
     await page.goto(pathToFileURL(file('index.html')).href);
+    await page.locator('[data-tab=records]').click();
     await page.locator('[data-tab=source]').click();
     await expect(page.locator('article')).toContainText('src/booking.tsx:16 · Booking');
 

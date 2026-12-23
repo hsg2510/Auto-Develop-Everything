@@ -16,6 +16,7 @@ const reasons: Readonly<Record<InterventionKind, string>> = {
     DataRequired: 'awaiting-data',
     ApprovalRequired: 'awaiting-request',
     WriteConfirmation: 'awaiting-request',
+    PaymentConfirmation: 'awaiting-request',
     UncertainWrite: 'write-frozen',
 };
 const guides: Readonly<Record<InterventionKind, string>> = {
@@ -26,6 +27,8 @@ const guides: Readonly<Record<InterventionKind, string>> = {
     DataRequired: '이 기능에 필요한 데이터를 서비스에서 준비한 뒤 재확인하세요.',
     ApprovalRequired: '담당자의 승인을 받은 뒤 재확인하세요.',
     WriteConfirmation: '격리된 테스트 서비스가 맞으면 이 효과의 실행을 승인하세요.',
+    PaymentConfirmation:
+        '이 동작은 실제 결제로 이어질 수 있습니다. 실행해도 되면 승인하고, 아니면 취소하세요.',
     UncertainWrite:
         '이 변경이 서비스에 반영됐는지 확인하세요. 재확인으로 찾지 못하면 자동으로 다시 실행하지 않습니다.',
 };
@@ -44,6 +47,9 @@ function recheckOf(condition: Condition): string {
             return condition.marker === null
                 ? '표식이 없는 변경이라 자동으로 확인할 수 없습니다. 직접 확인한 뒤 요청을 닫으세요.'
                 : `알려진 조회 화면에서 표식 ${condition.marker}이 정확히 한 건인지 확인합니다.`;
+        }
+        case 'payment': {
+            return '사용자가 승인하면 같은 화면에서 이 동작을 한 번 실행합니다.';
         }
         case 'permission': {
             return '격리된 sandbox 실행인지 확인하고 실행 정책에 효과를 추가합니다.';
@@ -77,7 +83,7 @@ export class RequestDesk {
         return [scope.serviceId, scope.environment, kind, ...target].join('/').slice(0, 4096);
     }
     // Screens of one template share a wall. Asking once per record would repeat the question.
-    #place(condition: Extract<Condition, { type: 'access' | 'control' }>): string {
+    #place(condition: Extract<Condition, { type: 'access' | 'control' | 'payment' }>): string {
         const { stateId } = condition.location;
         const state = stateId === null ? undefined : this.journal.record.states.get(stateId);
         return state?.template ?? 'unknown';

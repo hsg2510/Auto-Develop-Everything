@@ -97,10 +97,8 @@ export class Worker {
     /** Looks an unseen change up. That needs a session, but the change keeps its lane open. */
     async #clarify({ task, lease }: Work, doubt: Doubt): Promise<void> {
         const { sessions, writes } = this.desks;
-        if (doubt.reason === 'session-expired') {
-            await sessions.lost(task.role, this.navigator.session);
-            await sessions.renew();
-        }
+        if (doubt.reason === 'session-expired')
+            await sessions.regain(task.role, this.navigator.session);
         await writes.settle(this.navigator, doubt, lease);
     }
     async #confirm({ lease }: Work, { attempt, after }: Done): Promise<void> {

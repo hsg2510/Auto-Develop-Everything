@@ -29,6 +29,26 @@ test('offline HTML supports search, graph traversal, filters and local evidence 
         if (html === undefined) throw new Error('No HTML');
         await page.context().setOffline(true);
         await page.goto(pathToFileURL(html).href);
+        // What can be done comes first, each with a picture of its place.
+        const job = page.locator('.job').first();
+        await expect(job.locator('.shot')).toBeVisible();
+        const name = (await job.locator('strong').textContent()) ?? '';
+        await job.click();
+        await expect(page.locator('article h2')).toContainText(name);
+        await expect(page.locator('.how li').first()).toBeVisible();
+        await page.goBack();
+        await expect(job).toBeVisible();
+        await page.locator('[data-tab=flow]').click();
+        await expect(page.locator('article h2')).toHaveText('전체 흐름');
+        const card = page.locator('.flow .screen img').first();
+        await card.scrollIntoViewIfNeeded();
+        await expect
+            .poll(() => card.evaluate((e) => e instanceof HTMLImageElement && e.naturalWidth))
+            .toBe(800);
+        await page.locator('.flow .screen').first().click();
+        await expect(page.locator('.pin').first()).toBeVisible();
+        await page.locator('[data-tab=records]').click();
+        await page.locator('[data-tab=tree]').click();
         const search = page.getByRole('searchbox');
         await search.fill('전시 둘러보기');
         await expect(page.locator('.entry')).toHaveCount(1);
@@ -47,7 +67,17 @@ test('offline HTML supports search, graph traversal, filters and local evidence 
             await expect(heading).not.toHaveText(before ?? '');
         }
         await page.setViewportSize({ width: 390, height: 844 });
-        for (const tab of ['tree', 'graph', 'states', 'pending', 'actions', 'evidence']) {
+        for (const tab of [
+            'jobs',
+            'flow',
+            'records',
+            'tree',
+            'graph',
+            'states',
+            'pending',
+            'actions',
+            'evidence',
+        ]) {
             await page.locator('[data-tab=' + tab + ']').click();
             const width = await page.evaluate(() => document.documentElement.scrollWidth);
             expect(width).toBeLessThanOrEqual(390);

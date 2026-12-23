@@ -1,4 +1,6 @@
 import type { ReportView } from '@ade/contracts';
+import type { Catalog } from './catalog.js';
+import type { FlowScreen } from './flow.js';
 import type { TreeEntry } from './tree.js';
 import { ReportLabels } from './labels.js';
 import { ReportUi } from './ui.js';
@@ -9,6 +11,11 @@ import { ReportAutonomy } from './autonomy.js';
 import { ReportInsight } from './insight.js';
 import { ReportSource } from './source.js';
 import { SourceDigest } from './digest.js';
+import { ReportPictures } from './pictures.js';
+import { ReportScreen } from './screen.js';
+import { ReportStory } from './story.js';
+import { ReportOverview } from './overview.js';
+import { ReportFunction } from './function.js';
 import { escapeText, summary } from './summary.js';
 import { style } from './style.js';
 
@@ -29,22 +36,38 @@ function client(): string {
  const insight=new (${ReportInsight.toString()})(ui);
  const books=new Map([["autonomy",autonomy],["insight",insight]]);
  if(digest)books.set("source",new (${ReportSource.toString()})(ui,digest));
- new (${ReportExplorer.toString()})(ui,detail,books,JSON.parse(document.getElementById("tree-data").textContent));
+ const read=(id)=>JSON.parse(document.getElementById(id).textContent);
+ const pictures=new (${ReportPictures.toString()})(ui,read("capture-data"));
+ const story=new (${ReportStory.toString()})(ui,pictures,read("flow-data"));
+ const overview=new (${ReportOverview.toString()})(ui,pictures,story,read("catalog-data"));
+ const screen=new (${ReportScreen.toString()})(ui,pictures,story,overview);
+ const page=new (${ReportFunction.toString()})(ui,pictures,story,overview);
+ new (${ReportExplorer.toString()})(ui,detail,books,read("tree-data"),{story,screen,overview,page});
  document.getElementById("print").addEventListener("click",()=>window.print());`;
 }
 
-export function renderHtml(view: ReportView, tree: readonly TreeEntry[]): string {
+export interface Projections {
+    readonly tree: readonly TreeEntry[];
+    readonly flow: readonly FlowScreen[];
+    readonly catalog: Catalog;
+    // Base64 by the ID of the evidence.
+    readonly captures: Readonly<Record<string, string>>;
+}
+export function renderHtml(view: ReportView, projections: Projections): string {
+    const { tree, flow, catalog, captures } = projections;
     return `<!doctype html><html lang="ko"><head><meta charset="utf-8">
  <meta name="viewport" content="width=device-width,initial-scale=1">
- <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' file:; base-uri 'none'; form-action 'none'">
+ <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' file: blob:; base-uri 'none'; form-action 'none'">
  <title>${escapeText(view.scope.origin)} · Feature Map</title><style>${style}</style></head>
  <body><header><div><div class="brand"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
  <rect width="30" height="30" rx="8" fill="#006454"/><path d="M9 9v12h12M9 15h12" stroke="#c2ffdf" stroke-width="1.5" fill="none"/>
  <g fill="#e3fff1"><circle r="2.5" cx="9" cy="9"/><circle r="2.5" cx="21" cy="15"/><circle r="2.5" cx="21" cy="21"/></g></svg>
- Auto Develop Everything <span>탐색 보고서</span></div><button id="print">인쇄</button></div></header>
- <main>${summary(view, new ReportLabels())}
- <section id="workspace"></section></main>
+ Auto Develop Everything <span>기능 지도</span></div><div id="tabs"></div><button id="print">인쇄</button></div></header>
+ <main>${summary(view, new ReportLabels(), catalog)}</main>
  <script type="application/json" id="report-data">${payload(view)}</script>
  <script type="application/json" id="tree-data">${payload(tree)}</script>
+ <script type="application/json" id="flow-data">${payload(flow)}</script>
+ <script type="application/json" id="catalog-data">${payload(catalog)}</script>
+ <script type="application/json" id="capture-data">${payload(captures)}</script>
  <script>${client()}</script></body></html>`;
 }

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { ActionSpec, Appearance, Observation, Scope, UIState } from '@ade/contracts';
+import type { ActionSpec, Appearance, Observation, Picture, Scope, UIState } from '@ade/contracts';
 
 /** Raise when the canonical form changes. Saved queues refer to these identities. */
 export const FINGERPRINT_VERSION = 1;
@@ -22,6 +22,10 @@ function actionKey(a: ActionSpec): string {
         a.constraints,
         ...(a.invalid === true ? ['invalid'] : []),
     ]);
+}
+interface Look {
+    readonly appearance?: Appearance | undefined;
+    readonly picture?: Picture | undefined;
 }
 export class StateIndex {
     readonly #forms = new Map<string, string>();
@@ -67,10 +71,15 @@ export class StateIndex {
         this.#states.set(id, { ...(previous ?? state), instances: state.instances, path: best });
         return state;
     }
-    /** Adds how the screen looks, which was measured once when it was new. */
-    dress(id: string, appearance: Appearance): void {
+    /** Adds how the screen looks, which was recorded once when it was new. */
+    dress(id: string, { appearance, picture }: Look): void {
         const state = this.#states.get(id);
-        if (state) this.#states.set(id, { ...state, appearance });
+        if (!state) return;
+        this.#states.set(id, {
+            ...state,
+            ...(appearance === undefined ? {} : { appearance }),
+            ...(picture === undefined ? {} : { picture }),
+        });
     }
     /** Whether a screen like this one was measured before. */
     measured({ template, observation: { dialogs } }: UIState): boolean {

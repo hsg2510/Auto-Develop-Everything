@@ -238,3 +238,103 @@ describe('drawn shapes', () => {
         expect(decide({ visual, sensitive: true })).toBe('external-or-sensitive');
     });
 });
+
+describe('a real service whose data may be changed', () => {
+    const live = { isolated: false, environment: 'production', liveChanges: true } as const;
+    const link = (path: string) => ({ role: 'link', href: scope.origin + path });
+    const judge = (patch: Partial<ActionSpec>, screen: Partial<Observation> = {}) =>
+        decide(patch, { scope: live, screen });
+
+    it.each<[string, Partial<ActionSpec>, string]>([
+        ['a request', { name: '상담 신청' }, 'Allow create'],
+        ['a message', { name: '문의 보내기' }, 'Allow create'],
+        ['a submitted form', { name: '확인', submit: true }, 'Allow update'],
+        ['a search', { name: '검색', submit: true }, 'Allow update without write'],
+        ['a setting', { name: '알림 변경' }, 'Allow update without write'],
+        ['a button nobody can judge', { name: '좋아요' }, 'Allow unknown without write'],
+        ['a view', { name: '더보기' }, 'Allow ui without write'],
+        [
+            'a question about money',
+            { name: '환불이 되나요?', role: 'disclosure' },
+            'Allow ui without write',
+        ],
+        ['a link named after a change', { name: '확인하고 신청', ...link('/36') }, 'Allow read'],
+        [
+            'a link that runs a script',
+            { name: '찜', ...link('/projects') },
+            'Allow unknown without write',
+        ],
+        [
+            'a logo named after the page',
+            { name: '스스로 설명하는 아이 만들기', ...link('/projects') },
+            'Allow create without write',
+        ],
+        ['a link about paying', { name: '결제 안내', ...link('/guide') }, 'Allow read'],
+    ])('uses %s', (_name, patch, expected) => {
+        expect(judge(patch)).toBe(expected);
+    });
+    it.each<[string, Partial<ActionSpec>, Partial<Observation>]>([
+        ['a button that buys', { name: '구매하기' }, {}],
+        ['a button that orders', { name: 'Order now' }, {}],
+        ['a button that places an order', { name: 'Place your order' }, {}],
+        ['a link to the payment page', { name: '다음', ...link('/checkout/4') }, {}],
+        ['a link that runs a payment script', { name: '결제하기', ...link('/projects') }, {}],
+        ['a mere OK in a payment form', { name: '확인', context: 'form 결제' }, {}],
+        ['a mere OK on a payment page', { name: '확인' }, { url: scope.origin + '/payment' }],
+    ])('asks before %s', (_name, patch, screen) => {
+        expect(judge(patch, screen)).toBe('payment-confirmation');
+    });
+    it.each<[string, Partial<ActionSpec>, string]>([
+        ['signing out', { name: '로그아웃' }, 'external-or-sensitive'],
+        ['leaving the service', { name: '회원 탈퇴' }, 'external-or-sensitive'],
+        [
+            'private fields',
+            { name: '연락처', kind: 'fill', sensitive: true },
+            'external-or-sensitive',
+        ],
+        ['records of others', { name: '삭제' }, 'ownership-unconfirmed'],
+        ['other services', { name: '이동', href: 'https://other.test/' }, 'outside-origin'],
+    ])('still refuses %s', (_name, patch, expected) => {
+        expect(judge(patch)).toBe(expected);
+    });
+    it('allows the change of a control only after it was seen to ask for one', () => {
+        const spec = action({ name: '좋아요' });
+        const history = { consented: () => false, writes: (id: string) => id === spec.id };
+        const policy = new ExecutionPolicy({ ...scope, ...live }, ownership, history);
+        expect(policy.evaluate(spec, observe(spec))).toEqual({ kind: 'Allow', effect: 'update' });
+    });
+    it('uses a payment only on the screen that was agreed to', () => {
+        const spec = action({ name: '구매하기' });
+        const agreed = scope.origin + '/goods/1';
+        const history = {
+            consented: (_id: string, { url }: Observation) => url === agreed,
+            writes: () => false,
+        };
+        const policy = new ExecutionPolicy({ ...scope, ...live }, ownership, history);
+        expect(policy.evaluate(spec, observe(spec, { url: agreed }))).toEqual({
+            kind: 'Allow',
+            effect: 'update',
+            payment: true,
+        });
+        const elsewhere = policy.evaluate(spec, observe(spec, { url: scope.origin + '/goods/2' }));
+        expect(elsewhere).toMatchObject({ kind: 'Ask', reason: 'payment-confirmation' });
+    });
+    it('takes a link to its own page for what its name says', () => {
+        const usual = { isolated: false, environment: 'production' } as const;
+        const own = { role: 'link', href: scope.origin + '/projects' };
+        const elsewhere = { role: 'link', href: scope.origin + '/guide' };
+        expect(decide({ name: '저장', ...own }, { scope: usual })).toBe('isolation-required');
+        expect(decide({ name: '저장', ...elsewhere }, { scope: usual })).toBe('Allow read');
+        expect(decide({ name: '안내', ...own }, { scope: usual })).toBe('Allow read');
+    });
+    it('changes nothing about a service without that permission', () => {
+        const usual = { isolated: false, environment: 'production' } as const;
+        const names = ['상담 신청', '저장', '구매하기', '좋아요'];
+        expect(names.map((name) => decide({ name }, { scope: usual }))).toEqual([
+            'isolation-required',
+            'isolation-required',
+            'external-or-sensitive',
+            'isolation-required',
+        ]);
+    });
+});

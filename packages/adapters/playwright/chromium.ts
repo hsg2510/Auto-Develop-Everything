@@ -3,9 +3,11 @@ import type { Browser, BrowserContext } from 'playwright';
 import type { Scope } from '@ade/contracts';
 import { NetworkGuard, type AddressCheck } from './network.js';
 import { Album } from './album.js';
+import { Traffic } from './traffic.js';
 import { LiveBook } from './live.js';
 import { monitorScript } from './monitor.js';
 import { readerScript } from './reader.js';
+import { shrink, type Size } from './shot.js';
 import type { StoredState } from './vault.js';
 
 // The caller owns interruption. Otherwise Playwright would exit before the run is saved.
@@ -30,11 +32,12 @@ export interface GuardedContext {
 export interface ContextOptions {
     readonly state?: StoredState;
     readonly headed?: boolean;
+    readonly traffic?: Traffic;
 }
 export async function guarded(
     browser: Browser,
     scope: Scope,
-    { state, headed }: ContextOptions = {},
+    { state, headed, traffic }: ContextOptions = {},
     reachable?: AddressCheck
 ): Promise<GuardedContext> {
     const context = await browser.newContext({
@@ -44,7 +47,11 @@ export async function guarded(
         ...(headed === true ? { viewport: null } : {}),
     });
     try {
-        const network = new NetworkGuard(scope, reachable);
+        const network = new NetworkGuard(scope, {
+            signedIn: state !== undefined,
+            ...(reachable === undefined ? {} : { reachable }),
+            ...(traffic === undefined ? {} : { traffic }),
+        });
         await network.install(context);
         await context.addInitScript({ content: monitorScript + readerScript });
         context.setDefaultTimeout(2000);
@@ -59,6 +66,7 @@ export async function guarded(
 export interface ServiceMemory {
     readonly book: LiveBook;
     readonly album: Album;
+    readonly traffic: Traffic;
 }
 
 /** One lazily started Chromium process shared by isolated contexts. */
@@ -71,13 +79,19 @@ export class ChromiumProcess {
 
     async context(scope: Scope, options?: ContextOptions): Promise<GuardedContext> {
         const browser = await this.#running();
-        return guarded(browser, scope, options, this.reachable);
+        const { traffic } = this.memoryOf(scope);
+        return guarded(browser, scope, { ...options, traffic }, this.reachable);
+    }
+
+    async shrink(data: Uint8Array, size: Size): Promise<Uint8Array> {
+        return shrink(await this.#running(), data, size);
     }
 
     memoryOf({ serviceId }: Scope): ServiceMemory {
         const memory = this.#memories.get(serviceId) ?? {
             book: new LiveBook(),
             album: new Album(),
+            traffic: new Traffic(),
         };
         this.#memories.set(serviceId, memory);
         return memory;

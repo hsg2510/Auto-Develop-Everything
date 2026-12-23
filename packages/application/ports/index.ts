@@ -17,6 +17,7 @@ import type {
     LedgerEntry,
     LoginPlan,
     Observation,
+    Picture,
     Receipt,
     ReportFile,
     ReportView,
@@ -41,15 +42,21 @@ export interface Permit {
     readonly effect: Effect;
     /** The network refuses every change, because nothing proves whose record it would hit. */
     readonly withoutWrite?: true;
+    /** The user agreed to this payment, so its address may be used. */
+    readonly payment?: true;
     // Synthetic value for a fill. Without it the adapter uses its neutral sample.
     readonly input?: InputChoice;
 }
 export type DispatchResult =
     | { status: 'sent' }
     | { status: 'rejected' | 'unknown'; reason: string };
+/** A masked capture of the whole screen, made small enough to keep one for every state. */
+export interface Shot extends Omit<Picture, 'evidenceId'> {
+    readonly data: Uint8Array;
+}
 export interface ObservationPort {
     observe(): Promise<Observation>;
-    screenshot(): Promise<Uint8Array | undefined>;
+    screenshot(): Promise<Shot | undefined>;
     /** Styles in use on the open page. Contains no text of the page. */
     appearance(): Promise<Appearance | undefined>;
 }
@@ -82,6 +89,8 @@ export interface SessionRequest {
     readonly loginUrl: string;
     // Address that answered with a login wall, reopened to prove the session works.
     readonly protectedUrl?: string;
+    // Page that offers the login to a visitor. It stops doing so once the session works.
+    readonly offeredUrl?: string;
     // True only when a user asked for the window. Autonomous runs never open one.
     readonly attended: boolean;
 }
@@ -252,7 +261,12 @@ export interface ArtifactStore {
     ): Promise<readonly string[]>;
 }
 export interface ReportRenderer {
-    render(view: ReportView, formats: readonly Format[]): readonly ReportFile[];
+    /** Captures given by the ID of their evidence become part of the page. */
+    render(
+        view: ReportView,
+        formats: readonly Format[],
+        captures?: ReadonlyMap<string, Uint8Array>
+    ): readonly ReportFile[];
 }
 export interface RunObserver {
     onEvent(event: RunEvent): Promise<void>;

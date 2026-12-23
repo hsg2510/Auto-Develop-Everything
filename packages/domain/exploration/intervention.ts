@@ -3,6 +3,7 @@ import {
     type Affected,
     type InterventionRecord,
     type InterventionStatus,
+    type Location,
 } from '@ade/contracts';
 import { deepFreeze } from './freeze.js';
 
@@ -175,6 +176,14 @@ export class InterventionQueue {
 
     open(): readonly InterventionRecord[] {
         return [...this.#items.values()].filter((i) => i.open).map((i) => i.snapshot());
+    }
+
+    /** The screen on which the user agreed to use this control, which pays. */
+    agreed(actionId: string): Location | undefined {
+        for (const { status, condition } of this.snapshot())
+            if (condition.type === 'payment' && condition.actionId === actionId)
+                return status === 'Resolved' ? condition.location : undefined;
+        return undefined;
     }
 
     snapshot(): readonly InterventionRecord[] {

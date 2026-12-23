@@ -48,6 +48,7 @@ export const interventionKindSchema = z.enum([
     'DataRequired',
     'ApprovalRequired',
     'WriteConfirmation',
+    'PaymentConfirmation',
     'UncertainWrite',
 ]);
 export type InterventionKind = z.infer<typeof interventionKindSchema>;
@@ -78,6 +79,8 @@ export const conditionSchema = z.discriminatedUnion('type', [
     }),
     // The user extends the run policy. Only an isolated sandbox can satisfy it.
     z.strictObject({ type: z.literal('permission'), effect: effectSchema }),
+    // The user agrees to use a control that pays, orders or refunds.
+    z.strictObject({ type: z.literal('payment'), location: locationSchema, actionId: id }),
 ]);
 export type Condition = z.infer<typeof conditionSchema>;
 export const affectedSchema = z.strictObject({ stateId: id, actionId: id }).readonly();

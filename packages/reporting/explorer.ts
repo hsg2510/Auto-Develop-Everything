@@ -1,8 +1,21 @@
 import type { ReportUi } from './ui.js';
 import type { ReportDetails } from './details.js';
 import type { ReportSection, SectionSource } from './sections.js';
+import type { FlowScreen } from './flow.js';
+import type { ReportScreen } from './screen.js';
+import type { ReportStory } from './story.js';
 import type { TreeEntry } from './tree.js';
+import type { Job } from './catalog.js';
+import type { ReportFunction } from './function.js';
+import type { ReportOverview } from './overview.js';
 import type { FeatureRecord } from '@ade/contracts';
+
+interface Views {
+    readonly story: ReportStory;
+    readonly screen: ReportScreen;
+    readonly overview: ReportOverview;
+    readonly page: ReportFunction;
+}
 
 export class ReportExplorer {
     readonly #catalog = document.createElement('aside');
@@ -11,14 +24,22 @@ export class ReportExplorer {
     readonly #level = document.createElement('select');
     readonly #count = document.createElement('span');
     readonly #tabs = new Map<string, HTMLButtonElement>();
-    #tab = 'tree';
+    readonly #chips = document.createElement('div');
+    readonly #records = document.createElement('nav');
+    readonly #run = document.querySelector<HTMLElement>('#run');
+    #status = '';
+    // How far down the first page was when a function was opened from it.
+    #height = 0;
+    #tab: string;
     #selected = '';
     constructor(
         private readonly u: ReportUi,
         private readonly detail: ReportDetails,
         private readonly books: ReadonlyMap<string, SectionSource>,
-        private readonly tree: readonly TreeEntry[]
+        private readonly tree: readonly TreeEntry[],
+        private readonly map: Views
     ) {
+        this.#tab = map.story.screens.length > 0 ? 'jobs' : 'tree';
         u.navigate = (name, id) => {
             this.open(name, id);
         };
@@ -26,16 +47,33 @@ export class ReportExplorer {
         if (!root) throw new Error('Missing report mount');
         const grid = u.element('div', '', 'grid');
         grid.append(this.#catalog, this.#panel);
-        root.append(this.navigation(), this.filters(), grid);
+        this.navigation();
+        root.append(this.#records, ...(this.#run ? [this.#run] : []), this.filters(), grid);
         for (const shortcut of document.querySelectorAll<HTMLElement>('[data-section]'))
             shortcut.addEventListener('click', () => {
                 this.open('autonomy', shortcut.dataset['section'] ?? '');
             });
         this.render();
+        globalThis.addEventListener('hashchange', () => {
+            // The address without a place is the one under which the report was opened.
+            const [, tab = 'jobs', id = ''] = /^#([a-z]+)\/?(.*)$/u.exec(location.hash) ?? [];
+            const known = decodeURIComponent(id);
+            const here = tab === this.#tab && known === this.#selected;
+            if (!here && this.#tabs.has(tab)) this.show(tab, known);
+        });
     }
-    private navigation(): HTMLElement {
+    /** What the service offers comes first. How it was found out is kept behind one button. */
+    private navigation(): void {
         const nav = this.u.element('nav');
-        const titles = {
+        const records = this.u.button('탐색 기록', () => {
+            this.open('tree', '');
+        });
+        records.dataset['tab'] = 'records';
+        this.tabs(nav, { jobs: '기능', flow: '화면' });
+        nav.append(records);
+        document.querySelector('#tabs')?.append(nav);
+        this.#records.className = 'records';
+        this.tabs(this.#records, {
             tree: '기능 트리',
             graph: '기능 관계',
             states: '상태 전이',
@@ -46,7 +84,9 @@ export class ReportExplorer {
             // Only for a run that was given the project of the service.
             ...(this.books.has('source') ? { source: '소스' } : {}),
             evidence: '근거',
-        };
+        });
+    }
+    private tabs(nav: HTMLElement, titles: Readonly<Record<string, string>>): void {
         for (const [key, title] of Object.entries(titles)) {
             const button = this.u.button(title, () => {
                 this.open(key, '');
@@ -55,7 +95,24 @@ export class ReportExplorer {
             this.#tabs.set(key, button);
             nav.append(button);
         }
-        return nav;
+    }
+    /** Explains the marks of the first page and leaves only one kind of them. */
+    private legend(): void {
+        const { overview } = this.map;
+        this.#chips.className = 'chips';
+        this.#chips.replaceChildren();
+        for (const [status, label] of Object.entries(overview.labels)) {
+            const count = overview.jobs.filter((job) => job.status === status).length;
+            if (count === 0) continue;
+            const chip = this.u.button(label, () => {
+                this.#status = this.#status === status ? '' : status;
+                this.render();
+            });
+            chip.className = 'chip ' + status;
+            chip.append(this.u.element('b', String(count)));
+            chip.setAttribute('aria-pressed', String(this.#status === status));
+            this.#chips.append(chip);
+        }
     }
     private filters(): HTMLElement {
         const u = this.u;
@@ -70,6 +127,8 @@ export class ReportExplorer {
         this.#level.append(new Option('미실행 기능', 'pending'));
         this.#count.setAttribute('aria-live', 'polite');
         this.#search.addEventListener('input', () => {
+            // The list shows what was found. A single function would hide it.
+            if (this.#tab === 'jobs') this.#selected = '';
             this.#catalog.scrollTop = 0;
             this.render();
         });
@@ -80,11 +139,19 @@ export class ReportExplorer {
         bar.append(this.#search, this.#level, this.#count);
         return bar;
     }
+    /** Every place has an address, so that the browser can lead back to it. */
     private open(name: string, id: string): void {
+        if (this.#tab === 'jobs' && this.#selected === '') this.#height = globalThis.scrollY;
+        this.show(name, id);
+        location.hash = name + (id === '' ? '' : '/' + encodeURIComponent(id));
+        if (name === 'jobs' && id === '') globalThis.scrollTo(0, this.#height);
+    }
+    private show(name: string, id: string): void {
         this.#tab = name;
         this.#selected = id;
         this.#search.value = '';
         this.#level.value = '';
+        this.#status = '';
         this.render();
         const focused = this.#catalog.querySelector('[aria-current=true]');
         if (!id) this.#catalog.scrollTop = 0;
@@ -111,22 +178,56 @@ export class ReportExplorer {
         this.#catalog.replaceChildren();
         this.#panel.replaceChildren();
         this.#panel.scrollTop = 0;
-        this.#level.hidden = this.#tab !== 'tree' && this.#tab !== 'graph';
-        this.#catalog.hidden = !['tree', 'graph', 'states', ...this.books.keys()].includes(
-            this.#tab
-        );
-        this.#search.placeholder = (this.#tabs.get(this.#tab)?.textContent ?? '') + ' 검색';
-        for (const [name, button] of this.#tabs)
-            button.setAttribute('aria-pressed', String(name === this.#tab));
+        this.frame();
         const book = this.books.get(this.#tab);
         const count = book ? this.sections(book) : this.page();
-        this.#count.textContent = book?.collected === false ? '미수집' : String(count) + '건';
+        const unit = this.#tab === 'jobs' ? '가지' : '건';
+        this.#count.hidden = this.#tab === 'jobs' && this.#selected !== '';
+        this.#count.textContent = book?.collected === false ? '미수집' : String(count) + unit;
         // Sections explain by themselves why they are empty.
         if (count === 0 && !(book && this.#panel.hasChildNodes()))
             this.#panel.append(this.u.element('p', '표시할 항목이 없습니다.', 'empty'));
     }
+    /** Shows only the controls that belong to the chosen tab. */
+    private frame(): void {
+        const tab = this.#tab;
+        this.#level.hidden = tab !== 'tree' && tab !== 'graph';
+        const listed = ['flow', 'tree', 'graph', 'states', ...this.books.keys()];
+        const single = tab === 'jobs' && this.#selected !== '';
+        this.#catalog.hidden = !listed.includes(tab) && !single;
+        const grid = this.#catalog.parentElement;
+        grid?.classList.toggle('map', tab === 'flow' || tab === 'jobs');
+        grid?.classList.toggle('jobs', tab === 'jobs');
+        const record = tab !== 'flow' && tab !== 'jobs';
+        this.#records.hidden = !record;
+        if (this.#run) this.#run.hidden = !record;
+        if (tab === 'jobs' && !single) {
+            this.legend();
+            this.#search.before(this.#chips);
+        } else this.#chips.remove();
+        this.mark(record);
+    }
+    private mark(record: boolean): void {
+        const tab = this.#tab;
+        const opener = document.querySelector('[data-tab=records]');
+        opener?.setAttribute('aria-expanded', String(record));
+        const subjects = new Map([
+            ['jobs', '기능·화면·버튼 이름'],
+            ['flow', '화면이나 기능'],
+        ]);
+        this.#search.placeholder =
+            (subjects.get(tab) ?? this.#tabs.get(tab)?.textContent ?? '') + ' 검색';
+        for (const [name, button] of this.#tabs)
+            button.setAttribute('aria-pressed', String(name === tab));
+    }
     private page(): number {
         switch (this.#tab) {
+            case 'jobs': {
+                return this.jobs();
+            }
+            case 'flow': {
+                return this.flow();
+            }
             case 'tree':
             case 'graph': {
                 return this.features();
@@ -231,6 +332,72 @@ export class ReportExplorer {
         const children = u.element('div', '', 'children');
         for (const child of entry.children) this.branch(children, child);
         parent.append(children);
+    }
+    private jobs(): number {
+        const { overview, page } = this.map;
+        const has = (job: Job) => this.#status === '' || job.status === this.#status;
+        const found = overview.jobs.filter(
+            (job) => has(job) && this.matches(...overview.words(job))
+        );
+        const selected = overview.jobs.find(({ id }) => id === this.#selected);
+        if (selected) {
+            this.contents();
+            page.render(this.#panel, selected);
+            return overview.jobs.length;
+        }
+        this.#selected = '';
+        overview.render(this.#panel, new Set(found), this.#search.value.trim());
+        return found.length;
+    }
+    /** All functions beside the one that is open. */
+    private contents(): void {
+        for (const { name, jobs } of this.map.overview.catalog.areas) {
+            this.#catalog.append(this.u.element('h4', name));
+            for (const job of jobs) {
+                const open = () => {
+                    this.open('jobs', job.id);
+                };
+                const entry = this.u.button(job.name, open, 'entry');
+                entry.setAttribute('aria-current', String(job.id === this.#selected));
+                this.#catalog.append(entry);
+            }
+        }
+    }
+    private flow(): number {
+        const { story, screen } = this.map;
+        const list = story.screens.filter((item) => this.matches(...story.words(item)));
+        if (list.length === 0) return 0;
+        const selected = list.find(({ id }) => id === this.#selected);
+        if (!selected) this.#selected = '';
+        this.#catalog.append(this.entry('', [this.u.element('span', '전체 흐름')]));
+        this.stops(list);
+        if (selected) screen.render(this.#panel, selected);
+        else story.render(this.#panel, list);
+        return list.length;
+    }
+    /** Many screens of one kind in a row, such as products, take one line. */
+    private stops(list: readonly FlowScreen[]): void {
+        const kind = ({ template, parent }: FlowScreen) => template + ' ' + (parent ?? '');
+        const groups = Map.groupBy(list, (item) => kind(item));
+        for (const item of list) {
+            const same = groups.get(kind(item)) ?? [];
+            if (same.length < 5) this.#catalog.append(this.stop(item));
+            else if (same[0] === item) {
+                const more = this.u.element('details');
+                const count = String(same.length) + '개';
+                more.append(this.u.element('summary', '같은 형식의 화면 ' + count));
+                more.append(...same.map((other) => this.stop(other)));
+                more.open = same.some(({ id }) => id === this.#selected);
+                this.#catalog.append(more);
+            }
+        }
+    }
+    private stop({ id, name, depth, template, dialog }: FlowScreen): HTMLElement {
+        const label = this.u.element('span', name);
+        label.append(this.u.element('small', dialog ? '창' : template));
+        const entry = this.entry(id, [this.u.element('code', this.map.story.number(id)), label]);
+        entry.style.paddingLeft = String(8 + Math.min(depth, 5) * 14) + 'px';
+        return entry;
     }
     private states(): number {
         const u = this.u;

@@ -1,6 +1,6 @@
 import type { Locator, Page } from 'playwright';
 import type { DispatchResult, Permit } from '@ade/ports';
-import { inputSchema } from '@ade/contracts';
+import { changeable, inputSchema } from '@ade/contracts';
 import type { ActionSpec, Scope, Visual } from '@ade/contracts';
 import type { ServiceMemory } from './chromium.js';
 import type { Binding } from './controls.js';
@@ -24,7 +24,7 @@ export function permitted(session: PageSession, spec: ActionSpec, permit: Permit
     if (!stable || !operable(spec, scope) || permit.effect === 'external') return false;
     if (permit.input !== undefined && !inputSchema.safeParse(permit.input).success) return false;
     if (!scope.allow.includes(permit.effect)) return false;
-    if (scope.environment === 'sandbox' && scope.isolated) return true;
+    if (changeable(scope)) return true;
     if (spec.submit === true || spec.kind === 'fill' || spec.kind === 'select') return false;
     return permit.effect === 'read' || permit.effect === 'ui';
 }
@@ -85,24 +85,37 @@ async function perform(binding: Binding, { input }: Permit): Promise<boolean> {
     return true;
 }
 
+/** Playwright names what lies above a control. Without that nobody could tell why it failed. */
+function interruption({ network }: PageSession, error: unknown): string {
+    if (network.refused) return 'rate-limited';
+    const covered = error instanceof Error && error.message.includes('intercepts pointer events');
+    return covered ? 'target-covered' : 'dispatch-interrupted';
+}
+
 export async function deliver(
     session: PageSession,
     binding: Binding,
     permit: Permit
 ): Promise<DispatchResult> {
-    const { network } = session;
-    network.begin(permit.effect, permit.withoutWrite !== true);
+    const { network, scope } = session;
+    network.begin(permit.effect, {
+        writes: permit.withoutWrite !== true,
+        payment: permit.payment === true,
+    });
     let accepted: boolean;
     try {
         accepted = await perform(binding, permit);
         session.stable = await settle(session.page, network, session.book);
-    } catch {
+    } catch (error) {
         network.finish();
-        return { status: 'unknown', reason: 'dispatch-interrupted' };
+        return { status: 'unknown', reason: interruption(session, error) };
     }
-    if (network.finish())
+    const blocked = network.finish();
+    if (network.refused) return { status: 'unknown', reason: 'rate-limited' };
+    const refused = scope.liveChanges === true ? 'write-needed' : 'ownership-unconfirmed';
+    if (blocked)
         return permit.withoutWrite === true
-            ? { status: 'rejected', reason: 'ownership-unconfirmed' }
+            ? { status: 'rejected', reason: refused }
             : { status: 'unknown', reason: 'blocked-network' };
     return accepted ? { status: 'sent' } : { status: 'rejected', reason: 'input-refused' };
 }

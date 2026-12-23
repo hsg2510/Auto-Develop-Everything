@@ -146,8 +146,14 @@ export class TaskScheduler {
                 priority.indexOf(action.id),
                 previous
             );
-            this.#admit(this.#task(state, action, path, score), state, action);
+            const way = this.#within(key, path);
+            this.#admit(this.#task(state, action, way, score), state, action);
         }
+    }
+    /** A control that waits for an answer keeps a way that is short enough to be used later. */
+    #within(key: string, path: readonly Step[]): readonly Step[] {
+        const known = this.#held.get(key)?.task?.path;
+        return path.length >= this.maxDepth && known && known.length < path.length ? known : path;
     }
     // A screen first reached through a change becomes repeatable once reading leads there too.
     #improve(key: string, path: readonly Step[]): void {
@@ -332,7 +338,7 @@ export class TaskScheduler {
             // Released by a check of the live page, which the stored screen does not show.
             if (verified && this.#queued.has(task.key)) continue;
             this.#queued.delete(task.key);
-            this.#admit(task, state, action);
+            this.#admit({ ...task, effect: decision.effect }, state, action);
         }
     }
     pending(): readonly Pending[] {

@@ -60,7 +60,7 @@ export class ExplorationOrchestrator {
         const journal = new RunJournal(record, runtime);
         const requests = new RequestDesk(journal);
         const sessions = new SessionDesk(journal, requests);
-        const lookup = new RecordLookup(journal);
+        const lookup = new RecordLookup(journal, sessions);
         const writes = new WriteDesk(journal, requests, lookup);
         const resolver = new RequestResolver(journal, requests, sessions, writes);
         const frontier = new Frontier(journal, requests);
@@ -155,6 +155,7 @@ export class ExplorationOrchestrator {
     async #finish(reason: Extract<Ending, { type: 'finish' }>['reason']): Promise<void> {
         this.#journal.beginCleanup();
         if (reason === 'Cancelled') await this.#cleanup.keep('run-cancelled');
+        else if (reason === 'RateLimited') await this.#cleanup.keep('rate-limited');
         else if (this.record.plan.cleanup) {
             await this.#desks.writes.catchUp(this.#lead.navigator);
             await this.#cleanup.run(this.#lead.navigator);

@@ -43,8 +43,9 @@ function checkArtifacts(view: ReportView): Known {
             ids.has(item.id)
         )
             throw new Error('Invalid evidence scope');
-        const extension = item.kind === 'screenshot' ? 'png' : 'json';
-        if (item.path !== 'evidence/' + item.sha256 + '.' + extension)
+        // Earlier versions stored captures as PNG.
+        const types = item.kind === 'screenshot' ? ['webp', 'png'] : ['json'];
+        if (!types.some((type) => item.path === 'evidence/' + item.sha256 + '.' + type))
             throw new Error('Unsafe evidence link');
         ids.add(item.id);
     }
@@ -64,6 +65,13 @@ function checkEvidence(view: ReportView, evidence: Known): void {
         ...(autonomy?.hypotheses ?? []),
     ];
     for (const entry of cited) requireKnown(evidence, entry.evidenceIds, 'evidence');
+    for (const { picture, observation } of states) {
+        if (!picture) continue;
+        requireKnown(evidence, [picture.evidenceId], 'evidence');
+        const controls = new Set(observation.actions.map(({ id }) => id));
+        const places = picture.spots.map(({ actionId }) => actionId);
+        requireKnown(controls, places, 'control');
+    }
 }
 
 function conditionLocations(condition: Condition): readonly Location[] {

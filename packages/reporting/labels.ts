@@ -60,6 +60,7 @@ export class ReportLabels {
         TimeLimit: '시간 한도',
         ActionLimit: '행동 한도',
         Cancelled: '취소',
+        RateLimited: '서비스의 요청 제한',
         Failed: '실행 실패',
     };
     readonly modes: Record<AutonomyView['mode'], string> = {
@@ -128,6 +129,7 @@ export class ReportLabels {
         DataRequired: '데이터 준비 필요',
         ApprovalRequired: '실행 승인 필요',
         WriteConfirmation: '변경 전 확인 필요',
+        PaymentConfirmation: '결제 전 확인 필요',
         UncertainWrite: '쓰기 결과 확인 필요',
     };
     readonly requests: Record<InterventionStatus, string> = {
@@ -331,8 +333,16 @@ export class ReportLabels {
             cleanup: '정리 단계에서 삭제할 예정',
             'login-declined': '로그인 지원 요청이 거절됨',
             'login-disabled': '자동 로그인을 끈 실행',
+            'login-offered': '로그인하면 볼 수 있는 기능이 더 있을 수 있음',
             'login-timeout': '제한 시간 안에 로그인이 확인되지 않음',
             'window-closed': '로그인 창이 닫힘',
+            'browser-closed': '로그인 창이 닫힘',
+            'window-unavailable': '로그인 창을 열지 못함',
+            'desktop-busy': '다른 로그인 창이 이미 열려 있음',
+            'no-session': '저장된 세션이 없음',
+            'login-not-confirmed': '로그인을 확인하지 못함',
+            'session-not-restorable': '로그인했지만 새 브라우저에서 세션이 이어지지 않음',
+            'service-unreachable': '서비스에 연결하지 못함',
             'wrong-account': '예상과 다른 계정',
             'session-expired': '세션 만료',
             'session-unconfirmed': '세션을 확인하지 못함',
@@ -348,6 +358,10 @@ export class ReportLabels {
             'observation-failed': '화면을 관찰하지 못함',
             'dispatch-error': '전달 중 오류',
             'dispatch-interrupted': '전달 중 연결이 끊김',
+            'payment-confirmation': '결제 전 확인 필요',
+            'write-needed': '데이터를 바꾸는 동작으로 확인해 다시 실행',
+            'target-covered': '다른 요소에 덮여 누르지 못함',
+            'rate-limited': '서비스가 요청이 많다고 응답해 멈춤',
             'input-refused': '입력란이 값을 받지 않음',
             'control-disabled': '아직 비활성 상태',
             'blocked-navigation': '허용하지 않은 이동을 막음',
@@ -365,6 +379,7 @@ export class ReportLabels {
             'protected-page-open': '보호된 화면이 로그인 안내 없이 열림',
             'logout-visible': '로그아웃 컨트롤이 보임',
             'account-label-visible': '예상한 계정 표시가 보임',
+            'login-offer-gone': '방문자에게 보이는 로그인 안내가 이 세션에서는 사라짐',
         })
     );
 

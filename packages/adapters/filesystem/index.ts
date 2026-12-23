@@ -6,9 +6,9 @@ import type { ArtifactStore } from '@ade/ports';
 
 type Capture = Parameters<ArtifactStore['save']>[0];
 
-const evidencePath = /^evidence\/[a-f0-9]{64}\.(?:json|png)$/;
+const evidencePath = /^evidence\/[a-f0-9]{64}\.(?:json|png|webp)$/;
 // Evidence files and the temporary files that an interrupted save leaves behind.
-const ownedName = /^[a-f0-9]{64}\.(?:json|png)(?:\.[a-f0-9-]{36}\.tmp)?$/;
+const ownedName = /^[a-f0-9]{64}\.(?:json|png|webp)(?:\.[a-f0-9-]{36}\.tmp)?$/;
 
 function digest(bytes: Uint8Array): string {
     return createHash('sha256').update(bytes).digest('hex');
@@ -78,9 +78,14 @@ async function entries(path: Promise<string>): Promise<readonly string[]> {
     }
 }
 
+// Captures of earlier versions are PNG files. New ones are WebP, which takes far less space.
+function pictureType(data: Uint8Array): 'png' | 'webp' {
+    return Buffer.from(data.subarray(8, 12)).toString('latin1') === 'WEBP' ? 'webp' : 'png';
+}
+
 function metadata({ serviceId, runId, kind, capturedAt, data }: Capture): Evidence {
     const sha256 = digest(data);
-    const extension = kind === 'screenshot' ? 'png' : 'json';
+    const extension = kind === 'screenshot' ? pictureType(data) : 'json';
     return evidenceSchema.parse({
         id: `e-${randomUUID()}`,
         serviceId,

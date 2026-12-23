@@ -11,6 +11,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vite
 import { sessionSchema, type LoginPlan, type Scope } from '@ade/contracts';
 import type { CredentialSource, LoginAssistPort, LoginWindow, SessionRequest } from '@ade/ports';
 import { PlaywrightRuntime, type PlaywrightRuntimeOptions } from './index.js';
+import { signInAddress } from './privacy.js';
 
 // A small cookie-session service. Its accounts exist only inside this file.
 const users: Record<string, { pass: string; role: string }> = {
@@ -36,11 +37,37 @@ async function form(request: IncomingMessage): Promise<URLSearchParams> {
     for await (const chunk of request) body += String(chunk);
     return new URLSearchParams(body);
 }
-function signIn(response: ServerResponse, user: string): void {
+function signIn(response: ServerResponse, user: string, then = '/app'): void {
     const id = randomUUID();
     sessions.set(id, user);
-    redirect(response, '/app', `sid=${id}; HttpOnly; Path=/; SameSite=Lax`);
+    redirect(response, then, `sid=${id}; HttpOnly; Path=/; SameSite=Lax`);
 }
+// A login provider with a session, a script and a form of its own, on another host.
+const providerPosts: string[] = [];
+const providerSecret = 'provider-session-of-a-person';
+async function provide(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const url = new URL(request.url ?? '/', 'http://provider');
+    const back = origin + '/callback?code=fixture-grant';
+    if (url.pathname === '/look.js') {
+        response.writeHead(200, { 'content-type': 'text/javascript' });
+        response.end("document.querySelector('button').disabled = false");
+    } else if (request.method === 'POST') {
+        const fields = await form(request);
+        providerPosts.push(fields.get('user') ?? '');
+        redirect(response, back, `person=${providerSecret}; HttpOnly; Path=/`);
+    } else
+        html(
+            response,
+            `<title>Provider</title><form method="post"><label>User <input name="user"></label>
+<label>Password <input name="pass" type="password"></label><button disabled>Go</button></form><script src="/look.js"></script>`
+        );
+}
+// A shop whose members find the logout only inside a closed menu.
+let offered = true;
+let shopOnly = false;
+const shop = (member: boolean) =>
+    `<header>${member ? '<a href="/shop">My page</a><div hidden><a href="/logout">Log out</a></div>' : ''}
+${!member && offered ? '<a href="/member-login">Log in</a>' : ''}</header><h1>Shop</h1>`;
 const loginPage = `<title>Sign in</title><form method="post" action="/login"><label>User <input name="user"></label>
 <label>Password <input name="pass" type="password"></label><button>Go</button></form>`;
 const tabLogin = `<title>Sign in</title><form onsubmit="sessionStorage.setItem('user','alice');location='/tab-only';return false">
@@ -74,6 +101,20 @@ async function answer(request: IncomingMessage, response: ServerResponse): Promi
         '/login': () => {
             html(response, loginPage);
         },
+        '/shop': () => {
+            html(response, shop(user !== undefined));
+        },
+        '/member-login': () => {
+            html(response, `<h1>Log in</h1><a href="${providerOrigin}/authorize">Continue</a>`);
+        },
+        '/leaking-login': () => {
+            html(response, loginPage.replace('/login', providerOrigin + '/authorize'));
+        },
+        '/callback': () => {
+            if (url.searchParams.get('code') === 'fixture-grant')
+                signIn(response, 'alice', '/shop');
+            else redirect(response, '/member-login');
+        },
         '/code': () => {
             html(
                 response,
@@ -90,7 +131,7 @@ async function answer(request: IncomingMessage, response: ServerResponse): Promi
             html(response, scriptLogin);
         },
     };
-    const page = routes[url.pathname];
+    const page = routes[shopOnly && url.pathname === '/' ? '/shop' : url.pathname];
     if (page) page();
     else if (account)
         html(
@@ -105,8 +146,12 @@ const service = () =>
     });
 const web = service();
 const other = service();
+const provider = createServer((request, response) => {
+    provide(request, response).catch(() => response.end());
+});
 let origin = '';
 let otherOrigin = '';
+let providerOrigin = '';
 let root = '';
 const open: PlaywrightRuntime[] = [];
 const windows: Browser[] = [];
@@ -215,11 +260,17 @@ const never = () => new AbortController().signal;
 beforeAll(async () => {
     origin = await listen(web);
     otherOrigin = await listen(other);
+    // Cookies belong to a host, whatever its port, so the provider needs another name.
+    const address = await listen(provider);
+    providerOrigin = address.replace('127.0.0.1', 'localhost');
 });
 beforeEach(async () => {
     root = await mkdtemp(path.join(tmpdir(), 'ade-sessions-'));
     sessions.clear();
     posts.length = 0;
+    providerPosts.length = 0;
+    offered = true;
+    shopOnly = false;
 });
 afterEach(async () => {
     await Promise.all(open.splice(0).map((item) => item.close()));
@@ -229,6 +280,7 @@ afterEach(async () => {
 afterAll(() => {
     web.close();
     other.close();
+    provider.close();
 });
 
 it('signs in with a sandbox test account, stores it privately and reuses it later', async () => {
@@ -353,6 +405,7 @@ it('refuses requests that cannot be checked', async () => {
     const cases: [Partial<SessionRequest>, string][] = [
         [{ login }, 'login-disabled'],
         [{ loginUrl: otherOrigin + '/login' }, 'login-outside-origin'],
+        [{ offeredUrl: otherOrigin + '/shop' }, 'login-outside-origin'],
         [{ protectedUrl: otherOrigin + '/app' }, 'invalid-protected-address'],
         [{ protectedUrl: origin + '/login' }, 'invalid-protected-address'],
     ];
@@ -645,6 +698,81 @@ it('forgets a session file that other users could read', async () => {
         'session-unavailable'
     );
     expect(existsSync(file)).toBe(false);
+});
+
+/** The user follows the login offer of the shop to the provider and signs in there. */
+async function visitProvider() {
+    shopOnly = true;
+    const { launchWindow, user } = await operated();
+    const client = runtime({ launchWindow });
+    const login: LoginPlan = { role: 'member', account: 'primary', policy: 'auto' };
+    const { protectedUrl: _none, ...plain } = request({
+        login,
+        loginUrl: origin + '/member-login',
+    });
+    const wanted = { ...plain, offeredUrl: origin + '/shop' };
+    const waiting = client.sessions.ensure({ ...wanted, attended: true }, never());
+    const page = await user('member-login');
+    await page.getByRole('link', { name: 'Continue' }).click();
+    await type(page, 'somebody', 'typed-by-the-user');
+    return { client, wanted, outcome: await waiting };
+}
+it('lets the user sign in at another provider and keeps only what the service stored', async () => {
+    const { client, wanted, outcome } = await visitProvider();
+    if (outcome.status !== 'valid') throw new Error(JSON.stringify(outcome));
+    // The logout is hidden, so the missing offer has to tell that somebody is signed in.
+    expect(outcome.session).toMatchObject({
+        method: 'user',
+        signals: ['start-page-open', 'login-offer-gone'],
+    });
+    expect(providerPosts).toEqual(['somebody']);
+    const stored = await readFile(
+        path.join(root, 'sessions', outcome.session.id + '.json'),
+        'utf8'
+    );
+    expect(stored).toContain([...sessions.keys()][0]);
+    expect(stored).not.toMatch(new RegExp(`${providerSecret}|localhost|typed-by-the-user`));
+
+    const browser = client.browser();
+    await browser.open(origin + '/shop', scope(), outcome.session);
+    const { actions } = await browser.observe();
+    expect(actions.map(({ name }) => name)).toContain('My page');
+    // The exploration itself never leaves the service.
+    await expect(browser.open(providerOrigin + '/authorize', scope())).rejects.toThrow();
+    expect(await client.sessions.ensure(wanted, never())).toMatchObject({
+        status: 'valid',
+        session: { method: 'saved' },
+    });
+    sessions.clear();
+    expect(await client.sessions.ensure(wanted, never())).toMatchObject({
+        status: 'needs-user',
+        reason: 'session-expired',
+    });
+});
+it('takes a missing login offer for a session only while visitors still see it', async () => {
+    const { client, wanted, outcome } = await visitProvider();
+    expect(outcome.status).toBe('valid');
+    offered = false;
+    expect(await client.sessions.ensure(wanted, never())).toMatchObject({
+        status: 'needs-user',
+        reason: 'session-unconfirmed',
+    });
+});
+it('never sends a test account to another host', async () => {
+    const client = runtime({ credentials: account('alice') });
+    const target = request({ loginUrl: origin + '/leaking-login' });
+    expect(await client.sessions.ensure(target, never())).toMatchObject({ status: 'needs-user' });
+    expect(providerPosts).toEqual([]);
+});
+it('keeps a person who signs in on the web away from this computer', () => {
+    const home = 'https://shop.example';
+    expect(signInAddress('https://accounts.example.com/login', home)).toBe(true);
+    expect(signInAddress('http://accounts.example.com/login', home)).toBe(false);
+    expect(signInAddress('https://user:secret@accounts.example.com/', home)).toBe(false);
+    expect(signInAddress('file:///etc/hosts', home)).toBe(false);
+    for (const host of ['localhost', 'app.localhost', '127.0.0.1:8080', '[::1]'])
+        expect(signInAddress(`https://${host}/`, home)).toBe(false);
+    expect(signInAddress('http://localhost:9000/', 'http://127.0.0.1:8000')).toBe(true);
 });
 
 it('hands over a real visible window', async () => {

@@ -160,3 +160,17 @@ it('refuses unsafe orphan requests without deleting anything', async () => {
     expect(await files.collectOrphans('alpha', 'unknown', [], 0)).toEqual([]);
     expect(await files.check(a)).toEqual(a);
 });
+
+it('names a capture after its format, whichever version took it', async () => {
+    const webp = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBPVP8 ')]);
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    for (const [data, name] of [
+        [webp, /^evidence\/[a-f\d]{64}\.webp$/u],
+        [png, /^evidence\/[a-f\d]{64}\.png$/u],
+    ] as const) {
+        const shot = await files.save({ ...input, kind: 'screenshot', data });
+        expect(shot).toMatchObject({ path: expect.stringMatching(name) as string, masked: true });
+        expect(await files.check(shot)).toEqual(shot);
+        expect(await files.read(shot)).toEqual(data);
+    }
+});

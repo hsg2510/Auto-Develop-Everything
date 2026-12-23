@@ -29,6 +29,9 @@ importers:
       '@ade/fixture-web':
         specifier: workspace:*
         version: link:benchmarks/fixture-web
+      '@ade/playwright-adapter':
+        specifier: workspace:*
+        version: link:packages/adapters/playwright
       '@ade/ports':
         specifier: workspace:*
         version: link:packages/application/ports

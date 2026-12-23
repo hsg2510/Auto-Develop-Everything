@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { Page } from 'playwright';
 import type { Access, LiveRegion, Observation } from '@ade/contracts';
-import { bindings, nodeSchema } from './controls.js';
+import { bindings, nodeSchema, operable } from './controls.js';
 import type { Binding, AriaNode } from './controls.js';
 import { describeLive } from './live.js';
 import { clean, confidential, safeUrl } from './privacy.js';
@@ -30,16 +30,22 @@ export interface PageContext extends Attention {
     readonly origin: string;
     // HTTP status of the main document, unknown before the first response.
     readonly status: number | undefined;
+    // Links that lead to a change or a payment are not private on a service that may be changed.
+    readonly live?: boolean;
 }
+// Controls often stand below long texts, so both kinds of elements have a limit of their own.
+const MAX_NODES = 10_000;
+const MAX_CONTROLS = 700;
+const MAX_OTHERS = 350;
 function flatten(input: unknown): AriaNode[] {
     const pending = z.array(z.unknown()).parse(input).toReversed();
     const nodes: AriaNode[] = [];
-    while (pending.length > 0 && nodes.length < 1500) {
+    while (pending.length > 0 && nodes.length < MAX_NODES) {
         const result = nodeSchema.safeParse(pending.pop());
         if (!result.success) continue;
         const { data } = result;
         nodes.push(data);
-        if (data.children) pending.push(...data.children.slice(0, 1500).toReversed());
+        if (data.children) pending.push(...data.children.slice(0, MAX_NODES).toReversed());
     }
     return nodes;
 }
@@ -47,9 +53,11 @@ function group(actions: readonly Binding[]): ReadonlyMap<string, Binding> {
     const choices = new Map<string, Binding>();
     for (const item of actions) {
         const { action } = item;
-        if (item.live && choices.has(action.id)) continue;
-        if (choices.has(action.id)) {
-            choices.set(action.id, { ...item, action: { ...action, ambiguous: true } });
+        const known = choices.get(action.id);
+        if (item.live && known) continue;
+        if (known) {
+            const twins = [...(known.twins ?? []), known.target];
+            choices.set(action.id, { ...item, action: { ...action, ambiguous: true }, twins });
         } else choices.set(action.id, item);
     }
     return choices;
@@ -92,12 +100,23 @@ function context(nodes: AriaNode[]) {
         .slice(0, 1000);
     return { headings, dialogs, summary };
 }
-async function choices(page: Page, nodes: AriaNode[]): Promise<ReadonlyMap<string, Binding>> {
-    const controls = nodes.filter((n) => n.ref !== undefined).slice(0, 350);
+function inspected(nodes: readonly AriaNode[]): readonly AriaNode[] {
+    const left = { controls: MAX_CONTROLS, others: MAX_OTHERS };
+    return nodes.filter((node) => {
+        if (node.ref === undefined) return false;
+        return operable(node) ? left.controls-- > 0 : left.others-- > 0;
+    });
+}
+async function choices(
+    page: Page,
+    nodes: AriaNode[],
+    live?: boolean
+): Promise<ReadonlyMap<string, Binding>> {
+    const controls = inspected(nodes);
     const all = await Promise.all(
         controls.map((node) => {
             if (node.ref === undefined) return Promise.resolve([]);
-            return bindings(page.getByRef(node.ref), node);
+            return bindings(page.getByRef(node.ref), node, live);
         })
     );
     return group(all.flat());
@@ -143,7 +162,7 @@ function combined(
 export async function inspect(page: Page, target: PageContext): Promise<Reading> {
     const raw: unknown = await page.ariaSnapshotJSON({ mode: 'ai', timeout: 2000 });
     const nodes = flatten(raw);
-    const controls = await choices(page, nodes);
+    const controls = await choices(page, nodes, target.live);
     const access = await accessTo(page, target);
     if (access !== undefined && atWall(access)) return minimal(controls, page, access);
     const drawings = await drawn(page, target);

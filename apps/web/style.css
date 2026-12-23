@@ -536,7 +536,10 @@ dd {
 img {
     display: block;
     width: 100%;
-    height: auto;
+    /* Captures reach down to the end of the page. The first screen tells them apart. */
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    object-position: top;
     border: 1px solid var(--line);
     border-radius: 9px;
 }

@@ -114,7 +114,8 @@ class ControlReader {
             readonly: el.matches('[readonly],[aria-readonly=true]'),
             click: el.hasAttribute('onclick'),
             menu: el.matches('[aria-haspopup]:not([aria-haspopup=false])'),
-            href: el instanceof HTMLAnchorElement ? el.href : '',
+            // A script instead of an address makes a link a button.
+            href: el instanceof HTMLAnchorElement && el.protocol !== 'javascript:' ? el.href : '',
         };
     }
     #interactions(el: Element) {

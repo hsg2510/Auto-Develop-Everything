@@ -12,7 +12,7 @@ import type { ChromiumProcess, ContextOptions, GuardedContext } from './chromium
 import type { LoginResult, LoginWindowHost } from './login-window.js';
 import { within } from './privacy.js';
 import { captureState, expiryOf, type SessionVault, type StoredState } from './vault.js';
-import { verifySession, type Verdict } from './verification.js';
+import { needsComparison, verifySession, visitAsGuest, type Verdict } from './verification.js';
 
 type NeedsUser = Extract<SessionOutcome, { status: 'needs-user' }>;
 interface Checked {
@@ -25,15 +25,18 @@ export interface SessionDependencies {
     readonly window: LoginWindowHost;
     readonly credentials?: CredentialSource;
 }
+const nobody: StoredState = { cookies: [], origins: [] };
 function unavailable(reason: string): SessionOutcome {
     return { status: 'unavailable', reason };
 }
 function needsLogin(reason: string): NeedsUser {
     return { status: 'needs-user', kind: 'LoginRequired', reason };
 }
-function invalid({ scope, login, loginUrl, protectedUrl }: SessionRequest): string | undefined {
+function invalid(request: SessionRequest): string | undefined {
+    const { scope, login, loginUrl, protectedUrl, offeredUrl = loginUrl } = request;
     if (login.policy === 'never') return 'login-disabled';
-    if (!within(loginUrl, scope.origin)) return 'login-outside-origin';
+    if (!within(loginUrl, scope.origin) || !within(offeredUrl, scope.origin))
+        return 'login-outside-origin';
     if (protectedUrl === undefined) return undefined;
     // A login page cannot prove anything about the pages behind it.
     return within(protectedUrl, scope.origin) && !loginPage(protectedUrl)
@@ -184,7 +187,7 @@ export class BrowserSessions implements SessionPort {
             if (verdict.status === 'mfa') return code;
             if (verdict.status === 'wrong-account') return needsLogin('wrong-account');
             if (verdict.status !== 'verified') return needsLogin('login-unconfirmed');
-            const state = await captureState(context);
+            const state = await captureState(context, scope.origin);
             return { status: 'verified', state, method: 'test-account' };
         });
     }
@@ -194,13 +197,24 @@ export class BrowserSessions implements SessionPort {
         request: SessionRequest,
         signal: AbortSignal
     ): Promise<Checked> {
-        return this.#isolated(request.scope, { state: stored }, signal, async (guarded) => {
+        const { scope } = request;
+        const seen = await this.#isolated(scope, { state: stored }, signal, async (guarded) => {
             const verdict = await verifySession(guarded, request);
             // Servers may rotate a cookie on use.
             const state =
-                verdict.status === 'verified' ? await captureState(guarded.context) : stored;
+                verdict.status === 'verified'
+                    ? await captureState(guarded.context, scope.origin)
+                    : stored;
             return { verdict, state };
         });
+        if (!needsComparison(seen.verdict)) return seen;
+        // The page might lack the offer for everybody by now. All but the session stays the same.
+        const guest = await this.#isolated(scope, { state: nobody }, signal, async (guarded) =>
+            visitAsGuest(guarded, request)
+        );
+        if (guest === 'wall') return seen;
+        const status = guest === 'unreachable' ? guest : 'unproven';
+        return { state: stored, verdict: { status } };
     }
 
     async #isolated<T>(

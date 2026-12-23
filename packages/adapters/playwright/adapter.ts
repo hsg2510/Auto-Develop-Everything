@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import type { BrowserPort, DispatchResult, MarkerReading, Permit, SessionRef } from '@ade/ports';
+import type {
+    BrowserPort,
+    DispatchResult,
+    MarkerReading,
+    Permit,
+    SessionRef,
+    Shot,
+} from '@ade/ports';
 import { observationSchema, scopeSchema } from '@ade/contracts';
 import type { ActionSpec, Appearance, Observation, Scope } from '@ade/contracts';
 import { safeRead } from './addresses.js';
@@ -10,20 +17,25 @@ import type { Binding } from './controls.js';
 import { deliver, permitted, type PageSession } from './dispatch.js';
 import { locateMarker, validMarker } from './marker.js';
 import { accessTo, atWall, inspect, type PageContext } from './observation.js';
-import { digest, maskedScreenshot, within } from './privacy.js';
+import { digest, within } from './privacy.js';
+import { photograph } from './shot.js';
 import { settle } from './stability.js';
 import type { SessionVault } from './vault.js';
 
 interface Snapshot {
     readonly revision: string;
     readonly fingerprint: string;
+    readonly bindings: ReadonlyMap<string, Binding>;
 }
 export interface SharedBrowser {
     readonly process: ChromiumProcess;
     readonly vault: SessionVault;
 }
+/** Tells the caller to stop, unlike a page that merely failed to open. */
+const REFUSED = 'rate-limited';
 function target({ page, scope, network, album }: PageSession): PageContext {
-    return { origin: scope.origin, status: network.status(page), album };
+    const live = scope.liveChanges === true;
+    return { origin: scope.origin, status: network.status(page), album, live };
 }
 async function current(
     session: PageSession,
@@ -48,26 +60,30 @@ export class PlaywrightAdapter implements BrowserPort {
 
     async open(url: string, scope: Scope, session?: SessionRef): Promise<void> {
         scope = scopeSchema.parse(scope);
-        if (!within(url, scope.origin) || !safeRead(url)) throw new Error('blocked-navigation');
+        if (!within(url, scope.origin) || !safeRead(url, scope.liveChanges))
+            throw new Error('blocked-navigation');
         await this.#leave();
         const state = session && (await this.shared?.vault.load(session, scope));
         if (session && !state) throw new Error('session-unavailable');
+        const memory = this.#process().memoryOf(scope);
+        await memory.traffic.turn(scope.paceMs);
+        if (memory.traffic.refused) throw new Error(REFUSED);
         const options = state === undefined ? {} : { state };
         const { context, network } = await this.#process().context(scope, options);
         try {
             const page = await context.newPage();
-            const memory = this.#process().memoryOf(scope);
             const session: PageSession = { scope, page, network, ...memory, stable: false };
             context.on('page', (popup) => {
                 session.page = popup;
             });
             await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 15_000 });
             session.stable = await settle(session.page, network, memory.book);
-            if (!within(session.page.url(), scope.origin)) throw new Error('blocked');
+            if (network.refused || !within(session.page.url(), scope.origin))
+                throw new Error('blocked');
             this.#session = session;
         } catch {
             await context.close();
-            throw new Error('navigation-failed');
+            throw new Error(network.refused ? REFUSED : 'navigation-failed');
         }
     }
 
@@ -75,24 +91,26 @@ export class PlaywrightAdapter implements BrowserPort {
         const session = this.#active();
         this.#snapshot = undefined;
         try {
-            const { data, live } = await inspect(session.page, target(session));
+            const { data, live, bindings } = await inspect(session.page, target(session));
             const revision = randomUUID();
             const network = session.network.take();
+            const outside = session.network.outside();
             const snapshot = observationSchema.parse({
                 ...data,
                 stable: session.stable,
                 network: atWall(data.access) ? [] : network,
                 revision,
                 ...(live.length === 0 ? {} : { live }),
+                ...(outside.length === 0 ? {} : { outside }),
             });
-            this.#snapshot = { revision, fingerprint: digest(data) };
+            this.#snapshot = { revision, fingerprint: digest(data), bindings };
             return snapshot;
         } catch {
             throw new Error('observation-failed');
         }
     }
 
-    async screenshot(): Promise<Uint8Array | undefined> {
+    async screenshot(): Promise<Shot | undefined> {
         const session = this.#session;
         if (
             session?.scope.screenshots !== true ||
@@ -101,7 +119,10 @@ export class PlaywrightAdapter implements BrowserPort {
             return;
         try {
             if (atWall(await accessTo(session.page, target(session)))) return;
-            return await maskedScreenshot(session.page);
+            const controls = this.#snapshot?.bindings.values() ?? [];
+            return await photograph(session.page, controls, async (data, size) =>
+                this.#process().shrink(data, size)
+            );
         } catch {
             return;
         }
@@ -141,6 +162,7 @@ export class PlaywrightAdapter implements BrowserPort {
             return { status: 'rejected', reason: 'invalid-permit' };
         this.#used.add(permit.attemptId);
         this.#snapshot = undefined;
+        if (spec.href !== undefined) await session.traffic.turn(session.scope.paceMs);
         const binding = await current(session, snapshot, spec).catch(() => {
             return;
         });

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
     analysisSchema,
     appearanceSchema,
+    pictureSchema,
     attemptSchema,
     effectSchema,
     evidenceSchema,
@@ -54,6 +55,7 @@ const changeSchema = z.discriminatedUnion('type', [
         settles: settlementSchema.nullable(),
         // Measured only for a screen that was new.
         appearance: appearanceSchema.optional(),
+        picture: pictureSchema.optional(),
     }),
     // Concluded without an observation of its own: refused, unknown, or linked by a later lookup.
     z.strictObject({

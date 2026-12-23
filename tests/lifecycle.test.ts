@@ -66,6 +66,23 @@ async function finish(lab: Lab, request: Parameters<FakeProcess['resume']>[0]) {
     return process.view(receipt);
 }
 
+/** Nothing leads to a login page, and nobody named a role for the run. */
+async function shop() {
+    const lab = await Lab.create();
+    lab.site.signIn = 'manual';
+    lab.site.removed.add('Desk');
+    lab.site.privateItems = true;
+    return lab;
+}
+const topics = (view: ReportView) =>
+    seen(view).filter((name) => name.startsWith('Show topic') && used(view, name).length > 0)
+        .length;
+function asked(process: FakeProcess, runId: string) {
+    const [request] = process.requests(runId).requests;
+    if (!request) throw new Error('No request');
+    return request;
+}
+
 describe('pause, resume and cancel', () => {
     it('pauses a live run from another process and continues it in a third', async () => {
         await using lab = await Lab.create();
@@ -172,6 +189,107 @@ describe('requests to the user', () => {
         const receipt = await last.resume({ runId });
         expect(receipt).toMatchObject({ status: 'Finished', openRequests: 0 });
         expect(last.requests(runId).requests).toHaveLength(1);
+    });
+    describe('a service that only offers a login', () => {
+        const open = { login: undefined };
+        it('asks the user to sign in and then explores what only members see', async () => {
+            await using lab = await shop();
+            const first = lab.process();
+            const receipt = await first.explore(open);
+            expect(receipt).toMatchObject({ status: 'Waiting', openRequests: 1 });
+            expect(seen(first.view(receipt))).not.toContain('Create item');
+            const request = asked(first, receipt.runId);
+            expect(request).toMatchObject({
+                kind: 'LoginRequired',
+                reason: 'login-offered',
+                affected: [],
+            });
+            await lab.process().resolve(request.id, 'login');
+            const last = lab.process();
+            const view = last.view(await last.resume({ runId: receipt.runId }));
+            expect(view.run.lifecycle?.status).toBe('Finished');
+            const creations = used(view, 'Create item');
+            expect(creations.map(({ role }) => role)).toContain('member');
+            expect(lab.site.remaining).toEqual([]);
+        });
+        it('does not ask when the user wants no login', async () => {
+            await using lab = await shop();
+            const process = lab.process();
+            const login = { role: 'member', account: 'primary', policy: 'never' } as const;
+            const receipt = await process.explore({ login });
+            expect(receipt).toMatchObject({ status: 'Finished', stopReason: 'Exhausted' });
+            expect(process.requests(receipt.runId).requests).toEqual([]);
+        });
+        it.each([1, 4])(
+            'keeps half of the budget for the login with %i workers',
+            async (workers) => {
+                await using lab = await shop();
+                lab.site.topics = 26;
+                const first = lab.process();
+                const limits = { maxActions: 60, workers };
+                const receipt = await first.explore({ ...open, ...limits });
+                expect(receipt.status).toBe('Waiting');
+                const before = first.view(receipt).run.used;
+                // A worker finishes the step that it has begun.
+                expect(before).toBeGreaterThanOrEqual(30);
+                expect(before).toBeLessThan(30 + workers * 4);
+                await lab.process().resolve(asked(first, receipt.runId).id, 'login');
+                const last = lab.process();
+                const view = last.view(await last.resume({ runId: receipt.runId }));
+                expect(view.run.used).toBeLessThanOrEqual(60);
+                expect(view.attempts.some(({ role }) => role === 'member')).toBe(true);
+            }
+        );
+        it('goes on without a login once the user puts it off', async () => {
+            await using lab = await shop();
+            lab.site.topics = 26;
+            const first = lab.process();
+            const waiting = await first.explore({ ...open, maxActions: 40 });
+            const { runId } = waiting;
+            expect(topics(first.view(waiting))).toBeLessThan(26);
+            await lab.process().resolve(asked(first, runId).id, 'defer');
+            const last = lab.process();
+            const receipt = await last.resume({ runId });
+            expect(receipt.status).toBe('Finished');
+            expect(last.requests(runId).requests).toHaveLength(1);
+            const view = last.view(receipt);
+            expect(topics(view)).toBe(26);
+            expect(view.attempts.every(({ role }) => role === undefined)).toBe(true);
+        });
+    });
+    it('signs in again when the session ends while a record is looked up', async () => {
+        const moments = Array.from({ length: 8 }, (_, index) => index + 1);
+        const results = await Promise.all(
+            moments.map(async (moment) => {
+                await using lab = await Lab.create();
+                lab.site.privateItems = true;
+                let lookups = 0;
+                const process = lab.process({
+                    probe: (point, attempt) => {
+                        if (point !== 'reserved' || attempt?.role !== 'member') return;
+                        if (attempt.kind === 'reconcile' && ++lookups === moment)
+                            lab.site.sessions.clear();
+                    },
+                });
+                const view = process.view(await process.explore());
+                const { sessions = [], resources = [] } = view.autonomy ?? {};
+                return {
+                    expired: lookups < moment || sessions.some((s) => s.status === 'Expired'),
+                    logins: lab.site.logins - (lookups < moment ? 0 : 1),
+                    cleaned: resources.map(({ cleanup }) => cleanup.status),
+                    left: lab.site.remaining,
+                    created: lab.site.created.length,
+                };
+            })
+        );
+        for (const result of results)
+            expect(result).toEqual({
+                expired: true,
+                logins: 1,
+                cleaned: ['Cleaned'],
+                left: [],
+                created: 1,
+            });
     });
     it.each(['the service', 'this computer'])(
         'signs in again when %s loses the session',
@@ -516,6 +634,25 @@ describe('a page that cannot be read for a moment', () => {
         expect(view.autonomy?.resources).toMatchObject([{ cleanup: { status: 'Cleaned' } }]);
         expect(lab.site.created).toHaveLength(1);
         expect(lab.site.remaining).toEqual([]);
+    });
+});
+
+describe('a budget that ends soon after a change', () => {
+    it.each([1, 4])('never leaves a record behind with %i workers', async (workers) => {
+        const budgets = Array.from({ length: 56 }, (_, index) => 8 + index);
+        const results = await Promise.all(
+            budgets.map(async (maxActions) => {
+                await using lab = await Lab.create();
+                const process = lab.process();
+                const view = process.view(await process.explore({ maxActions, workers }));
+                const { created, remaining } = lab.site;
+                return { maxActions, used: view.run.used, created: created.length, remaining };
+            })
+        );
+        expect(results.filter(({ remaining }) => remaining.length > 0)).toEqual([]);
+        expect(results.filter(({ used, maxActions }) => used > maxActions)).toEqual([]);
+        // The smallest budgets leave no room for a record, the largest ones do.
+        expect(new Set(results.map(({ created }) => created))).toEqual(new Set([0, 1]));
     });
 });
 

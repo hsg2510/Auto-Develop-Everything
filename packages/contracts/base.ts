@@ -105,6 +105,15 @@ export const accessSchema = z
     })
     .readonly();
 export type Access = z.infer<typeof accessSchema>;
+/** A file of another host that a page asked for. */
+export const outsideSchema = z
+    .strictObject({
+        host: z.string().max(255),
+        kind: z.enum(['style', 'font', 'image', 'script']),
+        loaded: z.boolean(),
+    })
+    .readonly();
+export type Outside = z.infer<typeof outsideSchema>;
 export const observationSchema = z
     .strictObject({
         url: text,
@@ -121,9 +130,11 @@ export const observationSchema = z
         notices: lines.optional(),
         surfaces: z.array(surfaceSchema).readonly().optional(),
         live: z.array(liveSchema).readonly().optional(),
+        outside: z.array(outsideSchema).readonly().optional(),
     })
     .readonly();
 export type Observation = z.infer<typeof observationSchema>;
+export const hostSchema = z.string().regex(/^[a-z\d.-]{1,253}(?::\d{1,5})?$/);
 export const scopeSchema = z
     .strictObject({
         serviceId: id,
@@ -136,9 +147,21 @@ export const scopeSchema = z
         screenshots: z.boolean(),
         // Version 2 additionally requires proven ownership before changing an existing record.
         policyVersion: z.literal([1, 2]),
+        // Shortest time between two opened pages. A browser waits for its turn.
+        paceMs: n.max(2500).optional(),
+        // Other hosts whose style, font and image files may be read, besides the built-in list.
+        designHosts: z.array(hostSchema).max(20).readonly().optional(),
+        // Other hosts whose scripts the service needs to work. Their design files load as well.
+        scriptHosts: z.array(hostSchema).max(20).readonly().optional(),
+        // The user accepts lasting changes on the real service. Payments still need an answer.
+        liveChanges: z.literal(true).optional(),
     })
     .readonly();
 export type Scope = z.infer<typeof scopeSchema>;
+/** Whether anything may be changed at all. What exactly is up to the allowed effects. */
+export function changeable({ environment, isolated, liveChanges }: Scope): boolean {
+    return liveChanges === true || (environment === 'sandbox' && isolated);
+}
 export const limitsSchema = z
     .strictObject({
         maxActions: n,
@@ -157,6 +180,8 @@ export const stopSchema = z.enum([
     'TimeLimit',
     'ActionLimit',
     'Cancelled',
+    // The service asked for fewer requests.
+    'RateLimited',
     'Failed',
 ]);
 export type StopReason = z.infer<typeof stopSchema>;
@@ -264,6 +289,23 @@ export const appearanceSchema = z
     })
     .readonly();
 export type Appearance = z.infer<typeof appearanceSchema>;
+const spotSchema = z.strictObject({ actionId: id, x: n, y: n, width: n, height: n }).readonly();
+/** The capture of a whole screen and where its controls are, all in pixels of the image. */
+export const pictureSchema = z
+    .strictObject({
+        evidenceId: id,
+        width: n,
+        height: n,
+        // How far down the page the capture begins. Absent at the top.
+        start: n.optional(),
+        // The part that was visible without scrolling.
+        view: z.strictObject({ top: n, height: n }).readonly(),
+        // False when the screen goes on beyond the capture.
+        whole: z.boolean(),
+        spots: z.array(spotSchema).readonly(),
+    })
+    .readonly();
+export type Picture = z.infer<typeof pictureSchema>;
 export const stateSchema = z
     .strictObject({
         id,
@@ -275,6 +317,7 @@ export const stateSchema = z
         // Session role that made this observation. Absent when it equals the scope role.
         role: id.optional(),
         appearance: appearanceSchema.optional(),
+        picture: pictureSchema.optional(),
     })
     .readonly();
 export type UIState = z.infer<typeof stateSchema>;

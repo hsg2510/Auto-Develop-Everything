@@ -185,7 +185,8 @@ class Handover {
         if (verdict.status === 'wrong-account')
             return { status: 'needs-user', kind: 'LoginRequired', reason: 'wrong-account' };
         if (verdict.status !== 'verified') return undefined;
-        return { status: 'verified', state: await captureState(this.window.context), method };
+        const state = await captureState(this.window.context, this.request.scope.origin);
+        return { status: 'verified', state, method };
     }
 }
 
@@ -236,7 +237,8 @@ export class LoginWindowHost {
         const { scope, loginUrl } = request;
         const { assistants, timeoutMs, reachable } = this.options;
         const window = await guarded(browser, scope, { headed: true }, reachable);
-        window.network.switchTo('handoff');
+        // A test account is typed in only where nothing can leave the service.
+        window.network.switchTo(credentials ? 'handoff' : 'attended');
         const title = windowTitle();
         await window.context.addInitScript(markTitle, title);
         const handover = new Handover(browser, window, request, signal, timeoutMs);
@@ -252,6 +254,7 @@ export class LoginWindowHost {
         const attempt =
             credentials && (await signIn(page, window.network, scope.origin, credentials));
         if (attempt === 'accepted') return handover.wait('test-account');
+        window.network.switchTo('attended');
         const assisted = await handover.covered(page, title, assistants);
         return handover.wait(assisted ? 'skydive' : 'user');
     }

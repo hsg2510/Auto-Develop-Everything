@@ -325,8 +325,8 @@ export class Navigator {
     async #replan(o: Observation, { path, role }: Position, lease?: Lease): Promise<UIState> {
         const { record } = this.journal;
         const fresh = record.states.get(record.states.identify(o, role)) === undefined;
-        const evidence = await this.journal.capture(o, fresh ? this.browser : undefined);
-        const refs = evidence.map((e) => e.id);
+        const captured = await this.journal.capture(o, fresh ? this.browser : undefined);
+        const refs = captured.evidence.map((e) => e.id);
         const state = record.states.describe(
             o,
             path.map((s) => s.actionId),
@@ -342,7 +342,7 @@ export class Navigator {
             before: null,
             beforeEvidenceIds: [],
             observation: o,
-            evidence,
+            ...captured,
             analysis: null,
             settles: null,
         } as const;
@@ -357,6 +357,7 @@ export class Navigator {
             return { status: 'lost', settled: issued.how.settles !== undefined };
         }
         if (result.status !== 'sent') {
+            if (result.reason === 'rate-limited') this.journal.refused();
             const status = result.status === 'unknown' ? 'Unknown' : 'Rejected';
             return this.#fail(issued, status, result.reason, this.#verdict(issued, result.reason));
         }
@@ -375,6 +376,8 @@ export class Navigator {
         return this.#succeed(issued, o);
     }
     #verdict({ attempt }: Issued, reason: string): Settle {
+        // Asking for a change without having the right to it only shows that the control writes.
+        if (reason === 'rate-limited' || reason === 'write-needed') return 'requeued';
         if (reason !== 'stale-target' || this.#missed.has(attempt.actionId)) return 'held';
         this.#missed.add(attempt.actionId);
         return 'requeued';
@@ -400,7 +403,7 @@ export class Navigator {
     }
     async #succeed(issued: Issued, o: Observation): Promise<Outcome> {
         const { attempt, how, role, before } = issued;
-        const { state, path, evidence, fresh, look } = await this.#capture(issued, o);
+        const { state, path, fresh, look } = await this.#capture(issued, o);
         const change = before ? difference(before.state.observation, o) : '';
         const { goal, lease } = how;
         const analysis = fresh
@@ -414,7 +417,7 @@ export class Navigator {
         if (lease) this.journal.renew(lease);
         const seen = { state, path, analysis, attempt: finished };
         const changes = [
-            { ...observed, ...look, evidence, analysis },
+            { ...observed, ...look, analysis },
             ...(fresh ? this.aids.rules.examine(seen) : []),
             ...(how.extra?.(state, finished) ?? []),
         ];
@@ -428,12 +431,13 @@ export class Navigator {
         const { states } = this.journal.record;
         const to = states.identify(o, role);
         const fresh = states.get(to) === undefined;
-        const evidence = await this.journal.capture(o, fresh ? this.browser : undefined);
+        const captured = await this.journal.capture(o, fresh ? this.browser : undefined);
         const path = this.#extend(issued, to);
         const steps = path.map((step) => step.actionId);
-        const ids = evidence.map((e) => e.id);
+        const ids = captured.evidence.map((e) => e.id);
         const state = states.describe(o, steps, ids, role);
-        return { state, path, evidence, fresh, look: fresh ? await this.#look(state) : {} };
+        const measured = fresh ? await this.#look(state) : {};
+        return { state, path, fresh, look: { ...captured, ...measured } };
     }
     /** Screens of one kind look alike, so the first one is measured for all of them. */
     async #look(state: UIState): Promise<{ readonly appearance?: Appearance }> {

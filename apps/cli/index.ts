@@ -12,7 +12,7 @@ import {
 } from '@ade/contracts';
 import type { RunObserver } from '@ade/ports';
 import { startServer } from '@ade/server';
-import { describeRun, explain } from './messages.js';
+import { describeRun, explain, nextSteps } from './messages.js';
 
 type Agent = ReturnType<typeof createAgent>;
 class ProgressObserver implements RunObserver {
@@ -40,13 +40,11 @@ function formats(value: string): Format[] {
 function print(value: unknown): void {
     process.stdout.write(JSON.stringify(value) + '\n');
 }
-function output(result: Receipt): void {
+function output(client: Agent, result: Receipt): void {
     print(result);
     if (result.stopReason === 'Failed') process.exitCode = 1;
-    if ((result.openRequests ?? 0) > 0)
-        process.stderr.write(
-            `ade: 사용자 확인이 필요한 항목이 있습니다. ade requests ${result.runId}\n`
-        );
+    if ((result.openRequests ?? 0) === 0) return;
+    for (const line of nextSteps(client.requests(result.runId))) log('ade: ' + line);
 }
 function show(summary: RunSummary): void {
     print(describeRun(summary));
@@ -110,21 +108,33 @@ const explore = cli
     .option('--account-label <text>', 'text the signed-in page shows for the expected account')
     .option('--no-login', 'never ask for or restore a signed-in session')
     .option('--workers <n>', 'parallel browser workers (1-4)', Number)
+    .option('--pace-ms <n>', 'shortest time between opened pages (0-2500)', Number)
     .option('--since <run-id>', 'skip what an earlier run confirmed (a run id or "latest")')
     .option('--no-cleanup', 'keep test data that this run created')
     .option('--source <folder>', 'also read the code of the service in this folder (never sent)')
     .option('--source-build <commit>', 'commit that the explored service was built from')
     .option('--allow-local', 'permit an explicit loopback seed')
+    .option(
+        '--live-changes',
+        'also use controls that change data on the real service; payments are asked first'
+    )
+    .option('--design-host <hosts>', 'other hosts whose styles, fonts and images may load', split)
+    .option('--script-host <hosts>', 'other hosts whose scripts the service needs to work', split)
     .option('--isolated', 'confirm sandbox isolation, test data ownership and disposable changes')
     .option('--allow <actions>', 'sandbox capabilities (input,unknown,create,update,delete)', split)
     .option('--ai', 'allow minimized UI data to the configured provider')
     .option('--no-ai', 'disable model calls')
-    .option('--screenshots', 'save masked screenshots with evidence')
+    .option('--screenshots', 'show masked captures of the screens in the report', true)
+    .option('--no-screenshots', 'keep no pictures of the service')
     .option('--max-actions <n>', 'cap all browser attempts including restores', Number)
     .option('--max-ai <n>', 'cap model invocations', Number)
     .option('--max-depth <n>', 'cap path depth', Number)
     .option('--max-duration-ms <n>', 'cap active time', Number)
     .option('--stagnation <n>', 'stop after attempts without a new feature', Number);
+interface HostOptions {
+    readonly designHost?: readonly string[];
+    readonly scriptHost?: readonly string[];
+}
 interface SourceOptions {
     readonly source?: string;
     readonly sourceBuild?: string;
@@ -158,8 +168,17 @@ function loginPlan({ login, loginRole, account, accountLabel }: LoginOptions) {
     };
 }
 explore.action(async (url: string) => {
-    const { login, loginRole, account, accountLabel, source, sourceBuild, ...options } =
-        explore.opts<LoginOptions & SourceOptions>();
+    const {
+        login,
+        loginRole,
+        account,
+        accountLabel,
+        source,
+        sourceBuild,
+        designHost: designHosts,
+        scriptHost: scriptHosts,
+        ...options
+    } = explore.opts<LoginOptions & SourceOptions & HostOptions>();
     const plan = loginPlan({
         login,
         ...(loginRole === undefined ? {} : { loginRole }),
@@ -170,9 +189,16 @@ explore.action(async (url: string) => {
         ...(source === undefined ? {} : { source }),
         ...(sourceBuild === undefined ? {} : { sourceBuild }),
     });
-    const request = requestSchema.parse({ ...options, ...plan, ...project, url });
+    const request = requestSchema.parse({
+        ...options,
+        designHosts,
+        scriptHosts,
+        ...plan,
+        ...project,
+        url,
+    });
     await run(async (client, signal) => {
-        output(await client.explore(request, signal));
+        output(client, await client.explore(request, signal));
     });
 });
 const resume = cli
@@ -183,7 +209,7 @@ const resume = cli
 resume.action(async (runId: string) => {
     const request = resumeSchema.parse({ ...resume.opts(), runId });
     await run(async (client, signal) => {
-        output(await client.resume(request, signal));
+        output(client, await client.resume(request, signal));
     });
 });
 cli.command('pause <run-id>')
@@ -213,7 +239,7 @@ const resolve = cli
     .description('answer a request; its condition is always checked in the browser')
     .option('--recheck', 'check the condition again')
     .option('--login', 'open a login window and check the session afterwards')
-    .option('--approve', 'permit the requested effect in an isolated sandbox')
+    .option('--approve', 'agree to a payment, or permit the effect in an isolated sandbox')
     .option('--defer', 'leave the affected features unexplored for now')
     .option('--cancel', 'decline the request');
 function decision(options: Readonly<Record<string, unknown>>): Decision {
@@ -235,7 +261,7 @@ const report = cli
 report.action(async (serviceId: string) => {
     const { run: runId, format } = report.opts<{ run: string; format: string }>();
     await run(async (client) => {
-        output(await client.report(serviceId, runId, formats(format)));
+        output(client, await client.report(serviceId, runId, formats(format)));
     });
 });
 cli.command('runs')

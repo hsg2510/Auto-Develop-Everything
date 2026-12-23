@@ -10,6 +10,7 @@ import type {
     SessionPort,
     SessionRef,
     SessionRequest,
+    Shot,
 } from '@ade/ports';
 
 export const origin = 'https://shop.test';
@@ -42,6 +43,8 @@ export class FakeSite {
     privateItems = false;
     /** The next creation is stored, but its answer is a login page. */
     expireNext = false;
+    /** How often a session was asked for. */
+    logins = 0;
     /** The next deletion is ignored, and the site cannot be reached right afterwards. */
     failNextDeletion = false;
     unreachable = 0;
@@ -59,8 +62,12 @@ export class FakeSite {
     hours: 'text' | 'page' = 'text';
     /** Every record has a page of its own that changes it. The page ends with the record. */
     details = false;
+    /** Two articles with the same buttons: one that pays, one that saves and one that only shows. */
+    goods = false;
     /** Time that the service takes to find a record again. */
     lookupMs = 0;
+    /** What every page looks like. Without it the browser takes no captures. */
+    picture: Shot | undefined;
     #writing = 0;
 
     get created(): readonly string[] {
@@ -95,6 +102,7 @@ export class FakeSite {
         };
     }
     async #ensure({ login, attended }: SessionRequest): Promise<SessionOutcome> {
+        this.logins++;
         await delay(this.latencyMs);
         const [known] = this.sessions.keys();
         if (known === undefined && this.signIn === 'manual' && !attended)
@@ -123,6 +131,8 @@ type Status = DispatchResult['status'];
 const sent = Promise.resolve<Status>('sent');
 interface Control {
     readonly spec: ActionSpec;
+    // Asks the service for a change, which a click without that right only reveals.
+    readonly writes?: true;
     readonly run: (input?: InputChoice) => Promise<Status>;
 }
 class FakeBrowser implements BrowserPort {
@@ -178,8 +188,9 @@ class FakeBrowser implements BrowserPort {
                 : []),
         ];
     }
-    async screenshot(): Promise<undefined> {
+    async screenshot(): Promise<Shot | undefined> {
         await delay(0);
+        return this.site.picture;
     }
     async appearance(): Promise<undefined> {
         await delay(0);
@@ -197,6 +208,8 @@ class FakeBrowser implements BrowserPort {
         if (!control || permit.revision !== this.#revision)
             return { status: 'rejected', reason: 'stale-target' };
         await delay(this.site.latencyMs);
+        if (control.writes && permit.withoutWrite)
+            return { status: 'rejected', reason: 'write-needed' };
         const status = await control.run(permit.input);
         return status === 'sent' ? { status } : { status, reason: 'dispatch-interrupted' };
     }
@@ -234,6 +247,17 @@ class FakeBrowser implements BrowserPort {
             return sent;
         });
     }
+    #saves(name: string): Control {
+        const draft = { name, kind: 'click', role: 'button', context: 'main' } as const;
+        const control = this.#control(draft, async () => {
+            await this.site.write(() => {
+                this.site.log.push(name + ' ' + this.#url);
+            });
+            this.#open.add(name + ' done');
+            return sent;
+        });
+        return { ...control, writes: true };
+    }
     #offered(): readonly Control[] {
         return this.#controls().filter(({ spec }) => !this.site.removed.has(spec.name));
     }
@@ -243,7 +267,17 @@ class FakeBrowser implements BrowserPort {
             this.#link('Help', '/help'),
             this.#link('Desk', '/desk'),
             ...(this.site.vault === 'none' ? [] : [this.#link('Vault', '/vault')]),
+            ...(this.site.goods
+                ? [this.#link('Lamp', '/goods/lamp'), this.#link('Chair', '/goods/chair')]
+                : []),
         ];
+        if (this.#url.startsWith('/goods/'))
+            return [
+                ...links,
+                this.#toggle('Show size'),
+                this.#saves('Buy now'),
+                this.#saves('Favorite'),
+            ];
         if (this.#url === '/vault')
             return this.site.vault === 'open' ? [...links, this.#toggle('Show ledger')] : links;
         if (this.#url === '/help')

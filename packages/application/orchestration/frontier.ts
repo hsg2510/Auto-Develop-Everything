@@ -8,6 +8,7 @@ import type {
     UIState,
     Attempt,
 } from '@ade/contracts';
+import { changeable } from '@ade/contracts';
 import {
     boundaryInputs,
     findRequirements,
@@ -59,6 +60,7 @@ export class Frontier {
             sent: record.writes.controls(),
             harmless: record.writes.harmless(),
             experiments: record.plan.profile !== 'quick',
+            live: record.scope.liveChanges === true,
         });
     }
     /** Plans again only when something was discovered since the last time. */
@@ -147,7 +149,7 @@ export class Frontier {
     #creatable(item: RequirementRecord): boolean {
         const { record } = this.journal;
         const supplier = supplierFor(item, record.states.all());
-        if (!supplier || !record.scope.isolated) return false;
+        if (!supplier || !changeable(record.scope)) return false;
         const { stateId, actionId } = supplier;
         // The earlier run has shown what follows, so nobody needs to provide the data now.
         const known = record.scheduler
@@ -193,6 +195,35 @@ export class Frontier {
         ]);
     }
 
+    /** One question per control, wherever it appears. Nothing is paid without an answer. */
+    async askPayments(): Promise<void> {
+        const { record } = this.journal;
+        const asked = new Set(
+            record.autonomy.interventions
+                .snapshot()
+                .flatMap(({ condition: c }) => (c.type === 'payment' ? [c.actionId] : []))
+        );
+        for (const { stateId, actionId } of record.scheduler.heldFor('payment-confirmation')) {
+            if (asked.has(actionId)) continue;
+            const state = record.states.get(stateId);
+            const path = state && record.pathTo(state.id);
+            const action = state?.observation.actions.find(({ id }) => id === actionId);
+            if (!state || !path || !action) continue;
+            asked.add(actionId);
+            const role = state.role ?? record.plan.scope.role;
+            const changes = this.requests.raise({
+                kind: 'PaymentConfirmation',
+                reason: '결제와 관련된 동작입니다: ' + (action.name || action.role),
+                condition: {
+                    type: 'payment',
+                    location: { role, stateId: state.id, path },
+                    actionId,
+                },
+                affected: [{ stateId, actionId }],
+            });
+            await this.journal.commit('InterventionChanged', changes);
+        }
+    }
     /** In interactive mode the user may extend the policy, but only for an isolated sandbox. */
     async askPermissions(): Promise<void> {
         const { record } = this.journal;

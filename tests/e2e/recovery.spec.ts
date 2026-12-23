@@ -164,7 +164,12 @@ const scenarios: Readonly<Record<RecoveryScenarioId, Scenario>> = {
         expect(portal.expireSessions()).toBeGreaterThan(0);
         const before = steps();
         const run = terminal.launch(['resume', terminal.runId]);
-        await terminal.until('member steps', run.process, () => steps() > before + 3);
+        // With a record on the service, the run has to notice it at the latest when it cleans up.
+        await terminal.until(
+            'a new record',
+            run.process,
+            () => portal.created() > 0 && steps() > before + 3
+        );
         expect(portal.expireSessions()).toBeGreaterThan(0);
         const expired = steps();
         const view = await terminal.view(terminal.read(await run.exit));

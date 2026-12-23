@@ -13,6 +13,7 @@ import { ReportLabels } from './labels.js';
 import { projectTree } from './tree.js';
 import { hostile, poison } from './testing/hostile.js';
 import { sampleView } from './testing/sample.js';
+import { shopView } from './testing/shop.js';
 import { source, withSource } from './testing/source.js';
 
 const serviceId = 'sample',
@@ -378,8 +379,6 @@ it('exports version 2 with every autonomy record and version 1 without any', () 
     expect(olderPage?.content).not.toContain('data-section="');
 });
 it('explains each status without claiming more than was recorded', () => {
-    const page = (view: ReportView) =>
-        first(new ReportBundleRenderer().render(view, ['html'])).content;
     const withStatus = (status: AutonomyView['status'], change: Partial<ReportView['run']> = {}) =>
         page({
             ...sampleView,
@@ -414,6 +413,33 @@ it('explains each status without claiming more than was recorded', () => {
         autonomy: { ...autonomy, status: 'Running' },
     };
     expect(page(running)).toContain('<b>3분</b>');
+});
+const page = (view: ReportView): string =>
+    first(new ReportBundleRenderer().render(view, ['html'])).content;
+it('names the hosts whose design files a page was missing, and what that cost', () => {
+    const [state, ...others] = sampleView.states;
+    const [attempt, ...later] = sampleView.attempts;
+    if (!state || !attempt) throw new Error('Expected records');
+    const outside = [
+        { host: 'code.example', kind: 'script', loaded: false },
+        { host: 'fonts.example', kind: 'font', loaded: true },
+        { host: '<b>cdn.example', kind: 'style', loaded: false },
+    ] as const;
+    const seen = { ...state, observation: { ...state.observation, outside } };
+    const covered = { ...attempt, status: 'Unknown', reason: 'target-covered' } as const;
+    const shown = page({
+        ...sampleView,
+        scope: { ...sampleView.scope, liveChanges: true },
+        states: [seen, ...others],
+        attempts: [covered, ...later],
+    });
+    expect(shown).toContain('사용함 · fonts.example (글꼴)');
+    expect(shown).toContain('막음 · &lt;b&gt;cdn.example (스타일)');
+    expect(shown).toContain('누르지 못한 시도 1회');
+    expect(shown).toContain('막음 · code.example (스크립트)');
+    expect(shown).toContain('--script-host로 허용할 수 있음');
+    expect(shown).toContain('데이터 변경 허용, 결제와 삭제만 확인');
+    expect(page(sampleView)).not.toContain('다른 도메인의 파일');
 });
 it('keeps elapsed time apart from active time even if the duration counts active time only', () => {
     const { lifecycle, startedAt } = sampleView.run;
@@ -460,8 +486,23 @@ it('keeps hostile text in every free text field inert', () => {
     expect(JSON.parse(json?.content ?? '')).toEqual(view);
     const page = html?.content ?? '';
     expect(page).not.toContain('<img');
-    expect(page.match(/<\/script>/gu)).toHaveLength(3);
+    // Five blocks of data and the code. Page text must not close any of them.
+    expect(page.match(/<\/script>/gu)).toHaveLength(6);
     const data = /id="report-data">([\s\S]+?)<\/script>/u.exec(page)?.[1];
     expect(JSON.parse(data ?? '')).toEqual(view);
     expect(data).not.toContain(hostile);
+});
+it('says on the first page why a run did not see everything', () => {
+    const { lifecycle, ...run } = sampleView.run;
+    expect(lifecycle).toBeDefined();
+    const lead = (stopReason: ReportView['run']['stopReason']) => {
+        const view = { ...shopView, run: { ...run, stopReason } };
+        const [page] = new ReportBundleRenderer().render(view, ['html']);
+        return /<p class="lead">(.*?)<\/p>/su.exec(page?.content ?? '')?.[1] ?? '';
+    };
+    expect(lead('Failed')).toContain('오류로 멈췄습니다');
+    expect(lead('RateLimited')).toContain('요청이 너무 많다고 응답해');
+    expect(lead('ActionLimit')).toContain('모두 사용해 멈췄습니다');
+    expect(lead('Cancelled')).toContain('그때까지의 결과만');
+    expect(lead('Exhausted')).toMatch(/둘러봤습니다\. 1가지는 아직 눌러 보지 못했습니다\.$/u);
 });

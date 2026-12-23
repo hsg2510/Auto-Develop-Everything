@@ -5,6 +5,7 @@ import {
     type Lease,
     type LedgerChange,
     type Observation,
+    type Picture,
     type RunEvent,
     type StopReason,
 } from '@ade/contracts';
@@ -41,6 +42,11 @@ export interface Runtime {
     readonly leaseMs?: number | undefined;
     readonly probe?: ((at: Boundary, attempt?: Attempt) => void) | undefined;
 }
+/** What was stored about one observation. */
+export interface Captured {
+    readonly evidence: readonly Evidence[];
+    readonly picture?: Picture;
+}
 export interface Work {
     readonly task: Task;
     readonly lease: Lease;
@@ -74,10 +80,13 @@ export class RunJournal {
     readonly ref: RunRef;
     // Attempts between reservation and result, by the task they work on.
     readonly #open = new Map<string, readonly Attempt[]>();
+    // Tasks that sent a new record and have not found it yet. It will have to be removed as well.
+    readonly #creating = new Set<string>();
     #written: number;
     #sinceCheckpoint = 0;
     #broken = false;
     #cleaning = false;
+    #refused = false;
     constructor(
         readonly record: RunRecord,
         readonly runtime: Runtime
@@ -93,13 +102,23 @@ export class RunJournal {
     /** Exploration stops early enough to look up (`owed`) and remove the data it created. */
     stop(claimed = false, owed = false): StopReason | null {
         if (this.runtime.signal.aborted) return 'Cancelled';
+        if (this.#refused) return 'RateLimited';
         const { run, scheduler } = this.record;
         const limit = run.limit(this.now, claimed || scheduler.hasFreshWork());
-        const kept = this.#cleaning || owed ? 0 : this.record.cleanupReserve();
-        if (limit !== null || kept === 0) return limit;
+        return limit ?? (this.#cleaning || owed ? null : this.#beyond(this.#creating.size));
+    }
+    /** The limit that would leave too little for removing the records and that many more. */
+    #beyond(more: number): StopReason | null {
+        const { run } = this.record;
+        const kept = this.record.cleanupReserve(more);
+        if (kept === 0) return null;
         const { used, limits } = run.snapshot();
         if (used + kept >= limits.maxActions) return 'ActionLimit';
         return run.activeMs(this.now) + kept * 1000 >= limits.maxDurationMs ? 'TimeLimit' : null;
+    }
+    /** The service does not want more requests, so nothing else may be started. */
+    refused(): void {
+        this.#refused = true;
     }
     beginCleanup(): void {
         this.#cleaning = true;
@@ -118,6 +137,7 @@ export class RunJournal {
         this.runtime.store.claim(this.ref, renewed, this.runtime.fence);
     }
     release(lease: Lease): void {
+        this.#creating.delete(lease.taskKey);
         if (!this.leases.current(lease, this.now)) return;
         this.leases.settle(lease, this.now);
         this.runtime.store.release(this.ref, lease, this.runtime.fence);
@@ -128,13 +148,19 @@ export class RunJournal {
         const { store, fence, probe } = this.runtime;
         const { run } = this.record;
         if (lease) this.renew(lease);
-        const halted = this.stop(true, attempt.kind === 'reconcile') !== null;
+        const creates = attempt.effect === 'create' && attempt.local !== true;
+        const halted =
+            this.stop(true, attempt.kind === 'reconcile') !== null ||
+            (creates && this.#beyond(this.#creating.size + 1) !== null);
         if (halted || !run.reserve('action', this.now, true)) return undefined;
         const { serviceId, runId } = this.ref;
         const reserved: Attempt = { ...attempt, status: 'Reserved' };
         store.reserve(serviceId, runId, run.snapshot().seq, reserved, fence);
         this.record.writes.intend(attempt);
-        if (lease) this.#track(lease, { ...attempt, status: 'Dispatching' });
+        if (lease) {
+            this.#track(lease, { ...attempt, status: 'Dispatching' });
+            if (creates) this.#creating.add(lease.taskKey);
+        }
         probe?.('reserved', attempt);
         store.dispatching(this.ref, attempt.id, fence);
         probe?.('dispatching', attempt);
@@ -179,6 +205,8 @@ export class RunJournal {
         this.#written += warnings.length;
         this.#broken = false;
         if (lease) this.#close(lease, changes);
+        // From now on the record itself is counted.
+        if (lease && kind === 'ResourceChanged') this.#creating.delete(lease.taskKey);
         probe?.('committed');
         return event;
     }
@@ -204,6 +232,7 @@ export class RunJournal {
             const { taskKey, workerId } = lease;
             const attempts = this.#open.get(taskKey) ?? [];
             this.#open.delete(taskKey);
+            this.#creating.delete(taskKey);
             this.runtime.store.release(this.ref, lease, this.runtime.fence);
             return { taskKey, workerId, attempts };
         });
@@ -216,23 +245,36 @@ export class RunJournal {
         return saveCheckpoint(this.record, cause ?? 'interval', at);
     }
 
-    async capture(o: Observation, browser?: BrowserPort): Promise<readonly Evidence[]> {
+    async capture(o: Observation, browser?: BrowserPort): Promise<Captured> {
         const { files, probe } = this.runtime;
         const common = { ...this.ref, capturedAt: this.now };
         const data = new TextEncoder().encode(JSON.stringify(o));
-        const evidence = [await files.save({ ...common, kind: 'snapshot', data })];
-        if (browser && this.record.scope.screenshots) {
-            try {
-                const image = await browser.screenshot();
-                if (image)
-                    evidence.push(await files.save({ ...common, kind: 'screenshot', data: image }));
-                else this.record.warn('screenshot-omitted');
-            } catch {
-                this.record.warn('screenshot-unavailable');
-            }
-        }
+        const snapshot = await files.save({ ...common, kind: 'snapshot', data });
+        const shot = browser && (await this.#photograph(browser));
         probe?.('evidence-saved');
-        return evidence;
+        if (!shot) return { evidence: [snapshot] };
+        return { evidence: [snapshot, shot.evidence], picture: shot.picture };
+    }
+    /** A capture explains a screen, but the run goes on without it. */
+    async #photograph(browser: BrowserPort) {
+        if (!this.record.scope.screenshots) return;
+        try {
+            const shot = await browser.screenshot();
+            if (shot) {
+                const { data, ...place } = shot;
+                const common = { ...this.ref, capturedAt: this.now };
+                const evidence = await this.runtime.files.save({
+                    ...common,
+                    kind: 'screenshot',
+                    data,
+                });
+                return { evidence, picture: { ...place, evidenceId: evidence.id } };
+            }
+            this.record.warn('screenshot-omitted');
+        } catch {
+            this.record.warn('screenshot-unavailable');
+        }
+        return;
     }
 
     /** Keeps a claim alive during a call that enforces its own deadline. */

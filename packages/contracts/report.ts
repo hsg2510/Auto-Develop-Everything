@@ -100,6 +100,11 @@ export const requestSchema = z.strictObject({
     stagnation: n.min(1).optional(),
     mode: z.enum(['autonomous', 'interactive']).optional(),
     workers: n.min(1).max(4).optional(),
+    paceMs: n.max(2500).optional(),
+    designHosts: scopeSchema.unwrap().shape.designHosts,
+    scriptHosts: scopeSchema.unwrap().shape.scriptHosts,
+    // Uses controls that change data on a real service. Payments are always asked first.
+    liveChanges: z.boolean().optional(),
     login: loginSchema.optional(),
     cleanup: z.boolean().optional(),
     // Finished run of the same service to build on, or the most recent comparable one.

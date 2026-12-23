@@ -84,6 +84,7 @@ function checkScope(before: Scope, after: Scope, detail?: CommitDetail): void {
         'role',
         'isolated',
         'policyVersion',
+        'liveChanges',
     ] as const;
     const amended = detail?.entry.changes.some((change) => change.type === 'policy') ?? false;
     if (

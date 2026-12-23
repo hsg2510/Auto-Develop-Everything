@@ -13,6 +13,7 @@ import {
     recordOf,
     statesFor,
     usable,
+    delivers,
     walled,
     type Field,
     type FormGroup,
@@ -47,6 +48,8 @@ export interface PlanningInput {
     readonly harmless?: readonly string[];
     // Look for controls that need several settings at once, and for shorter ways.
     readonly experiments?: boolean;
+    // The user accepts lasting changes, so a form may also be sent to other people.
+    readonly live?: boolean;
 }
 
 const maxPlans = 12;
@@ -127,7 +130,11 @@ class Atlas {
         return this.input.owned.find((marker) => mentions(region + ' / ' + action.name, marker));
     }
     effect(action: ActionSpec): Effect {
-        return this.#harmless.has(action.id) ? 'ui' : expectedEffect(action);
+        if (this.#harmless.has(action.id)) return 'ui';
+        return this.#delivers(action) ? 'create' : expectedEffect(action);
+    }
+    #delivers(action: ActionSpec): boolean {
+        return this.input.live === true && !action.ambiguous && delivers(action);
     }
     /** Entering a value changes nothing by itself. A box has to have proven that. */
     repeatable(action: ActionSpec): boolean {
@@ -137,7 +144,7 @@ class Atlas {
     }
     /** Records of other people may be read, but no plan changes them. */
     touchable(action: ActionSpec): boolean {
-        if (!usable(action)) return false;
+        if (!usable(action) && !this.#delivers(action)) return false;
         const harmless = ['read', 'ui'].includes(expectedEffect(action));
         return (
             harmless || recordOf(action.context) === undefined || this.ownerOf(action) !== undefined

@@ -8,11 +8,10 @@ export interface ExplorationCommand {
 class ControlCommand implements ExplorationCommand {
     constructor(
         private readonly action: ActionSpec,
-        private readonly withoutWrite = false
+        private readonly limits: Pick<Permit, 'withoutWrite' | 'payment'>
     ) {}
     execute(port: ActionPort, permit: Permit): Promise<DispatchResult> {
-        const limits = this.withoutWrite ? ({ withoutWrite: true } as const) : {};
-        return port.dispatch(this.action, { ...permit, ...limits });
+        return port.dispatch(this.action, { ...permit, ...this.limits });
     }
 }
 class OpenSeedCommand implements ExplorationCommand {
@@ -38,8 +37,11 @@ export class CommandExecutor {
             attempt.from !== state.id
         )
             return Promise.resolve({ status: 'rejected', reason: 'scope-changed' });
-        const { withoutWrite } = decision;
-        const command = new ControlCommand(action, withoutWrite);
+        const { withoutWrite, payment } = decision;
+        const command = new ControlCommand(action, {
+            ...(withoutWrite === undefined ? {} : { withoutWrite }),
+            ...(payment === undefined ? {} : { payment }),
+        });
         return this.issue(attempt, command, state.observation.revision);
     }
     open(attempt: Attempt, open: () => Promise<void>): Promise<DispatchResult> {
@@ -73,7 +75,8 @@ export class CommandExecutor {
             // The stored session is gone, so the browser never contacted the service.
             if (error instanceof Error && error.message === 'session-unavailable')
                 return { status: 'rejected', reason: error.message };
-            return { status: 'unknown', reason: 'dispatch-error' };
+            const refused = error instanceof Error && error.message === 'rate-limited';
+            return { status: 'unknown', reason: refused ? error.message : 'dispatch-error' };
         }
     }
 }

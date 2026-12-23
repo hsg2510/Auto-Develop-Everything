@@ -39,12 +39,19 @@ const ownerSchema = z.object({
 type Owner = z.infer<typeof ownerSchema>;
 const fileSchema = z.object({ version: z.literal(1), owner: ownerSchema, state: stateSchema });
 
-export async function captureState(context: BrowserContext): Promise<StoredState> {
+/** What the service itself stored. A login provider's own session never leaves the window. */
+export async function captureState(context: BrowserContext, origin: string): Promise<StoredState> {
     // Some IndexedDB values cannot be serialized. Cookies and local storage still can.
-    const state = await context
-        .storageState({ indexedDB: true })
-        .catch(() => context.storageState());
-    return stateSchema.parse(state);
+    const raw = await context.storageState({ indexedDB: true }).catch(() => context.storageState());
+    const { cookies, origins } = stateSchema.parse(raw);
+    const { hostname } = new URL(origin);
+    return {
+        cookies: cookies.filter(({ domain }) => {
+            const owner = domain.replace(/^\./u, '');
+            return hostname === owner || hostname.endsWith('.' + owner);
+        }),
+        origins: origins.filter((item) => item.origin === origin),
+    };
 }
 /** Known only when every HTTP-only cookie carries its own expiry. */
 export function expiryOf({ cookies }: StoredState): number | null {

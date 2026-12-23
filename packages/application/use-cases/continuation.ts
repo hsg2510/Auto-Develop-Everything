@@ -7,6 +7,7 @@ import type {
     RunCommand,
     Scope,
 } from '@ade/contracts';
+import { changeable } from '@ade/contracts';
 import {
     ExplorationOrchestrator,
     assertMatches,
@@ -60,7 +61,7 @@ function amendments(scope: Scope, wanted: readonly Effect[] | undefined) {
     if (wanted === undefined) return [];
     const target = new Set<Effect>(['read', 'ui', ...wanted]);
     const granted = [...target].filter((effect) => !scope.allow.includes(effect));
-    if (target.has('external') || (granted.length > 0 && !scope.isolated))
+    if (target.has('external') || (granted.length > 0 && !changeable(scope)))
         throw new Error('Restricted capability');
     return [
         ...granted.map((effect) => ({ effect, change: 'grant' }) as const),

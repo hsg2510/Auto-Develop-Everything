@@ -7,6 +7,8 @@ export class WriteLog {
     // Controls with the attempts that may have changed something through them.
     readonly #controls = new Map<string, Set<string>>();
     readonly #harmless = new Set<string>();
+    // Controls that asked for a change while none was allowed.
+    readonly #asking = new Set<string>();
     // Attempts without a result so far.
     readonly #open = new Set<string>();
     readonly #records = new Set<string>();
@@ -32,8 +34,9 @@ export class WriteLog {
     }
     /** The browser refused the call before anything was sent. */
     withdraw(attempt: Attempt): void {
-        const { marker, effect } = attempt;
+        const { marker, effect, reason, actionId } = attempt;
         this.#release(attempt);
+        if (reason === 'write-needed') this.#asking.add(actionId);
         // An update or a deletion names a record that exists either way.
         if (marker !== undefined && effect === 'create') this.#records.delete(marker);
     }
@@ -56,6 +59,9 @@ export class WriteLog {
     controls(): readonly string[] {
         const harmless = new Set(this.harmless());
         return [...this.#controls.keys()].filter((id) => !harmless.has(id));
+    }
+    asked(actionId: string): boolean {
+        return this.#asking.has(actionId);
     }
     sent(actionId: string): boolean {
         return this.#controls.has(actionId);

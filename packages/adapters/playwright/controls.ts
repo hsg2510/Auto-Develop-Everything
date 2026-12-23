@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { Locator } from 'playwright';
 import type { ActionSpec } from '@ade/contracts';
-import { safeRead } from './addresses.js';
+import { approachable } from './addresses.js';
 import { clean, confidential, digest, safeUrl } from './privacy.js';
 import { readerScript } from './reader.js';
 
@@ -29,6 +29,8 @@ export interface Binding {
     /** The canvas as a whole. Replaced by what is drawn on it as far as that can be read. */
     readonly canvas?: true;
     readonly target: Locator;
+    /** Further elements that nothing but their place tells apart. None of them is used. */
+    readonly twins?: readonly Locator[];
     readonly option?: string;
 }
 const localSchema = z.object({
@@ -84,6 +86,10 @@ const clickable = new Set([
 const sessionControl =
     /^(?:log|sign)[\s-]?(?:in|out|off)(?:$|\s+(?:with|to|as|of|using|now)\b)|^(?:.{0,12}\s)?로그(?:인|아웃)(?:하기|하러 가기)?$/i;
 const textRole = new Set(['textbox', 'searchbox', 'spinbutton']);
+/** The role already tells that it can be used. Anything else has to be inspected to find out. */
+export function operable({ role, cursor }: AriaNode): boolean {
+    return clickable.has(role) || textRole.has(role) || cursor === 'pointer';
+}
 function flags(node: AriaNode): Partial<ActionSpec> {
     const checked = node.checked ?? node.pressed;
     return {
@@ -108,7 +114,7 @@ function regionName(part: string, dom: Local): string {
         return part.replace(/ .*$/su, liveItem);
     return settled(clean(part, 110), dom);
 }
-function describe(node: AriaNode, dom: Local) {
+function describe(node: AriaNode, dom: Local, live: boolean) {
     const context = dom.region.map((part) => regionName(part, dom)).join(' / ');
     const name = settled(accessibleName(node, dom), dom);
     const signature = [dom.name, dom.type, dom.autocomplete, dom.id, name].join(' ');
@@ -122,7 +128,7 @@ function describe(node: AriaNode, dom: Local) {
             confidential(signature) ||
             sessionControl.test(name) ||
             context.includes('[private]') ||
-            (dom.href !== '' && !safeRead(dom.href)) ||
+            (dom.href !== '' && !approachable(dom.href, live)) ||
             name.includes('[private]') ||
             ['file', 'password', 'hidden', 'email', 'tel'].includes(dom.type),
         ...(dom.href ? { href: safeUrl(dom.href) } : {}),
@@ -200,10 +206,10 @@ async function details(target: Locator): Promise<z.infer<typeof answerSchema>> {
     await frame?.evaluate(readerScript);
     return answerSchema.parse(await target.evaluate(read, undefined, limit));
 }
-export async function bindings(target: Locator, node: AriaNode): Promise<Binding[]> {
+export async function bindings(target: Locator, node: AriaNode, live = false): Promise<Binding[]> {
     const { dom, input } = await details(target);
     if (dom.hidden) return [];
-    const base = describe(node, dom);
+    const base = describe(node, dom, live);
     if (dom.tag === 'select' || textRole.has(node.role)) return inputs(target, dom, base, input);
     const found = kinds(node, dom).map((kind) => bind(target, dom, { ...base, ...kind }));
     const marks: Pick<Binding, 'live' | 'canvas'> = {

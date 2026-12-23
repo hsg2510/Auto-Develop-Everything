@@ -510,3 +510,15 @@ describe('fields outside a form element', () => {
         expect(ids({ states: [waiting, screen('ready', [search, opener])] })).toEqual([['new']]);
     });
 });
+
+it('sends a form to other people only where lasting changes are accepted', () => {
+    const place = { context: 'form 상담' };
+    const topic = field('topic', '제목', { ...place, constraints: ['required='] });
+    const send = control('send', '문의 전송', { ...place, submit: true });
+    const pay = control('pay', '결제하고 전송', { ...place, submit: true });
+    const states = [screen('ask', [topic, send])];
+    expect(ids({ states })).toEqual([]);
+    expect(ids({ states, live: true })).toContainEqual(['topic', 'send']);
+    // Paying is never part of a plan. The user is asked about that control alone.
+    expect(ids({ states: [screen('order', [topic, pay])], live: true })).toEqual([]);
+});

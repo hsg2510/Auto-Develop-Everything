@@ -2,6 +2,7 @@ import type { Lease, ResourceRecord, Step } from '@ade/contracts';
 import type { RunJournal } from './journal.js';
 import type { Navigator, Position } from './navigator.js';
 import { isMutation } from './scheduler.js';
+import type { SessionDesk } from './sessions.js';
 
 const MAX_PLACES = 8;
 export interface Finding {
@@ -25,7 +26,10 @@ const pathOf = (url: string) => new URL(url).pathname;
 
 /** Finds a record by its marker on screens that can be reached by reading. */
 export class RecordLookup {
-    constructor(private readonly journal: RunJournal) {}
+    constructor(
+        private readonly journal: RunJournal,
+        private readonly sessions: SessionDesk
+    ) {}
     /** Reading screens that may list the record, nearest to where it was entered. */
     places(role: string, marker: string, path: readonly Step[]): readonly (readonly Step[])[] {
         const { record } = this.journal;
@@ -56,13 +60,18 @@ export class RecordLookup {
         lease?: Lease,
         read?: Set<string>
     ): Promise<Lookup> {
-        const outcome = await navigator.travel(target.role, target.path, lease, 'reconcile');
+        const { role, path, marker } = target;
+        const travel = async () => navigator.travel(role, path, lease, 'reconcile');
+        let outcome = await travel();
+        // Without a new session the record would stay behind on the service.
+        if (outcome.status === 'lost' && (await this.sessions.regain(role, navigator.session)))
+            outcome = await travel();
         const { position } = navigator;
         if (outcome.status !== 'done' || !position) {
             const stopped = outcome.status === 'lost' || this.journal.stop(true, true) !== null;
             return { status: stopped ? 'interrupted' : 'unreadable' };
         }
-        const reading = await navigator.locate(target.marker);
+        const reading = await navigator.locate(marker);
         if (!reading) return { status: 'unreadable' };
         read?.add(position.state.template);
         const { matches, regions } = reading;

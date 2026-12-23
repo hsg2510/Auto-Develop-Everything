@@ -196,9 +196,10 @@ export class Api {
     async #evidence({ response, parts: [service, run, id] }: Call): Promise<void> {
         const found = await this.agent.evidence(text(service), text(run), text(id));
         if (!found) throw new Problem(404, 'evidence-missing', '근거 파일이 없습니다.');
-        const picture = found.evidence.kind === 'screenshot';
+        const { kind, path: file } = found.evidence;
+        const image = file.endsWith('.webp') ? 'image/webp' : 'image/png';
         response.writeHead(200, {
-            'Content-Type': picture ? 'image/png' : 'application/json; charset=utf-8',
+            'Content-Type': kind === 'screenshot' ? image : 'application/json; charset=utf-8',
             'Cache-Control': 'no-store',
         });
         response.end(found.data);

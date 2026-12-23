@@ -8,6 +8,12 @@ const insert =
     /create|add|register|insert|duplicate|\bnew\b|생성|등록|추가|만들기|작성|(?:^|[^\p{L}])새 /iu;
 const change =
     /save|edit|apply|change|submit|confirm|update|complete|enable|disable|upload|toggle|저장|변경|수정|확인|완료|적용|제출/iu;
+// As a link these only name the page with the form.
+const request = /신청|접수|예약/u;
+// Reaches other people. Used only where the user accepts lasting changes.
+const delivery = /invite|send|share|publish|email|message|발송|전송|초대|공유|게시|보내기/iu;
+const restricted =
+    /pay(?:ment)?|purchase|checkout|order now|subscribe|\bsign.?(?:in|up|out)\b|\blog.?(?:in|out)\b|disconnect|withdraw|authorize|token|password|otp|transfer|구매|결제|주문|로그인|로그아웃|회원가입|탈퇴|인증|송금|비밀번호/iu;
 const lookup = /search|filter|sort|find|검색|필터|정렬|조회/iu;
 
 const tickable = new Set(['checkbox', 'switch', 'radio', 'menuitemcheckbox', 'menuitemradio']);
@@ -26,12 +32,19 @@ export function expectedEffect(action: ActionSpec): Effect {
     return pressed(action);
 }
 function pressed(action: ActionSpec): Effect {
+    // A question that shows its answer only mentions what its name is about.
+    if (action.role === 'disclosure' && action.href === undefined) return 'ui';
     if (removal.test(action.name)) return 'delete';
     if (lookup.test(action.name)) return 'ui';
     if (insert.test(action.name)) return 'create';
+    if (action.href === undefined && request.test(action.name)) return 'create';
     if (change.test(action.name) || action.submit === true || isToggle(action)) return 'update';
     if (action.href !== undefined) return 'read';
     return action.role === 'tab' || action.expanded !== undefined ? 'ui' : 'unknown';
+}
+/** Submits something to other people, and nothing that a person has to decide. */
+export function delivers({ name, sensitive, href }: ActionSpec): boolean {
+    return !sensitive && href === undefined && delivery.test(name) && !restricted.test(name);
 }
 export function usable(action: ActionSpec): boolean {
     return !action.sensitive && !action.ambiguous && expectedEffect(action) !== 'external';
