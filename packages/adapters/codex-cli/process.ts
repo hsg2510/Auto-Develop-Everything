@@ -14,7 +14,7 @@ const disabled = [
     'shell_tool',
     'view_image',
 ];
-export const flags = [
+const fixed = [
     '--no-daemon',
     '-a',
     'never',
@@ -33,17 +33,19 @@ export const flags = [
     'web_search=disabled',
     '-c',
     'project_doc_max_bytes=0',
-    '-c',
-    'model_reasoning_effort=low',
-    '-',
 ];
+
+type Effort = 'low' | 'medium';
+export function flags(effort: Effort): string[] {
+    return [...fixed, '-c', 'model_reasoning_effort=' + effort, '-'];
+}
 
 export function execute(launch: Launch, text: string, signal: AbortSignal): Promise<string> {
     const { cwd, env, program, args } = launch;
     return new Promise((resolve, reject) => {
         const child = execFile(
             program,
-            [...args, ...flags],
+            args,
             { cwd, env, signal, killSignal: 'SIGKILL', maxBuffer: 512 * 1024 },
             (error, stdout) => {
                 if (error) reject(new Error('CODEX_EXIT'));
@@ -56,16 +58,21 @@ export function execute(launch: Launch, text: string, signal: AbortSignal): Prom
     });
 }
 
-export async function runCodex(
-    input: string,
-    timeout: number,
-    cancel?: AbortSignal
-): Promise<string> {
+export interface CodexCall {
+    readonly input: string;
+    /** Strict JSON schema of the answer. */
+    readonly schema: Record<string, unknown>;
+    readonly effort: Effort;
+    readonly timeoutMs: number;
+}
+export async function runCodex(call: CodexCall, cancel?: AbortSignal): Promise<string> {
     if (cancel?.aborted === true) throw new Error('CODEX_CANCELLED');
-    const deadline = AbortSignal.timeout(timeout);
+    const deadline = AbortSignal.timeout(call.timeoutMs);
     const signal = cancel ? AbortSignal.any([cancel, deadline]) : deadline;
+    const run = (launch: Launch) =>
+        execute({ ...launch, args: [...launch.args, ...flags(call.effort)] }, call.input, signal);
     try {
-        return await isolated((launch) => execute(launch, input, signal));
+        return await isolated(run, call.schema);
     } catch {
         if (deadline.aborted) throw new Error('CODEX_TIMEOUT');
         if (signal.aborted) throw new Error('CODEX_CANCELLED');

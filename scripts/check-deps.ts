@@ -10,6 +10,7 @@ const rules: Record<string, string[]> = {
     scenarios: ['contracts'],
     insight: ['contracts', 'scenarios'],
     source: ['contracts', 'scenarios'],
+    quality: ['contracts'],
     ports: ['contracts'],
     analysis: ['ports', 'contracts', 'zod'],
     orchestration: [
@@ -32,11 +33,14 @@ const rules: Record<string, string[]> = {
         'orchestration',
         'zod',
     ],
+    qa: ['ports', 'contracts', 'quality'],
     'playwright-adapter': ['ports', 'contracts', 'playwright', 'zod'],
     'codex-cli': ['ports', 'contracts', 'zod'],
     skydive: ['ports', 'contracts', 'zod'],
     // Reads the files of an approved project. It never runs them.
     'source-analyzer': ['ports', 'contracts', 'typescript'],
+    'qa-browser': ['ports', 'contracts', 'playwright', 'zod'],
+    'qa-files': ['ports', 'contracts'],
     sqlite: ['contracts', 'ports', 'zod'],
     filesystem: ['contracts', 'ports'],
     reporting: ['contracts', 'ports'],
@@ -54,6 +58,9 @@ const rules: Record<string, string[]> = {
         'filesystem',
         'source-analyzer',
         'reporting',
+        'qa',
+        'qa-browser',
+        'qa-files',
     ],
     // Built into files that run in a browser. It shares the wording of the reports.
     web: ['contracts', 'reporting', 'react', 'react-dom', 'react-dom/client', 'vite', 'zod'],
@@ -142,7 +149,7 @@ function inspect(file: string): void {
             check(target.startsWith(dir + '/') && files.has(target), error);
             edges.push(target);
         } else if (isBuiltin(name)) {
-            if (['knowledge', 'exploration', 'scenarios', 'source'].includes(key))
+            if (['knowledge', 'exploration', 'scenarios', 'source', 'quality'].includes(key))
                 check(name === 'node:crypto', error);
         } else {
             const target = name.replace(/^@ade\//u, '');

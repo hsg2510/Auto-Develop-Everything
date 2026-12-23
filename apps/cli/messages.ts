@@ -32,6 +32,16 @@ const errors = new Map(
         'Run ownership lost': '다른 프로세스가 이 실행을 넘겨받아 중단했습니다.',
         'Run did not answer':
             '실행 중인 프로세스가 제한 시간 안에 응답하지 않았습니다. 요청은 전달되어 있습니다.',
+        'QA documents have problems':
+            '명세나 QA 기록에 읽을 수 없는 부분이 있습니다. ade qa check로 위치를 확인하세요.',
+        'No QA documents':
+            'docs/specs에 기능 명세가 없습니다. --project로 프로젝트 폴더를 지정하세요.',
+        'Unknown QA subject': '--only에 지정한 ID를 명세와 버그 보고서에서 찾을 수 없습니다.',
+        'Project folder not found': '--project에 지정한 폴더를 찾을 수 없습니다.',
+        'browser-unavailable':
+            '브라우저를 시작할 수 없습니다. pnpm exec playwright install chromium을 실행했는지 확인하세요.',
+        'QA needs an isolated target':
+            'QA는 데이터를 실제로 바꿉니다. 이 컴퓨터가 아닌 주소는 격리된 시험 환경일 때만 --isolated와 함께 사용하세요.',
         'Incompatible run format': '이 버전과 기록 형식이 달라 재개할 수 없습니다.',
         'Incomplete ledger': '저장된 기록이 일부 없어 안전하게 재개할 수 없습니다.',
     })

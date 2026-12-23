@@ -2,6 +2,14 @@
 
 코드를 쓰기 전에 변경할 모듈, 상태를 바꿀 객체, 호출자가 받을 결과와 실패 처리 방식을 먼저 정한다.
 
+## 개발 절차
+
+코드를 쓰거나 고칠 때는 [ade-develop skill](.agents/skills/ade-develop/SKILL.md)을 따른다. 명세 → 테스트와 구현 → 품질 검사와 리팩토링 → QA → 버그의 회귀 테스트 순서로 진행한다.
+
+- 기능 명세는 `docs/specs/`에 둔다. 동작을 바꾸면 명세를 먼저 고친다.
+- 테스트 제목에 증명하는 인수 조건이나 버그의 ID를 적는다.
+- `docs/qa/`는 `ade qa`가 관리한다. 상태를 손으로 바꾸지 않는다.
+
 ## 모듈과 상태의 소유권
 
 패키지를 추가하거나 의존 방향을 바꿀 때는 [설계 03–04장](docs/architecture.html#ch03)을 확인한다.
@@ -32,5 +40,5 @@
 
 ## 검증
 
-첫 구현 단위가 완성되면 `pnpm typecheck`와 `pnpm lint`를 실행한다. 작업을 마칠 때 두 검사를 다시 실행하고 `pnpm build`, `pnpm check:deps`, `pnpm format:check`와 변경 범위의 테스트도 실행한다.
+첫 구현 단위가 완성되면 `pnpm typecheck`와 `pnpm lint`를 실행한다. 작업을 마칠 때 `pnpm check`(typecheck, lint, format:check, check:deps)와 `pnpm build`, 변경 범위의 테스트를 실행하고 `ade qa check`로 남은 일이 없는지 확인한다.
 자동 검사 기준은 [ESLint 설정](eslint.config.mjs)과 [TypeScript 설정](tsconfig.base.json)을 따른다. 구조에 영향을 주는 기준이 바뀌면 이 문서도 함께 갱신한다.

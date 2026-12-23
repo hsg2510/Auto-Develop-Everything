@@ -10,3 +10,6 @@ test-results/
 playwright-report/
 coverage/
 dist/
+
+# Written by `ade qa`, also into projects with other formatting rules.
+docs/qa/

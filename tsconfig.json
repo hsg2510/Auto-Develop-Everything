@@ -89,6 +89,18 @@
         },
         {
             "path": "benchmarks/evaluator"
+        },
+        {
+            "path": "packages/domain/quality"
+        },
+        {
+            "path": "packages/application/qa"
+        },
+        {
+            "path": "packages/adapters/qa-browser"
+        },
+        {
+            "path": "packages/adapters/qa-files"
         }
     ]
 }

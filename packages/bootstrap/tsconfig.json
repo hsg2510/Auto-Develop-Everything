@@ -48,6 +48,15 @@
         },
         {
             "path": "../adapters/source"
+        },
+        {
+            "path": "../application/qa"
+        },
+        {
+            "path": "../adapters/qa-browser"
+        },
+        {
+            "path": "../adapters/qa-files"
         }
     ]
 }

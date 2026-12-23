@@ -31,6 +31,8 @@ import { EnvironmentCredentials } from './credentials.js';
 import { ProcessIdentity } from './owner.js';
 import { NetworkTargetGuard } from './target.js';
 
+export { createQaAgent, type QaAgent, type QaAgentOptions } from './qa.js';
+
 // No model adapter or credentials are loaded for local-only runs and report exports.
 const codex: ModelProviderPort = {
     async propose(input, signal) {

@@ -1,6 +1,6 @@
 import { analysisSchema, type Analysis } from '@ade/contracts';
 import type { AnalysisInput } from '@ade/ports';
-import { z } from 'zod';
+import { MAX_BYTES, readAnswer } from './stream.js';
 
 const instructions = [
     'You are a UI analyst. Answer only with the requested JSON. Never use tools.',
@@ -38,40 +38,10 @@ export function prompt(input: AnalysisInput): string {
         ...(input.goal === undefined ? {} : { goal: input.goal }),
     };
     const message = instructions.join('\n') + '\n' + JSON.stringify(data);
-    if (Buffer.byteLength(message) > 64 * 1024) throw new Error('CODEX_INPUT_TOO_LARGE');
+    if (Buffer.byteLength(message) > MAX_BYTES) throw new Error('CODEX_INPUT_TOO_LARGE');
     return message;
 }
 
-const progress = z.object({
-    type: z.string(),
-    message: z.string().optional(),
-    item: z
-        .object({ type: z.enum(['agent_message', 'reasoning']), text: z.string().optional() })
-        .optional(),
-});
-
-function message(stdout: string): string {
-    let answer: string | undefined;
-    let completed = false;
-    for (const line of stdout.trim().split('\n')) {
-        const { type, item, message: notice = '' } = progress.parse(JSON.parse(line));
-        // The CLI reports each reconnect as an error although the turn goes on.
-        const reconnecting = type === 'error' && /^Reconnecting\.{3} \d+\/\d+/u.test(notice);
-        if (completed || type === 'turn.failed' || (type === 'error' && !reconnecting))
-            throw new Error('Bad Codex event');
-        if (type === 'item.completed' && item?.type === 'agent_message') answer = item.text;
-        if (type === 'turn.completed') completed = true;
-    }
-    if (!completed || answer === undefined || Buffer.byteLength(answer) > 64 * 1024)
-        throw new Error('Bad Codex event');
-    return answer;
-}
-
 export function parse(stdout: string): Analysis {
-    try {
-        const final: unknown = JSON.parse(message(stdout));
-        return analysisSchema.parse(final);
-    } catch {
-        throw new Error('CODEX_MALFORMED_RESPONSE');
-    }
+    return readAnswer(stdout, (answer) => analysisSchema.parse(answer));
 }

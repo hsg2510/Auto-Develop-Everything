@@ -21,6 +21,9 @@
         "@ade/analysis": "workspace:*",
         "@ade/skydive": "workspace:*",
         "@ade/contracts": "workspace:*",
-        "@ade/source-analyzer": "workspace:*"
+        "@ade/source-analyzer": "workspace:*",
+        "@ade/qa": "workspace:*",
+        "@ade/qa-browser": "workspace:*",
+        "@ade/qa-files": "workspace:*"
     }
 }

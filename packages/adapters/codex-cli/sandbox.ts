@@ -2,7 +2,6 @@ import { arch, homedir } from 'node:os';
 import path from 'node:path';
 import { existsSync, realpathSync } from 'node:fs';
 import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
-import { wireSchema } from './schema.js';
 
 // A read-only CLI sandbox still lets the model read files outside its cwd.
 // Limit the entire process to its own work directory, CLI, login and OS files.
@@ -55,7 +54,10 @@ function sandbox(cwd: string, auth: string): Launch {
     };
 }
 
-export async function isolated<T>(run: (launch: Launch) => Promise<T>): Promise<T> {
+export async function isolated<T>(
+    run: (launch: Launch) => Promise<T>,
+    schema: Record<string, unknown>
+): Promise<T> {
     if (process.platform !== 'darwin') throw new Error('CODEX_ISOLATION_UNAVAILABLE');
     const auth = path.join(
         process.env['CODEX_HOME'] ?? path.join(homedir(), '.codex'),
@@ -64,8 +66,7 @@ export async function isolated<T>(run: (launch: Launch) => Promise<T>): Promise<
     const cwd = await mkdtemp('/private/tmp/ade-model-');
     try {
         await symlink(auth, path.join(cwd, 'auth.json'));
-        const schema = JSON.stringify(wireSchema());
-        await writeFile(path.join(cwd, 'schema.json'), schema, { mode: 0o600 });
+        await writeFile(path.join(cwd, 'schema.json'), JSON.stringify(schema), { mode: 0o600 });
         return await run(sandbox(cwd, auth));
     } finally {
         await rm(cwd, { recursive: true, force: true });

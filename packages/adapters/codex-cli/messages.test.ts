@@ -136,11 +136,12 @@ it('separates observations from CLI arguments and omits local scope, URLs and im
     const stdin = prompt({ ...input, candidates: [full] });
     expect(stdin).not.toContain('private');
     expect(stdin).toContain('--image');
-    expect(flags).not.toContain('--image');
-    expect(flags[flags.indexOf('shell_tool') - 1]).toBe('--disable');
-    expect(flags).toContain('--ignore-user-config');
-    expect(flags).toContain('--output-schema');
-    expect(flags.at(-1)).toBe('-');
+    const args = flags('low');
+    expect(args).not.toContain('--image');
+    expect(args[args.indexOf('shell_tool') - 1]).toBe('--disable');
+    expect(args).toContain('--ignore-user-config');
+    expect(args).toContain('--output-schema');
+    expect(args.at(-1)).toBe('-');
     expect(() => prompt({ ...input, changes: ['x'.repeat(65_537)] })).toThrow(
         'CODEX_INPUT_TOO_LARGE'
     );
@@ -181,7 +182,8 @@ it('returns a safe timeout code without exposing model input', async () => {
         })
     );
     try {
-        await expect(runCodex('secret', 10)).rejects.toThrow(/^CODEX_TIMEOUT$/u);
+        const call = { input: 'secret', schema: {}, effort: 'low', timeoutMs: 10 } as const;
+        await expect(runCodex(call)).rejects.toThrow(/^CODEX_TIMEOUT$/u);
     } finally {
         fake.mockRestore();
     }

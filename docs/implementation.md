@@ -226,6 +226,32 @@ TypeScript 컴파일러의 구문 분석과 심벌 조회만 사용하고 프로
 | `Removed` 판단                   | 폐기 정보나 담당자 확인을 받을 방법이 없어 만들지 않습니다. 보이지 않는 기능은 `NotObserved`로만 표시합니다. |
 | `changes.json` 출력              | 비교는 `ade compare`와 API의 JSON으로 제공하며 실행 폴더에 파일로 남기지 않습니다.                           |
 
+## 개발 중인 프로젝트 QA
+
+`ade qa`는 탐색 엔진과 별개인 유스케이스입니다. 탐색은 모르는 서비스에서 변경을 최대한 막지만, QA는 버려도 되는 환경에서 사람처럼 저장하고 지워 봐야 합니다. 정책이 반대이므로 브라우저 어댑터도 `adapters/qa-browser`로 나눴습니다.
+
+1. `adapters/qa-files`가 `docs/specs/`의 명세, 테스트 제목의 ID, `docs/qa/`의 버그와 확인 기록을 읽습니다. 형식이 틀린 문서가 하나라도 있으면 실행을 거부합니다.
+2. `domain/quality`가 할 일을 정합니다. 같은 수준의 테스트가 있거나, 명세와 코드가 그대로인 상태에서 QA가 이미 통과한 항목은 제외합니다.
+3. 열린 버그를 기록한 절차로 다시 해 봅니다. AI가 필요 없습니다. 두 번 이어서 재현되지 않아야 고쳐진 것으로 봅니다.
+4. 남은 항목을 `Investigator`가 나눠서 동시에 확인합니다. 모델은 조작과 결론을 제안하고, 결론에 붙은 검사는 브라우저에서 코드가 확인합니다. 둘이 어긋나면 이유를 알려 주고 다시 묻습니다.
+5. 실패는 `Verifier`가 하나씩 새 브라우저에서 되풀이합니다. 동시에 실행한 다른 확인이 데이터를 바꿔 생긴 실패를 걸러 냅니다. 다시 실패하면 별도의 모델 호출이 명세에 근거가 있는지 검토합니다.
+6. `BugLog`만 버그의 상태를 바꿉니다. 재현되지 않아도 버그 ID를 적은 테스트가 없으면 닫지 않습니다.
+
+| 결정                                     | 이유                                                                                                                |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| 실패를 코드로 확인할 수 있는 검사로 적음 | 재현, 재확인, 테스트 초안이 모두 같은 검사를 씁니다. 검사로 표현할 수 없는 문제는 `suspected`로 남겨 사람이 봅니다. |
+| 만드는 데이터에 `{{unique}}`를 넣음      | 방문마다 값이 달라 이전 방문의 데이터가 판정에 섞이지 않습니다.                                                     |
+| 버그 보고서를 Markdown 하나로 저장       | 사람과 개발 agent가 읽는 내용과 재현 데이터가 어긋나지 않습니다. 파일 끝의 JSON만 다시 읽습니다.                    |
+| 확인 기록에 명세와 코드의 지문을 함께 둠 | 코드가 바뀌면 이전 통과를 믿지 않습니다. 명세의 `code`에 빠진 파일이 바뀐 경우는 알 수 없습니다.                    |
+| 테스트를 실행하지 않고 제목만 읽음       | 프로젝트마다 실행 방법이 다릅니다. 통과 여부는 개발 절차에서 먼저 확인합니다.                                       |
+| 화면이 멈추면 그 항목만 `suspected`로 둠 | 멈춘 화면 하나 때문에 나머지 결과를 잃지 않습니다. 브라우저를 시작할 수 없을 때만 실행을 끝냅니다.                  |
+
+알려진 한계는 다음과 같습니다.
+
+- 화면이 보낸 요청을 앱의 서버가 다른 주소로 리디렉션하면 Playwright가 다음 요청을 가로채지 못합니다. 307이나 308이면 변경 요청이 다른 서비스로 갈 수 있습니다.
+- iframe 안의 내용은 읽거나 조작하지 않습니다. 겹침이나 깨짐처럼 눈으로만 알 수 있는 문제는 버그로 확정하지 않습니다.
+- 시험 데이터를 실행마다 초기화하지 않습니다. 방문마다 다른 값을 써서 섞이지 않게 합니다.
+
 ## 기술 선택
 
 - **Node.js 24.22.1과 내장 SQLite**. 현장의 기본 Node 24.14.1은 SQLite 3.51.2를 포함했습니다. 저장소의 기존 버전 파일은 22.23.4였습니다. [SQLite의 WAL 결함과 수정 버전](https://www.sqlite.org/wal.html#the_wal_reset_bug)을 확인하고 3.53.4가 포함된 설치본으로 맞췄습니다. [node:sqlite DatabaseSync](https://nodejs.org/api/sqlite.html)로 짧은 단일 작성자 트랜잭션을 구현하면 별도 네이티브 바이너리 설치가 필요 없습니다. [better-sqlite3](https://github.com/WiseLibs/better-sqlite3)도 동기 접근이 가능하지만 이 단계에는 내장 모듈로 충분했습니다. 전체 스냅샷 직렬화·검증은 그래프 크기에 따라 느려집니다. 다중 호스트 사용 시 저장 포트를 PostgreSQL로 교체하고 변경분 단위로 투영할 수 있습니다.
@@ -241,7 +267,7 @@ TypeScript 컴파일러의 구문 분석과 심벌 조회만 사용하고 프로
 | Builder   | `reporting/index.ts`의 ReportBundleBuilder가 하나의 검증된 실행에서 형식별 결과를 조립합니다.                                                                                                           |
 | Adapter   | `adapters/`의 PlaywrightAdapter, CodexCliAdapter, SQLiteRunStoreAdapter, FileSystemAdapter, SkydiveLoginAdapter, TypeScriptAnalyzer가 기술별 경계를 맡습니다.                                           |
 | Composite | `reporting/tree.ts`의 FeatureGroup과 FeatureLeaf가 공유 참조를 보존하며 계층을 투영합니다.                                                                                                              |
-| Decorator | `application/analysis`의 ValidatedModelProvider와 선택적 TimedModelDecorator가 모델 교체와 별개로 제안 검증·측정을 담당합니다.                                                                          |
+| Decorator | `application/analysis`의 ValidatedModelProvider와 선택적 TimedModelDecorator가 모델 교체와 별개로 제안 검증·측정을 담당합니다. `application/qa`의 PatientAdvisor는 재시도와 호출 중단을 맡습니다.       |
 | Facade    | `sdk/index.ts`의 FeatureMapAgentFacade가 explore, resume, pause, cancel, requests, resolve, list, view, compare, events, report 등을 제공합니다.                                                        |
 | Command   | `application/orchestration/command.ts`의 OpenSeedCommand와 ControlCommand를 CommandExecutor가 일회성 허가에 연결합니다. 클릭·입력 등은 공통 ActionSpec과 어댑터에서 구분합니다.                         |
 | Memento   | `domain/exploration/run.ts`의 RunMemento와 `domain/knowledge/memento.ts`의 FeatureMapMemento를 `orchestration/checkpoint.ts`가 하나의 체크포인트로 묶습니다. 각 객체가 자신의 상태를 검사해 복원합니다. |

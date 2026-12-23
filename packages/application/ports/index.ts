@@ -323,3 +323,5 @@ export interface TargetGuard {
 export interface SourceAnalyzer {
     analyze(request: SourceRequest): Promise<SourceCatalog>;
 }
+
+export type * from './qa.js';

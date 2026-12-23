@@ -7,3 +7,4 @@ export * from './report.js';
 export * from './comparison.js';
 export * from './library.js';
 export * from './server.js';
+export * from './qa.js';

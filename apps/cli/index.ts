@@ -12,7 +12,9 @@ import {
 } from '@ade/contracts';
 import type { RunObserver } from '@ade/ports';
 import { startServer } from '@ade/server';
+import { interruptible } from './interrupt.js';
 import { afterPause, describeRun, explain, nextSteps } from './messages.js';
+import { addQaCommands } from './qa.js';
 
 type Agent = ReturnType<typeof createAgent>;
 class ProgressObserver implements RunObserver {
@@ -66,17 +68,9 @@ async function run(work: (client: Agent, signal: AbortSignal) => Promise<void> |
         root: options.dataDir,
         observers: options.progress === true ? [new ProgressObserver()] : [],
     });
-    const abort = new AbortController();
-    const cancel = () => {
-        abort.abort();
-    };
-    process.once('SIGINT', cancel);
-    process.once('SIGTERM', cancel);
     try {
-        await work(client, abort.signal);
+        await interruptible((signal) => work(client, signal));
     } finally {
-        process.off('SIGINT', cancel);
-        process.off('SIGTERM', cancel);
         client.close();
     }
 }
@@ -305,6 +299,7 @@ serve.action(async () => {
         await server.close();
     });
 });
+addQaCommands(cli);
 try {
     await cli.parseAsync();
 } catch (error) {

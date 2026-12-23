@@ -291,6 +291,27 @@ ade explore https://example.com --source ../my-service --source-build 4f2c1ab
 
 폴더는 CLI와 Library API로만 지정할 수 있습니다. 관리 화면에서는 결과를 볼 수 있지만 폴더를 지정하지는 못합니다.
 
+### 개발 중인 프로젝트 QA
+
+지금까지의 명령은 처음 보는 서비스를 탐색합니다. `ade qa`는 **직접 개발하는 프로젝트**를 그 프로젝트의 기능 명세와 비교합니다. 테스트가 증명하지 못한 부분만 브라우저로 써 보고, 명세와 다르면 버그 보고서와 테스트 초안을 프로젝트에 남깁니다.
+
+```sh
+ade qa check                             # 빠진 테스트, 확인할 항목, 남은 버그를 출력
+ade qa run http://127.0.0.1:3000 --ai    # 앱을 직접 써 보며 확인
+ade qa run http://127.0.0.1:3000 --only BUG-3F9A1C2E
+```
+
+프로젝트 폴더 밖에서 실행할 때는 `--project <폴더>`를 붙입니다. 명세는 `docs/specs/`에 [작성법](.agents/skills/ade-develop/references/spec-format.md)대로 쓰고, 테스트 제목에는 증명하는 조건의 ID를 적습니다.
+
+- **버려도 되는 데이터에서만 실행하세요.** QA는 실제로 추가하고 바꾸고 지웁니다. 이 컴퓨터의 주소는 바로 실행하고, 다른 컴퓨터의 주소는 격리된 시험 환경임을 `--isolated`로 확인해야 합니다. 화면에서 다른 서비스로 바로 보내는 변경 요청은 차단합니다. 앱이 이 컴퓨터에서 돌면 같은 컴퓨터의 다른 서버는 앱의 일부로 봅니다. 앱의 서버가 직접 보내는 메일이나 결제는 막을 수 없습니다.
+- **`--ai`를 붙이면 명세와 화면의 글자를 Codex CLI로 보냅니다.** 비밀번호와 시험용 계정은 보내지 않습니다. `--ai`가 없으면 이미 찾은 버그만 기록한 절차대로 다시 확인합니다.
+- AI는 조작과 판단을 제안만 합니다. 조건이 맞는지는 코드가 화면에서 확인하고, 새 브라우저에서 같은 실패가 되풀이될 때만 버그로 기록합니다.
+- 로그인이 필요하면 `ADE_LOGIN_ID_<역할>`과 `ADE_LOGIN_SECRET_<역할>` 환경 변수로 시험용 계정을 넘깁니다.
+
+버그 보고서와 확인 기록은 프로젝트의 `docs/qa/`에, 실행 보고서와 캡처는 데이터 폴더의 `qa/<실행 ID>/`에 저장합니다. `ade qa check`는 할 일이 남아 있으면 종료 코드 1로 끝나므로 자동화의 완료 조건으로 쓸 수 있습니다. 개발 agent가 따르는 전체 절차는 [ade-develop skill](.agents/skills/ade-develop/SKILL.md)에 있습니다.
+
+테스트 파일은 JavaScript와 TypeScript의 `test`, `it` 제목만 읽습니다. Playwright나 Cypress를 가져오는 파일과 `e2e` 폴더의 파일은 e2e 테스트로, 나머지는 단위 테스트로 셉니다. 테스트를 실행하지는 않으므로 QA 전에 테스트가 통과하는지 먼저 확인하세요.
+
 ## Library API
 
 같은 워크스페이스에서 빌드한 뒤 다음과 같이 호출합니다. `createAgent`가 실제 어댑터를 조립하고 SDK의 `FeatureMapAgentFacade`를 반환합니다. 종료 시 SQLite 연결을 닫아야 합니다.
@@ -368,6 +389,8 @@ const next = await agent.resume({ runId: run.runId });
 | `packages/application/{orchestration,use-cases,analysis}`          | 상태 지문, 작업 큐, Command 실행, 실행 원장, 모델 검증                   |
 | `packages/adapters/{playwright,codex-cli,sqlite,filesystem}`       | 실제 외부 연동 및 인접 계약·통합 테스트                                  |
 | `packages/adapters/source`                                         | 프로젝트 코드를 실행하지 않고 읽는 분석기                                |
+| `packages/domain/quality`, `packages/application/qa`               | QA 계획·판정·버그 상태 규칙과 확인·재현 절차                             |
+| `packages/adapters/{qa-browser,qa-files}`                          | QA용 브라우저, 명세·테스트 제목·버그 보고서 읽기와 쓰기                  |
 | `packages/adapters/skydive`                                        | 로그인 창을 앞으로 가져오는 선택적 보조 도구                             |
 | `packages/reporting`                                               | 오프라인 HTML, JSON, 트리와 그래프                                       |
 | `packages/sdk`, `packages/bootstrap`, `apps/cli`                   | 공개 API, 의존성 주입, Commander 진입점                                  |
@@ -377,11 +400,8 @@ const next = await agent.resume({ runId: run.runId });
 | `tests/e2e`, `tests/benchmark`                                     | 실제 CLI와 Chromium, 관리 화면, 강제 종료, 포털·심층 분석·소스 분석 채점 |
 
 ```sh
-pnpm typecheck
-pnpm lint
-pnpm format:check
+pnpm check        # typecheck, 그다음 lint·format:check·check:deps를 동시에
 pnpm build
-pnpm check:deps
 pnpm test
 pnpm e2e
 pnpm benchmark
