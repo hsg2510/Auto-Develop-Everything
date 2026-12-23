@@ -1,0 +1,12 @@
+{
+    "version": "0.0.1",
+    "configurations": [
+        {
+            "name": "ade-serve",
+            "runtimeExecutable": "node",
+            "runtimeArgs": ["apps/cli/dist/index.js", "serve", "--port", "4173"],
+            "port": 4173,
+            "url": "http://127.0.0.1:4173"
+        }
+    ]
+}
