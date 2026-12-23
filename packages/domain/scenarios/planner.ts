@@ -89,11 +89,15 @@ class Atlas {
 
     constructor(private readonly input: PlanningInput) {
         this.#harmless = new Set(input.harmless);
-        this.states = statesFor(input.role, input.states).filter(
-            (state) => state.observation.stable && !walled(state)
-        );
+        const own = statesFor(input.role, input.states);
+        this.states = own.filter((state) => state.observation.stable && !walled(state));
+        const mine = new Set(own.map(({ id }) => id));
+        const others = input.states.filter(({ id }) => !mine.has(id));
+        const foreign = new Set(others.map(({ id }) => id));
         for (const edge of input.transitions) {
             const { from, to, actionId } = edge;
+            // The same link may lead somebody else to another screen.
+            if (foreign.has(to)) continue;
             const key = JSON.stringify([from, actionId]);
             this.#edges.set(key, (this.#edges.get(key) ?? new Set()).add(to));
             this.#targets.set(actionId, (this.#targets.get(actionId) ?? new Set()).add(to));

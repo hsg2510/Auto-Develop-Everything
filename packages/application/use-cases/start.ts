@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
+    UNLIMITED,
     requestSchema,
     scopeSchema,
     type Evidence,
@@ -82,8 +83,11 @@ function paceFor({ paceMs }: ExploreRequest, { hostname }: URL): { readonly pace
     const pace = paceMs ?? (loopback.test(hostname) ? 0 : PACE_MS);
     return pace === 0 ? {} : { paceMs: pace };
 }
+const endless = { maxActions: UNLIMITED, maxDurationMs: UNLIMITED, maxAi: UNLIMITED };
+/** Depth and stagnation stay: they tell when nothing new is left, not how much may be spent. */
 function limitsFor(request: ExploreRequest): Limits {
-    const base = profiles[request.profile ?? 'deep'];
+    const profile = profiles[request.profile ?? 'deep'];
+    const base = request.unlimited === true ? { ...profile, ...endless } : profile;
     const keys = ['maxActions', 'maxDepth', 'maxDurationMs', 'maxAi', 'stagnation'] as const;
     const limits = { ...base, workers: request.workers ?? base.workers };
     for (const key of keys) limits[key] = Math.min(base[key], request[key] ?? base[key]);

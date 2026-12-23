@@ -162,6 +162,8 @@ export type Scope = z.infer<typeof scopeSchema>;
 export function changeable({ environment, isolated, liveChanges }: Scope): boolean {
     return liveChanges === true || (environment === 'sandbox' && isolated);
 }
+/** A limit of this size is never reached. Whoever shows a limit says so instead. */
+export const UNLIMITED = Number.MAX_SAFE_INTEGER;
 export const limitsSchema = z
     .strictObject({
         maxActions: n,

@@ -104,7 +104,8 @@ export class RunJournal {
         if (this.runtime.signal.aborted) return 'Cancelled';
         if (this.#refused) return 'RateLimited';
         const { run, scheduler } = this.record;
-        const limit = run.limit(this.now, claimed || scheduler.hasFreshWork());
+        const more = claimed || scheduler.hasFreshWork() || scheduler.hasUnfollowedLinks();
+        const limit = run.limit(this.now, more);
         return limit ?? (this.#cleaning || owed ? null : this.#beyond(this.#creating.size));
     }
     /** The limit that would leave too little for removing the records and that many more. */

@@ -1,4 +1,4 @@
-import type { ReportView, RunStatus, StopReason } from '@ade/contracts';
+import { UNLIMITED, type ReportView, type RunStatus, type StopReason } from '@ade/contracts';
 import type { Catalog } from './catalog.js';
 import type { ReportLabels } from './labels.js';
 
@@ -42,6 +42,10 @@ function timing(view: ReportView, words: ReportLabels): readonly [string, string
     if (active === null) return ['실행 시간', wall, '활성 시간 미수집'];
     return ['활성 시간', words.duration(active), `전체 경과 ${wall}`];
 }
+function tries(used: number, limit: number): string {
+    if (limit === UNLIMITED) return `${String(used)}회 · 한도 없음`;
+    return `${String(used)} / ${String(limit)}회`;
+}
 function metrics(view: ReportView, words: ReportLabels): string {
     const { features, states, attempts, transitions, run, scope } = view;
     const pages = new Set(states.flatMap((s) => s.instances)).size;
@@ -49,12 +53,13 @@ function metrics(view: ReportView, words: ReportLabels): string {
     const verified = features.filter((f) => f.levels.includes('Verified')).length;
     const templates = new Set(states.map((s) => s.template)).size;
     const { maxAi, maxActions } = run.limits;
+    const most = maxAi === UNLIMITED ? '한도 없음' : `최대 ${String(maxAi)}회`;
     const fields = [
         ['발견한 기능', features.length, `검증 ${String(verified)}개`],
         ['페이지', pages, `템플릿 ${String(templates)}개`],
         ['화면 상태', states.length, `전이 ${String(transitions.length)}건`],
-        ['탐색 행동', controls, `시도 ${String(run.used)} / ${String(maxActions)}회`],
-        ['AI 호출', run.aiCalls, scope.ai ? `최대 ${String(maxAi)}회` : '전송 안 함'],
+        ['탐색 행동', controls, `시도 ${tries(run.used, maxActions)}`],
+        ['AI 호출', run.aiCalls, scope.ai ? most : '전송 안 함'],
         timing(view, words),
     ] as const;
     return fields
@@ -151,19 +156,16 @@ function execution(view: ReportView, words: ReportLabels): string {
     const active = activeTime(view);
     const missing = '미수집';
     const policy = policyOf(scope);
+    const { maxDurationMs: most } = limits;
+    const longest = most === UNLIMITED ? ' · 한도 없음' : ` / ${words.duration(most)}`;
     const rows = [
         ['시작 시각', words.time(run.startedAt)],
         ['실행 방식', autonomy ? words.modes[autonomy.mode] : missing],
         ['다시 시작', lifecycle ? `${String(lifecycle.resumes)}회` : missing],
-        [
-            '활성 시간',
-            active === null
-                ? missing
-                : `${words.duration(active)} / ${words.duration(limits.maxDurationMs)}`,
-        ],
+        ['활성 시간', active === null ? missing : `${words.duration(active)}${longest}`],
         ['전체 경과', words.duration(elapsedTime(view))],
-        ['행동 시도', `${String(run.used)} / ${String(limits.maxActions)}회`],
-        ['AI 호출', scope.ai ? `${String(run.aiCalls)} / ${String(limits.maxAi)}회` : '전송 안 함'],
+        ['행동 시도', tries(run.used, limits.maxActions)],
+        ['AI 호출', scope.ai ? tries(run.aiCalls, limits.maxAi) : '전송 안 함'],
         ['정책 버전', `${String(scope.policyVersion)} · ${policy}`],
     ] as const;
     return rows.map(([title, value]) => `<dl><dt>${title}</dt><dd>${value}</dd></dl>`).join('\n ');

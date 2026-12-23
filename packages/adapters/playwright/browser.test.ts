@@ -38,19 +38,26 @@ const outside = createServer((_request, response) => {
     foreignRequests++;
     response.end();
 });
-function values(key: string, secret: string, person: string, report = 'Daily'): string {
+function values(
+    key: string,
+    secret: string,
+    person: string,
+    member: string,
+    report = 'Daily'
+): string {
     return `<h1>Options</h1><style>*{font:16px monospace}td,dd,span{width:200px}</style>
 <table><tr><th>API token</th><td>${key}</td></tr></table><p>Report: ${report}</p>
-<dl><dt>Temporary password</dt><dd>${secret}</dd></dl><div><span>성명</span> <span>${person}</span></div>`;
+<dl><dt>Temporary password</dt><dd>${secret}</dd></dl><div><span>성명</span> <span>${person}</span></div>
+<p><b>${member}</b>님 반갑습니다</p>`;
 }
 const paths: Record<string, string> = {
     '/': app,
     '/after': '<h1>Another tab</h1>',
     '/private': secrets,
     '/infinite': '<p aria-busy="true">Loading</p><button>View</button>',
-    '/settings': values('k9X2-mP4q', 'Xy7!kd92', 'Kim'),
-    '/settings-changed': values('a1B3-cD5e', 'Qw4!er56', 'Lee'),
-    '/settings-harmless': values('k9X2-mP4q', 'Xy7!kd92', 'Kim', 'Weekly'),
+    '/settings': values('k9X2-mP4q', 'Xy7!kd92', 'Kim', '김하늘'),
+    '/settings-changed': values('a1B3-cD5e', 'Qw4!er56', 'Lee', '박바다'),
+    '/settings-harmless': values('k9X2-mP4q', 'Xy7!kd92', 'Kim', '김하늘', 'Weekly'),
     '/long': `<h1>Long</h1>${'<p>Some text</p>'.repeat(1600)}<table>${'<tr><td>1</td><td>2</td></tr>'.repeat(200)}</table>
         <footer><a href="/after">Terms</a><button>Contact</button><input aria-label="Newsletter"></footer>`,
     '/workers': `<h1>Workers</h1><script>new SharedWorker('/shared.js'); new Worker('/worker.js');</script>`,

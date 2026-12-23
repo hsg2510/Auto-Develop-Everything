@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from 'react';
-import type { Decision, InterventionRecord, OrderName, RunCard } from '@ade/contracts';
+import {
+    UNLIMITED,
+    type Decision,
+    type InterventionRecord,
+    type OrderName,
+    type RunCard,
+} from '@ade/contracts';
 import { answerRequest, listRuns, orderRun, saveReport, wordsFor } from './api.js';
 import { FeatureList } from './features.js';
 import { RunFeed, type FeedState } from './feed.js';
@@ -202,33 +208,24 @@ function Requests({
         </section>
     );
 }
-function share(value: number, max: number): number {
-    return max === 0 ? 0 : value / max;
+function spent(value: number, max: number, show: (limit: number) => string) {
+    if (max === UNLIMITED) return { note: '한도 없음' };
+    return { limit: max === 0 ? 0 : value / max, note: `한도 ${show(max)}` };
 }
 function Metrics({ run }: { run: RunCard }): ReactElement {
     const { used, aiCalls, activeMs, limits } = run;
+    const times = (limit: number) => count(limit) + '회';
     return (
         <div className="metrics">
             <Tile name="기능" value={count(run.features)} note="확인한 기능" />
             <Tile name="화면 상태" value={count(run.states)} note="서로 다른 상태" />
-            <Tile
-                name="행동"
-                value={count(used)}
-                limit={share(used, limits.maxActions)}
-                note={`한도 ${count(limits.maxActions)}회`}
-            />
+            <Tile name="행동" value={count(used)} {...spent(used, limits.maxActions, times)} />
             <Tile
                 name="활성 시간"
                 value={labels.duration(activeMs)}
-                limit={share(activeMs, limits.maxDurationMs)}
-                note={`한도 ${labels.duration(limits.maxDurationMs)}`}
+                {...spent(activeMs, limits.maxDurationMs, (ms) => labels.duration(ms))}
             />
-            <Tile
-                name="AI 호출"
-                value={count(aiCalls)}
-                limit={share(aiCalls, limits.maxAi)}
-                note={`한도 ${count(limits.maxAi)}회`}
-            />
+            <Tile name="AI 호출" value={count(aiCalls)} {...spent(aiCalls, limits.maxAi, times)} />
         </div>
     );
 }

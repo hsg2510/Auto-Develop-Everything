@@ -43,6 +43,8 @@ const taskSchema = z
         doubt: n.optional(),
         // Brought back on purpose, so it runs even if an earlier run already confirmed it.
         due: z.boolean().optional(),
+        // Leads to a page, which may look different to somebody else.
+        link: z.literal(true).optional(),
     })
     .readonly();
 export type Task = z.infer<typeof taskSchema>;
@@ -50,6 +52,8 @@ const mementoSchema = z.strictObject({
     queued: z.array(taskSchema),
     seen: z.array(text),
     tried: z.array(id),
+    // Links by the role that followed them. Absent in checkpoints of earlier versions.
+    followed: z.array(text).optional(),
     held: z.array(z.strictObject({ entry: pendingSchema, task: taskSchema.nullable() })),
     seq: n,
 });
@@ -67,6 +71,9 @@ export function accountLock(role: string): string {
 /** An incremental run sees no reason to use the control again. It is reported as open. */
 export const POSTPONED = 'left-for-later';
 const policyHeld = /^(?:permission-|isolation-required|ownership-)/u;
+function follower({ role, actionId }: Task): string {
+    return role + ' ' + actionId;
+}
 function changes(path: readonly Step[]): boolean {
     return path.some((step) => isMutation(step.effect));
 }
@@ -112,6 +119,7 @@ export class TaskScheduler {
     readonly #active = new Map<string, Task>();
     readonly #seen = new Set<string>();
     readonly #tried = new Set<string>();
+    readonly #followed = new Set<string>();
     readonly #held = new Map<string, Held>();
     readonly #breadth = new BreadthFirstStrategy();
     readonly #depth = new DepthFirstStrategy();
@@ -180,6 +188,7 @@ export class TaskScheduler {
             depth: path.length + 1,
             seq: this.#seq,
             score,
+            ...(action.href === undefined ? {} : { link: true }),
         };
     }
     #admit(task: Task, state: UIState, action: ActionSpec): void {
@@ -273,14 +282,22 @@ export class TaskScheduler {
             };
             this.#held.set(key, { entry, task });
         } else if (task.input === undefined) {
-            this.#tried.add(task.actionId);
+            this.#finish(task);
             this.#last = task;
         }
     }
     /** Removes a waiting task whose work was just done on the way to something else. */
     skip(stateId: string, { actionId, input }: Settled): void {
         if ((input?.partition ?? 'valid') !== 'valid') return;
-        if (this.#queued.delete(taskKey(stateId, actionId))) this.#tried.add(actionId);
+        const key = taskKey(stateId, actionId);
+        const task = this.#queued.get(key);
+        if (!task) return;
+        this.#queued.delete(key);
+        this.#finish(task);
+    }
+    #finish(task: Task): void {
+        this.#tried.add(task.actionId);
+        this.#followed.add(follower(task));
     }
     completed(task: Task): void {
         this.settle(task.key, 'completed', null);
@@ -295,6 +312,7 @@ export class TaskScheduler {
             if (!task) continue;
             this.#seen.add(key);
             this.#tried.delete(actionId);
+            this.#followed.delete(follower(task));
             this.#queued.set(key, { ...task, due: true });
             released++;
         }
@@ -383,10 +401,20 @@ export class TaskScheduler {
     #fresh(task: Task): boolean {
         return task.planId !== undefined || !this.#tried.has(task.actionId);
     }
+    /** A member may find something else behind a link that a visitor has already followed. */
+    #unfollowed(task: Task): boolean {
+        return task.link === true && !this.#followed.has(follower(task));
+    }
     hasFreshWork(role?: string): boolean {
         for (const task of [...this.#queued.values(), ...this.#active.values()])
             if (task.input === undefined && this.#fresh(task) && (role ?? task.role) === task.role)
                 return true;
+        return false;
+    }
+    /** Pages that a role has not opened yet, although another one has. */
+    hasUnfollowedLinks(): boolean {
+        for (const task of [...this.#queued.values(), ...this.#active.values()])
+            if (this.#unfollowed(task)) return true;
         return false;
     }
     next(current?: string | Selection): Task | undefined {
@@ -417,11 +445,13 @@ export class TaskScheduler {
             (t) => t.input === undefined && t.planId === undefined && !busy.has(t.actionId)
         );
         const fresh = open.filter((t) => this.#fresh(t));
+        const links = open.filter((t) => this.#unfollowed(t));
         // Work in progress may reveal new controls, so repeating known ones can wait for it.
         const repeats = active.some((t) => this.#fresh(t)) ? [] : open;
         const strategies: readonly (readonly [ExplorationStrategy, readonly Task[]])[] = [
             [this.#wide(fresh), this.#near(fresh, selection)],
             [this.#scenario, tasks],
+            [this.#wide(links), this.#near(links, selection)],
             [this.#coverage, tasks],
             [this.#wide(repeats), repeats],
         ];
@@ -451,6 +481,7 @@ export class TaskScheduler {
             queued: [...this.#queued.values(), ...this.#active.values()],
             seen: [...this.#seen],
             tried: [...this.#tried],
+            followed: [...this.#followed],
             held: [...this.#held.values()],
             seq: this.#seq,
         };
@@ -461,6 +492,7 @@ export class TaskScheduler {
         for (const task of saved.queued) this.#queued.set(task.key, task);
         for (const key of saved.seen) this.#seen.add(key);
         for (const actionId of saved.tried) this.#tried.add(actionId);
+        for (const key of saved.followed ?? []) this.#followed.add(key);
         for (const { entry, task } of saved.held)
             this.#held.set(task?.key ?? taskKey(entry.stateId, entry.actionId), { entry, task });
         this.#seq = saved.seq;

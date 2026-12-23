@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import type { ActionSpec, Limits, Scope, UIState } from '@ade/contracts';
+import { UNLIMITED, type ActionSpec, type Limits, type Scope, type UIState } from '@ade/contracts';
 import { ExplorationAction, ExplorationRun, Service } from './index.js';
 
 const limits: Limits = {
@@ -44,6 +44,22 @@ it('enforces a deadline and counts only consecutive turns without discoveries', 
     expect(active.limit(4)).toBe('Stalled');
     expect(active.limit(4, true)).toBeNull();
     expect(active.limit(30, true)).toBe('TimeLimit');
+});
+
+it('goes on for any time without limits, but not without anything new', () => {
+    const endless = { ...limits, maxActions: UNLIMITED, maxDurationMs: UNLIMITED };
+    const run = new ExplorationRun('run', 'svc', endless, 0);
+    const year = 365 * 24 * 60 * 60_000;
+    expect(run.unlimited).toBe(true);
+    expect(run.reserve('action', year)).toBe(true);
+    expect(run.limit(year)).toBeNull();
+    run.progress(0);
+    run.progress(0);
+    expect(run.limit(year, true)).toBeNull();
+    expect(run.limit(year)).toBe('Stalled');
+    // One remaining limit is enough to plan with.
+    const timed = new ExplorationRun('run', 'svc', { ...endless, maxDurationMs: 10 }, 0);
+    expect(timed.unlimited).toBe(false);
 });
 
 it('preserves budget and event sequence on restore, closes a run exactly once', () => {

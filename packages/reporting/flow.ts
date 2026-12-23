@@ -1,5 +1,5 @@
 import type { ActionSpec, ReportView, Transition, UIState } from '@ade/contracts';
-import { nameScreens } from './names.js';
+import { findDoors, nameScreens, type Doors } from './names.js';
 
 /** What using a control led to, as far as this run knows. */
 export type Outcome = 'move' | 'change' | 'same' | 'out' | 'held' | 'idle';
@@ -38,6 +38,8 @@ export interface FlowScreen {
     readonly detail: string;
     readonly template: string;
     readonly dialog: boolean;
+    // Named after the link that opens it, since its title does not tell it from the start page.
+    readonly entry: boolean;
     readonly depth: number;
     readonly parent: string | null;
     readonly items: readonly FlowItem[];
@@ -58,8 +60,9 @@ function controlOf({ id, name, role, context, href, visual }: ActionSpec): strin
     // Drawn shapes have nothing but their place, so each stands for itself.
     return JSON.stringify([name, role, context, href ?? null, visual === undefined ? null : id]);
 }
-function keyOf({ template, role, observation: { dialogs, title } }: UIState): string {
-    return JSON.stringify([role, template, dialogs.at(-1) ?? null, title]);
+function keyOf({ id, template, role, observation }: UIState, doors: Doors): string {
+    const { dialogs, title } = observation;
+    return JSON.stringify([role, template, dialogs.at(-1) ?? null, title, doors.get(id) ?? null]);
 }
 /** Whether both states show one page that has two addresses, such as / and /index. */
 function samePage(a: UIState, b: UIState): boolean {
@@ -72,9 +75,9 @@ function samePage(a: UIState, b: UIState): boolean {
     return shared >= 0.8 * Math.max(one.actions.length, two.actions.length);
 }
 /** States by the screen they belong to. */
-function screens(states: readonly UIState[]): readonly (readonly UIState[])[] {
+function screens(states: readonly UIState[], doors: Doors): readonly (readonly UIState[])[] {
     const joined: UIState[][] = [];
-    for (const [state, ...others] of Map.groupBy(states, (item) => keyOf(item)).values()) {
+    for (const [state, ...others] of Map.groupBy(states, (item) => keyOf(item, doors)).values()) {
         if (!state) continue;
         const twin = joined.find(([first]) => first !== undefined && samePage(first, state));
         if (twin) twin.push(state, ...others);
@@ -83,8 +86,8 @@ function screens(states: readonly UIState[]): readonly (readonly UIState[])[] {
     return joined;
 }
 /** States that a person would call the same screen. The simplest way there leads to the main one. */
-function groups(view: ReportView): readonly Group[] {
-    return screens(view.states).flatMap((states) => {
+function groups(view: ReportView, doors: Doors): readonly Group[] {
+    return screens(view.states, doors).flatMap((states) => {
         const [first] = states.toSorted(
             (a, b) =>
                 Number(b.picture !== undefined) - Number(a.picture !== undefined) ||
@@ -103,13 +106,15 @@ interface Result {
     readonly transition: Transition;
 }
 class FlowBuilder {
+    readonly #doors: Doors;
     readonly #groups: readonly Group[];
     readonly #home = new Map<string, Group>();
     readonly #tries: ReadonlyMap<string, readonly Transition[]>;
     readonly #reasons = new Map<string, string>();
     readonly #features = new Map<string, string>();
     constructor(private readonly view: ReportView) {
-        this.#groups = groups(view);
+        this.#doors = findDoors(view.states);
+        this.#groups = groups(view, this.#doors);
         for (const group of this.#groups)
             for (const state of group.states) this.#home.set(state.id, group);
         for (const { id, actionIds } of view.features)
@@ -121,12 +126,11 @@ class FlowBuilder {
             this.#reasons.set(`${stateId} ${actionId}`, reason);
     }
     build(): readonly FlowScreen[] {
-        const names = nameScreens(this.#groups.map(({ main }) => main));
+        const mains = this.#groups.map(({ main }) => main);
+        const ids = mains.map(({ id }) => id);
+        const names = nameScreens(mains, this.#doors);
         const moves = this.#groups.map((group) => this.#moves(group));
-        const tree = arrange(
-            this.#groups.map(({ main }) => main.id),
-            moves
-        );
+        const tree = arrange(ids, moves);
         const screens = this.#groups.map((group, index): FlowScreen => {
             const { main, states } = group;
             const { depth = 0, parent = null } = tree.get(main.id) ?? {};
@@ -138,6 +142,7 @@ class FlowBuilder {
                 ...(names[index] ?? { name: main.template, detail: '' }),
                 template: main.template,
                 dialog: main.observation.dialogs.length > 0,
+                entry: this.#doors.has(main.id),
                 depth,
                 parent,
                 items: this.#items(group),

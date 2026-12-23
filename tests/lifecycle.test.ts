@@ -66,6 +66,12 @@ async function finish(lab: Lab, request: Parameters<FakeProcess['resume']>[0]) {
     return process.view(receipt);
 }
 
+/** The service refuses all further requests once the run has used that many actions. */
+function refusedAfter(lab: Lab, actions: number): FakeProcess {
+    return during(lab, actions, () => {
+        lab.site.refusing = true;
+    });
+}
 /** Nothing leads to a login page, and nobody named a role for the run. */
 async function shop() {
     const lab = await Lab.create();
@@ -653,6 +659,70 @@ describe('a budget that ends soon after a change', () => {
         expect(results.filter(({ used, maxActions }) => used > maxActions)).toEqual([]);
         // The smallest budgets leave no room for a record, the largest ones do.
         expect(new Set(results.map(({ created }) => created))).toEqual(new Set([0, 1]));
+    });
+});
+
+describe('a run without limits', () => {
+    // The other tests cap every run.
+    const endless = { unlimited: true, maxActions: undefined, maxDurationMs: undefined } as const;
+    it('takes a break when the service wants fewer requests, and finishes later', async () => {
+        await using lab = await Lab.create();
+        lab.site.topics = 26;
+        const first = refusedAfter(lab, 20);
+        const receipt = await first.explore(endless);
+        expect(receipt).toMatchObject({ status: 'Paused', stopReason: null });
+        expect(first.view(receipt).diagnostics).toContain('rate-limited');
+        const { runId } = receipt;
+        const early = await finish(lab, { runId });
+        expect(early.run.lifecycle?.status).toBe('Paused');
+        lab.site.refusing = false;
+        const view = await finish(lab, { runId });
+        expect(view.run.lifecycle?.status).toBe('Finished');
+        expect(view.pending.filter(({ reason }) => reason === 'rate-limited')).toEqual([]);
+        expect(topics(view)).toBe(26);
+        expect(lab.site.remaining).toEqual([]);
+    });
+    it('ends for good when it has limits', async () => {
+        await using lab = await Lab.create();
+        const receipt = await refusedAfter(lab, 10).explore();
+        expect(receipt).toMatchObject({ status: 'Finished', stopReason: 'RateLimited' });
+    });
+    it('still keeps to a single limit that the user sets', async () => {
+        await using lab = await Lab.create();
+        const receipt = await lab.process().explore({ ...endless, maxActions: 5 });
+        expect(receipt).toMatchObject({ stopReason: 'ActionLimit' });
+    });
+    it('lets the user sign in at once instead of after all public work', async () => {
+        await using lab = await shop();
+        lab.site.topics = 26;
+        const process = lab.process();
+        const receipt = await process.explore({
+            login: undefined,
+            mode: 'interactive',
+            ...endless,
+            workers: 1,
+        });
+        expect(receipt.status).toBe('Finished');
+        const { attempts } = process.view(receipt);
+        expect(attempts.findIndex(({ role }) => role === 'member')).toBeLessThan(5);
+    });
+    it('opens every public page as a member too', async () => {
+        await using lab = await Lab.create();
+        const process = lab.process();
+        const view = process.view(await process.explore(endless));
+        const templates = (role?: string) => [
+            ...new Set(view.states.filter((s) => s.role === role).map((s) => s.template)),
+        ];
+        expect(templates()).toEqual(expect.arrayContaining(['/items', '/help', '/desk']));
+        expect(templates('member')).toEqual(expect.arrayContaining(['/items', '/help', '/desk']));
+    });
+    it('uses the time until the user answers for all public work', async () => {
+        await using lab = await shop();
+        lab.site.topics = 26;
+        const process = lab.process();
+        const receipt = await process.explore({ login: undefined, ...endless });
+        expect(receipt).toMatchObject({ status: 'Waiting', openRequests: 1 });
+        expect(topics(process.view(receipt))).toBe(26);
     });
 });
 

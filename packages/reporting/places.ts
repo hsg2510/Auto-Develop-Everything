@@ -82,7 +82,7 @@ export class Places {
     }
     /** Pages of one kind among which one is chosen, such as products. */
     choices(path: string): readonly FlowScreen[] {
-        const pages = (this.#pages.get(path) ?? []).filter(({ id }) => !this.#closed.has(id));
+        const pages = this.pages(path).filter(({ entry }) => !entry);
         const groups = Map.groupBy(pages, ({ id }) => this.#roles.get(id) ?? '');
         const [most = []] = [...groups.values()].toSorted((a, b) => b.length - a.length);
         return new Set(most.map(({ name }) => name)).size > 1 ? most : [];

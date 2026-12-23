@@ -302,6 +302,21 @@ describe('model proposals', () => {
             const [plan] = across(['guide', 'hours'], [edge('other', 'guide', 'guide')]);
             expect(plan?.steps.map(({ stateId }) => stateId)).toEqual(['start', 'guide']);
         });
+        it('is not confused by what another role found behind the same link', () => {
+            const theirs = { ...guide, id: 'theirs', role: 'admin' };
+            const [plan] = plans({
+                states: [...states, { ...start, id: 'hall', role: 'admin' }, theirs],
+                transitions: [edge('other', 'guide', 'guide'), edge('hall', 'guide', 'theirs')],
+                proposals: [
+                    {
+                        goal: '운영 시간을 확인한다',
+                        actionIds: ['guide', 'hours'],
+                        stateId: 'start',
+                    },
+                ],
+            });
+            expect(plan?.steps.map(({ stateId }) => stateId)).toEqual(['start', 'guide']);
+        });
         it('drops steps that the page behind the link does not offer', () => {
             expect(across(['guide', 'open'])).toEqual([]);
             expect(across(['guide', 'news'])).toHaveLength(1);

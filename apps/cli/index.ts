@@ -12,7 +12,7 @@ import {
 } from '@ade/contracts';
 import type { RunObserver } from '@ade/ports';
 import { startServer } from '@ade/server';
-import { describeRun, explain, nextSteps } from './messages.js';
+import { afterPause, describeRun, explain, nextSteps } from './messages.js';
 
 type Agent = ReturnType<typeof createAgent>;
 class ProgressObserver implements RunObserver {
@@ -43,6 +43,8 @@ function print(value: unknown): void {
 function output(client: Agent, result: Receipt): void {
     print(result);
     if (result.stopReason === 'Failed') process.exitCode = 1;
+    if (result.status === 'Paused')
+        for (const line of afterPause(result.runId)) log('ade: ' + line);
     if ((result.openRequests ?? 0) === 0) return;
     for (const line of nextSteps(client.requests(result.runId))) log('ade: ' + line);
 }
@@ -130,7 +132,8 @@ const explore = cli
     .option('--max-ai <n>', 'cap model invocations', Number)
     .option('--max-depth <n>', 'cap path depth', Number)
     .option('--max-duration-ms <n>', 'cap active time', Number)
-    .option('--stagnation <n>', 'stop after attempts without a new feature', Number);
+    .option('--stagnation <n>', 'stop after attempts without a new feature', Number)
+    .option('--unlimited', 'no limit on time, attempts and model calls; stops without new work');
 interface HostOptions {
     readonly designHost?: readonly string[];
     readonly scriptHost?: readonly string[];

@@ -327,6 +327,16 @@ describe('a real service whose data may be changed', () => {
         expect(decide({ name: '저장', ...elsewhere }, { scope: usual })).toBe('Allow read');
         expect(decide({ name: '안내', ...own }, { scope: usual })).toBe('Allow read');
     });
+    it('opens what a visitor has ordered without that permission, but orders nothing', () => {
+        const usual = { isolated: false, environment: 'production' } as const;
+        const at = (patch: Partial<ActionSpec>) => decide(patch, { scope: usual });
+        for (const name of ['주문 조회', '주문내역', '구매 내역'])
+            expect(at({ name, ...link('/mypage') })).toBe('Allow read');
+        for (const name of ['주문', '주문하기', '구매하기', '주문 결제'])
+            expect(at({ name, ...link('/mypage') })).toBe('external-or-sensitive');
+        // A button does not say where it leads.
+        expect(at({ name: '주문 조회' })).toBe('isolation-required');
+    });
     it('changes nothing about a service without that permission', () => {
         const usual = { isolated: false, environment: 'production' } as const;
         const names = ['상담 신청', '저장', '구매하기', '좋아요'];

@@ -67,6 +67,15 @@ export class WorkerPool {
         this.#ending ??= ending;
         this.#notify();
     }
+    /** A long run outlives a service that needs a break. It goes on when the user resumes it. */
+    #halt(reason: StopReason): void {
+        const { run } = this.journal.record;
+        if (reason !== 'RateLimited' || !run.unlimited) this.#end({ type: 'finish', reason });
+        else {
+            this.journal.record.warn('rate-limited');
+            this.#end({ type: 'pause' });
+        }
+    }
     #notify(): void {
         this.#wake.resolve(null);
         this.#wake = signal();
@@ -98,7 +107,7 @@ export class WorkerPool {
             if (this.#ending) return undefined;
             const halted = this.journal.stop();
             if (halted !== null && halted !== 'Stalled') {
-                this.#end({ type: 'finish', reason: halted });
+                this.#halt(halted);
                 return undefined;
             }
             if (await this.#signIn(worker)) continue;
@@ -122,12 +131,16 @@ export class WorkerPool {
             this.#closing = false;
         }
     }
-    /** Public work goes first, but signing in may not wait until the budget is gone. */
+    /**
+     * Public work goes first, but signing in may not wait until the budget is gone. Without a
+     * budget there is no such moment, so the user is asked while still at hand.
+     */
     async #signIn(worker: Worker): Promise<boolean> {
         const { sessions } = this.desks;
         const { scheduler, plan } = this.journal.record;
         if (!sessions.due()) return false;
-        if (scheduler.hasFreshWork(plan.scope.role) && !this.#halfUsed) return false;
+        const early = this.journal.record.run.unlimited || this.#halfUsed;
+        if (scheduler.hasFreshWork(plan.scope.role) && !early) return false;
         const attended = plan.mode === 'interactive';
         await this.#occupied(async () => sessions.establish(worker.navigator, attended));
         return true;

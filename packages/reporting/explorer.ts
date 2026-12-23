@@ -32,6 +32,8 @@ export class ReportExplorer {
     #height = 0;
     #tab: string;
     #selected = '';
+    // The place that was opened last. Without an ID, the first entry of its list is selected.
+    #opened = '';
     constructor(
         private readonly u: ReportUi,
         private readonly detail: ReportDetails,
@@ -58,8 +60,7 @@ export class ReportExplorer {
             // The address without a place is the one under which the report was opened.
             const [, tab = 'jobs', id = ''] = /^#([a-z]+)\/?(.*)$/u.exec(location.hash) ?? [];
             const known = decodeURIComponent(id);
-            const here = tab === this.#tab && known === this.#selected;
-            if (!here && this.#tabs.has(tab)) this.show(tab, known);
+            if (this.#opened !== tab + '/' + known && this.#tabs.has(tab)) this.show(tab, known);
         });
     }
     /** What the service offers comes first. How it was found out is kept behind one button. */
@@ -149,6 +150,7 @@ export class ReportExplorer {
     private show(name: string, id: string): void {
         this.#tab = name;
         this.#selected = id;
+        this.#opened = name + '/' + id;
         this.#search.value = '';
         this.#level.value = '';
         this.#status = '';

@@ -1,4 +1,5 @@
 import {
+    UNLIMITED,
     eventSchema,
     runSchema,
     stopSchema,
@@ -107,6 +108,12 @@ export class ExplorationRun {
 
     get status(): RunStatus {
         return this.#lifecycle.status;
+    }
+
+    /** Neither time nor attempts end this run, so no part of them can be set aside either. */
+    get unlimited(): boolean {
+        const { maxActions, maxDurationMs } = this.#state.limits;
+        return maxActions === UNLIMITED && maxDurationMs === UNLIMITED;
     }
 
     get #lifecycle(): Lifecycle {

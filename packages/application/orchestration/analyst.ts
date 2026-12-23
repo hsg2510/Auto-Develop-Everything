@@ -11,6 +11,8 @@ import type { RunJournal } from './journal.js';
 const MAX_CANDIDATES = 50;
 const MAX_DESTINATIONS = 5;
 const MAX_BEHIND = 8;
+// Node.js treats a longer delay as one millisecond.
+const LONGEST_TIMER = 2 ** 31 - 1;
 interface Context {
     // What the last step changed, in the words of the page.
     readonly change: string;
@@ -84,13 +86,19 @@ export class Analyst {
     /** What earlier visits found behind the links, without the controls that both pages share. */
     #destinations(state: UIState, shown: readonly ActionSpec[]): AnalysisInput['destinations'] {
         const { record } = this.journal;
-        const targets = new Map(record.transitions().map(({ actionId, to }) => [actionId, to]));
+        // The same link may lead somebody else to another screen.
+        const targets = new Map(
+            record
+                .transitions()
+                .filter(({ to }) => record.states.get(to)?.role === state.role)
+                .map(({ actionId, to }) => [actionId, to])
+        );
         const own = new Set(state.observation.actions.map(({ id }) => id));
         return shown
             .filter(({ href }) => href !== undefined)
             .flatMap(({ id: via }) => {
                 const page = record.states.get(targets.get(via) ?? '');
-                if (!page || page.role !== state.role) return [];
+                if (!page) return [];
                 const behind = page.observation.actions.filter(
                     (a) => harmless(a) && !own.has(a.id)
                 );
@@ -113,7 +121,7 @@ export class Analyst {
         const { signal, model } = runtime;
         try {
             const remaining = record.run.snapshot().limits.maxDurationMs - record.run.activeMs(now);
-            const deadline = AbortSignal.timeout(Math.max(1, remaining));
+            const deadline = AbortSignal.timeout(Math.min(Math.max(1, remaining), LONGEST_TIMER));
             const answer = await model.propose(input, AbortSignal.any([signal, deadline]));
             const result = analysisSchema.parse(answer);
             if (!known(result, input)) throw new Error('Unknown candidate');

@@ -9,6 +9,16 @@ const marker = /((?<![a-z\d])ade-[a-z]{6}-[a-z\d]{1,6}(?![a-z\d]))/;
 const personal =
     /(?:username|email|e-mail|phone|address|mobile|credit.card|cc-|birth|tel\b|전화|휴대폰|성명|주민|주소|이메일)/i;
 
+// 님 follows the name of a person, but also these words, which can mean anybody.
+const anybody =
+    '부모|어머|아버|할머|할아버|아드|선생|스승|원장|사장|팀장|대표|교수|강사|작가|기사|담당자|고객|회원|구매자|판매자|하나';
+const surname =
+    '[김이박최정강조윤장임한오서신권황안송류전홍고문양손배백허유남심노하곽성차주우구민나진지엄채원천방공현함변염여추도석선설마길]';
+const named = new RegExp(
+    String.raw`(?<![가-힣a-z\d])(?:[가-힣a-z\d*_.]{2,20}(?<!${anybody})|${surname}[가-힣]{2}\s?(?:고객|회원))\s?님`,
+    'gi'
+);
+
 export function digest(input: unknown): string {
     return createHash('sha256').update(JSON.stringify(input)).digest('hex').slice(0, 24);
 }
@@ -23,7 +33,10 @@ export function clean(raw: string, max = 160): string {
         .map((part, index) =>
             index % 2 === 1
                 ? part
-                : part.replaceAll(identifier, '[private]').replaceAll(/https?:\/\/\S+/gi, '[url]')
+                : part
+                      .replaceAll(identifier, '[private]')
+                      .replaceAll(named, '[private]님')
+                      .replaceAll(/https?:\/\/\S+/gi, '[url]')
         )
         .join('')
         .slice(0, max);
@@ -95,6 +108,7 @@ export async function maskedScreenshot(page: Page, clip: Frame): Promise<Uint8Ar
     const labels = page.getByText(new RegExp([credential.source, personal.source].join('|'), 'i'));
     const sensitive = page
         .getByText(new RegExp(identifier.source, 'i'))
+        .or(page.getByText(new RegExp(named.source, 'i')))
         .or(labels)
         .or(labels.locator('xpath=..'));
     return page.screenshot({

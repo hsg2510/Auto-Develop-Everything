@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import {
+    UNLIMITED,
     reportSchema,
     type AutonomyView,
     type FeatureRecord,
@@ -505,4 +506,18 @@ it('says on the first page why a run did not see everything', () => {
     expect(lead('ActionLimit')).toContain('모두 사용해 멈췄습니다');
     expect(lead('Cancelled')).toContain('그때까지의 결과만');
     expect(lead('Exhausted')).toMatch(/둘러봤습니다\. 1가지는 아직 눌러 보지 못했습니다\.$/u);
+});
+it('names a missing limit instead of printing the number that stands for it', () => {
+    const { run, scope } = sampleView;
+    const limits = {
+        ...run.limits,
+        maxActions: UNLIMITED,
+        maxDurationMs: UNLIMITED,
+        maxAi: UNLIMITED,
+    };
+    const view = { ...sampleView, run: { ...run, limits }, scope: { ...scope, ai: true } };
+    const [page] = new ReportBundleRenderer().render(view, ['html']);
+    const shown = (page?.content ?? '').replaceAll(/<script[\s\S]*?<\/script>/gu, '');
+    expect(shown).toContain('한도 없음');
+    expect(shown).not.toContain(String(UNLIMITED));
 });

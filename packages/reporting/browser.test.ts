@@ -301,6 +301,23 @@ it('searches inside autonomy records and keeps keyboard focus on the chosen sect
     await page.close();
 });
 
+it('keeps what is typed right after a tab was opened', async () => {
+    const { page } = await open('typing', sampleView, 1280);
+    await choose(page, 'graph');
+    // The browser reports the new address later than the click that caused it.
+    await page.evaluate(async () => {
+        document.querySelector<HTMLElement>('[data-tab=autonomy]')?.click();
+        const search = document.querySelector<HTMLInputElement>('input[type=search]');
+        if (!search) throw new Error('No search');
+        search.value = '담당자';
+        search.dispatchEvent(new Event('input'));
+        await new Promise((done) => setTimeout(done, 200));
+    });
+    expect(await page.getByRole('searchbox').inputValue()).toBe('담당자');
+    expect(await page.locator('.entry span').allTextContents()).not.toContain('병렬 Worker');
+    await page.close();
+});
+
 /** A report without the folder it came from, as somebody receives it in a message. */
 async function openAlone(view: ReportView, width: number) {
     const canvas = await browser.newPage({ viewport: { width: 800, height: 1600 } });

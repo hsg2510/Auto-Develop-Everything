@@ -98,6 +98,8 @@ export const requestSchema = z.strictObject({
     maxAi: n.optional(),
     maxDurationMs: n.min(1).optional(),
     stagnation: n.min(1).optional(),
+    // No end by time, attempts or model calls. The run ends when nothing new is left to try.
+    unlimited: z.boolean().optional(),
     mode: z.enum(['autonomous', 'interactive']).optional(),
     workers: n.min(1).max(4).optional(),
     paceMs: n.max(2500).optional(),

@@ -116,6 +116,66 @@ it('does not claim more about a login than that it was asked for', () => {
         jobs: [{ name: '로그인하기', status: 'held', note: 'login-required' }],
     });
 });
+/** The shop with pages for members that all have the title of the start page. */
+function withMembers(): ReportView {
+    const start = state('start');
+    const { picture, ...help } = state('help');
+    expect(picture).toBeDefined();
+    const [menu] = start.observation.actions;
+    if (!menu) throw new Error('No link');
+    const link = (id: string, name: string, path: string) => ({
+        ...menu,
+        id,
+        name,
+        href: origin + path,
+    });
+    const { href, ...button } = link('leave', '알림 끄기', '/my/');
+    expect(href).toBeDefined();
+    const own = [link('go-orders', '주문 조회', '/my/'), link('go-points', '적립금 (3)', '/my/')];
+    const actions = [...start.observation.actions, link('go-my', '내 정보', '/my')];
+    const page = (
+        id: string,
+        path: string,
+        way: readonly string[],
+        more: readonly ActionSpec[]
+    ) => {
+        const url = origin + path;
+        const { title } = start.observation;
+        const content = { url, title, headings: [], actions: [...actions, ...more] };
+        const observation = { ...help.observation, ...content };
+        return { ...help, id, template: path, instances: [url], path: [...way], observation };
+    };
+    const [, ...others] = shopView.states;
+    const states = [
+        page('start', '/', [], []),
+        ...others,
+        page('my', '/my', ['go-my'], own),
+        page('orders', '/my/', ['go-my', 'go-orders'], own),
+        page('points', '/my/', ['go-my', 'go-points'], [...own, { ...button, role: 'button' }]),
+    ];
+    const [step] = shopView.transitions;
+    if (!step) throw new Error('No step');
+    const opened = [
+        { ...step, id: 't-my', from: 'start', to: 'my', actionId: 'go-my' },
+        { ...step, id: 't-orders', from: 'my', to: 'orders', actionId: 'go-orders' },
+        { ...step, id: 't-points', from: 'my', to: 'points', actionId: 'go-points' },
+    ];
+    return { ...shopView, states, transitions: [...shopView.transitions, ...opened] };
+}
+it('names pages with the title of the start page after the links that open them', () => {
+    const view = withMembers();
+    const names = new Map(projectFlow(view).map(({ id, name }) => [id, name]));
+    expect(['my', 'orders', 'points'].map((id) => names.get(id))).toEqual([
+        '내 정보',
+        '주문 조회',
+        '적립금',
+    ]);
+    const area = catalogOf(view).areas.find(({ name }) => name === '내 정보');
+    expect(area?.jobs.map(({ name, where }) => [name, where])).toEqual([
+        ['알림 끄기', '적립금 화면'],
+    ]);
+    expect(area?.pages).toEqual(['my', 'orders', 'points']);
+});
 it('keeps controls without a name apart and does not invent one', () => {
     const view = changed('about', ([first, ...others]) => {
         if (!first) throw new Error('No control');

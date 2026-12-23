@@ -48,7 +48,7 @@ export function deed(name: string): string {
     return doing.test(name) ? name + '하기' : name;
 }
 export const isUndo = (name: string): boolean =>
-    /(?:접기|닫기|되돌리기|돌아가기|지우기)$|^(?:취소|이전 단계|close|cancel|back|collapse)$/iu.test(
+    /(?:접기|닫기|되돌리기|돌아가기|지우기)$|^(?:취소|이전 단계|다시 시도|close|cancel|back|collapse|retry)$/iu.test(
         name
     );
 export const isAccount = (name: string): boolean =>

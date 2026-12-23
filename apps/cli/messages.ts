@@ -56,6 +56,13 @@ function describe(item: InterventionRecord) {
         updatedAt: new Date(updatedAt).toISOString(),
     };
 }
+/** The user or, in a run without limits, the service itself wanted a break. */
+export function afterPause(runId: string): readonly string[] {
+    return [
+        '저장한 지점부터 이어서 탐색할 수 있습니다. 서비스가 요청을 제한해 멈췄다면 5분 이상 지난 뒤 실행하세요.',
+        `  ade resume ${runId}`,
+    ];
+}
 /** How to go on with a run that stopped for its user. */
 export function nextSteps({ runId, status, requests }: RunSummary): readonly string[] {
     const open = requests.filter((item) => !closed.has(item.status));

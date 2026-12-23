@@ -205,15 +205,17 @@ class CatalogBuilder {
             if (found.length === 0) return [];
             const name = titles[id] ?? this.#places.title(id);
             const used = new Set(found.map(({ path }) => path));
-            const pages = this.#places.paths.filter(
-                (path) => this.#places.area(path) === id && !used.has(path)
-            );
-            const jobs = this.#jobs(id, name, found, names);
-            return [{ id, name, jobs, pages: pages.flatMap((path) => this.#pageIds(path)) }];
+            const pages = this.#places.paths
+                .filter(
+                    (path) => this.#places.area(path) === id && !(path === id && used.has(path))
+                )
+                .flatMap((path) => this.#pageIds(path, used.has(path)));
+            return [{ id, name, jobs: this.#jobs(id, name, found, names), pages }];
         });
     }
-    #pageIds(path: string): readonly string[] {
-        const pages = this.#places.pages(path);
+    /** A page with functions needs no second mention, unless it shares its address with others. */
+    #pageIds(path: string, used = false): readonly string[] {
+        const pages = this.#places.pages(path).filter(({ entry }) => entry || !used);
         const first = new Map(pages.toReversed().map(({ name, id }) => [name, id]));
         return pages.filter(({ name, id }) => first.get(name) === id).map(({ id }) => id);
     }

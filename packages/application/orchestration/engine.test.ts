@@ -178,6 +178,33 @@ describe('state and task selection', () => {
         expect(select('s1')).toBe('deep');
         expect(scheduler.next()?.actionId).toBe('last');
     });
+    it('follows a link once in every role, but unfolds the same text only once', () => {
+        const scheduler = new TaskScheduler(new ExecutionPolicy(scope), 'mixed', 9);
+        const leading = { ...action, id: 'link', role: 'link', href: scope.origin + '/news' };
+        const screen = { ...state, observation: { ...o, actions: [action, leading] } };
+        scheduler.offer(screen, [], []);
+        for (let task = scheduler.next(); task; task = scheduler.next()) scheduler.completed(task);
+        expect(scheduler.hasUnfollowedLinks()).toBe(false);
+        const extra = { ...action, id: 'own' };
+        const own = { ...screen.observation, actions: [action, leading, extra] };
+        scheduler.offer({ ...screen, id: 'm1', role: 'member', observation: own }, [], []);
+        expect(scheduler.hasUnfollowedLinks()).toBe(true);
+        // What nobody has used yet goes first, or a small budget would never get there.
+        const unknown = scheduler.next();
+        expect(unknown).toMatchObject({ actionId: 'own', role: 'member' });
+        if (unknown) scheduler.completed(unknown);
+        expect(scheduler.hasFreshWork()).toBe(false);
+        const restored = new TaskScheduler(new ExecutionPolicy(scope), 'mixed', 9);
+        restored.restore(scheduler.memento());
+        for (const queue of [scheduler, restored]) {
+            const next = queue.next();
+            expect(next).toMatchObject({ actionId: 'link', role: 'member' });
+            if (next) queue.completed(next);
+            expect(queue.hasUnfollowedLinks()).toBe(false);
+        }
+        scheduler.offer({ ...screen, id: 'm2', role: 'member' }, [], []);
+        expect(scheduler.hasUnfollowedLinks()).toBe(false);
+    });
     it('does not try a control elsewhere while another worker is trying it', () => {
         const scheduler = new TaskScheduler(new ExecutionPolicy(scope), 'dfs', 9);
         scheduler.offer(state, [], []);

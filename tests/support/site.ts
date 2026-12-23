@@ -48,6 +48,8 @@ export class FakeSite {
     /** The next deletion is ignored, and the site cannot be reached right afterwards. */
     failNextDeletion = false;
     unreachable = 0;
+    /** The service asks for fewer requests and answers nothing else until this ends. */
+    refusing = false;
     /** The help page shows its map only to visitors who followed the link. */
     guided = false;
     /** The help page offers a report that needs a ticket. Items are called tickets then. */
@@ -151,6 +153,7 @@ class FakeBrowser implements BrowserPort {
             this.site.unreachable--;
             throw new Error('navigation-failed');
         }
+        if (this.site.refusing) throw new Error('rate-limited');
         this.#session = session;
         this.#go(new URL(url).pathname);
         this.#followed = false;
@@ -208,6 +211,7 @@ class FakeBrowser implements BrowserPort {
         if (!control || permit.revision !== this.#revision)
             return { status: 'rejected', reason: 'stale-target' };
         await delay(this.site.latencyMs);
+        if (this.site.refusing) return { status: 'unknown', reason: 'rate-limited' };
         if (control.writes && permit.withoutWrite)
             return { status: 'rejected', reason: 'write-needed' };
         const status = await control.run(permit.input);

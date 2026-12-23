@@ -56,6 +56,8 @@ const pages: Record<string, string> = {
     '/no-permission': '<h1>이 화면을 볼 권한이 없습니다</h1><button>Log out</button>',
     '/empty': `<h1>Projects</h1><p>No projects yet. Create a team first.</p><p>아직 등록된 프로젝트가 없습니다.</p>
 <p style="display:none">No hidden rows found</p><p>Nothing here for alex@example.com is available</p><p>Just a sentence.</p>`,
+    '/greeting': `<h1>김하늘님, 반갑습니다</h1><p>박바다 고객님의 주문이 없습니다.</p><p>sky_01 님의 쿠폰이 없습니다.</p>
+<p>어머님과 선생님께 보낸 알림이 없습니다.</p><p>우리 회원님의 후기가 없습니다.</p><button>부모님 안내</button>`,
     '/dates': `<h1>Visit</h1><form><label>Day <input type="date" min="2026-01-01" max="2026-12-31"></label>
 <label>Slot <input type="time" min="09:00" max="18:00"></label>
 <label>Code <input min="010-1234-5678" maxlength="8"></label></form>`,
@@ -229,6 +231,19 @@ it('collects visible explanations without personal data', async () => {
         '아직 등록된 프로젝트가 없습니다.',
         'Nothing here for [private] is available',
     ]);
+});
+
+it('hides the name of a person that a page greets, but not words that can mean anybody', async () => {
+    const page = await see('/greeting');
+    expect(JSON.stringify(page)).not.toMatch(/김하늘|박바다|sky_01/u);
+    expect(page.headings).toEqual(['[private]님, 반갑습니다']);
+    expect(page.notices).toEqual([
+        '[private]님의 주문이 없습니다.',
+        '[private]님의 쿠폰이 없습니다.',
+        '어머님과 선생님께 보낸 알림이 없습니다.',
+        '우리 회원님의 후기가 없습니다.',
+    ]);
+    expect(page.actions.map(({ name }) => name)).toEqual(['부모님 안내']);
 });
 
 it('names list items by their own text and keeps menus as they were', async () => {

@@ -1,7 +1,7 @@
 import type { ActionSpec, Effect } from '@ade/contracts';
 
 const external =
-    /pay(?:ment)?|purchase|checkout|order now|subscribe|invite|send|share|publish|email|message|sign.?out|logout|disconnect|withdraw|unsubscribe|authorize|token|password|otp|checkout|ship|transfer|구매|결제|발송|전송|초대|공유|주문|로그아웃|탈퇴|인증|송금|게시|비밀번호/iu;
+    /pay(?:ment)?|purchase|checkout|order now|subscribe|invite|send|share|publish|email|message|sign.?out|logout|disconnect|withdraw|unsubscribe|authorize|token|password|otp|checkout|ship|transfer|구매(?!\s*(?:평|후기|내역|문의))|결제|발송|전송|초대|공유|주문(?!\s*(?:내역|조회))|로그아웃|탈퇴|인증|송금|게시|비밀번호/iu;
 // The part of the above that a person decides on every time, also on a service of their own.
 const payment =
     /(?<![a-z])pay(?:ments?)?(?![a-z])|purchase|checkout|order now|place (?:the |your |an )?order|(?<![a-z])buy(?![a-z])|subscribe|donat|refund|withdraw|transfer|결제|송금|이체|충전|환불|후원|구독|구매(?!\s*(?:평|후기|내역|문의))|주문(?!\s*(?:내역|조회))/iu;
