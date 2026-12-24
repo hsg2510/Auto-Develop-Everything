@@ -4,48 +4,51 @@
 **읽은 방법:** Demšar와 Khatri는 PDF 원문의 해당 부분을 직접 읽었습니다. 나머지는 WebFetch로 열었고, 대부분 작은 모델이 뽑은 요약이라 최종 문서에 인용할 숫자는 원문과 대조하는 편이 좋습니다.
 
 ## 핵심 결론
+
 1. Skill은 짧고 절차적이어야 하며, 스크립트로 검증하는 단계가 있어야 합니다. 포괄적인 문서 묶음은 이득이 거의 없었습니다.
 2. 5×5 1회 실행은 **큰 차이를 찾는 탐색 실험**입니다. "통계적으로 1등"은 거의 증명할 수 없습니다.
 3. 주 점수는 숨겨 둔 정답표에 대한 이진 항목 채점으로 하고, 전체 인상을 보는 쌍대 비교는 보조로만 씁니다.
 
 ## (a) 출처 표
 
-| 출처 | 핵심 결과 | 이번 실험의 지침 | URL |
-|---|---|---|---|
-| Anthropic Skill best practices | name 64자, description 1,024자, 본문 500줄 미만. 참조는 1단계 깊이, 100줄 넘는 참조 파일은 목차. 평가 3개 이상을 문서보다 먼저 작성 | 무 skill 실패를 먼저 관찰하고 그 빈틈만 채움 | https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices |
-| agentskills.io 명세 | 본문 5,000토큰 미만 권장, name은 폴더명과 일치, 연속 하이픈 금지 | `skills-ref validate`로 형식 검사 | https://agentskills.io/specification |
-| agentskills.io 평가 | 유무 비교, 깨끗한 문맥, PASS마다 증거. 양쪽 모두 항상 통과하는 항목은 제거 | 토큰과 시간도 기록 | https://agentskills.io/skill-creation/evaluating-skills |
-| Anthropic evals | 20~50개 과제로 시작. 경로보다 결과를 채점, 차원별 판정자 분리, "Unknown" 허용. 이전 실행의 git 기록을 읽은 유출 사례 | 과제 5개는 권장보다 적음. 기록을 직접 읽기 | https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents |
-| Anthropic tools | 보류(held-out) 평가 세트, 검증 가능한 결과, 고칠 방법을 알려 주는 오류 메시지 | 검증 스크립트의 오류 문구에 적용 | https://www.anthropic.com/engineering/writing-tools-for-agents |
-| Anthropic context | 신호가 높은 최소 토큰, 지나친 규칙과 모호함의 중간 | 규칙 나열보다 대표 예시 | https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents |
-| OpenAI Codex skills | 한 가지 일에 집중, 지침 우선, 결정적 동작에만 스크립트 | 입력과 출력을 명시 | https://learn.chatgpt.com/docs/build-skills |
-| SkillsBench v4 | 87과제, 18구성, 셀당 3회. 33.9→50.5%(+16.6pp). Compact +19.0, Standard +21.5, Detailed +14.5, Comprehensive +0.7. Skill 2~3개 +19.0, 4개 이상 +10.1. 자가 생성 −8.1~−11.5. 87개 중 13개 과제 악화 | 짧게. 모델이 쓴 초안은 실제 실행으로 검증 | https://arxiv.org/html/2602.12670 |
-| SWE-Skills-Bench 최신판 | 98개 skill, 76.59→76.93%. 92개는 유의한 효과 없음. 고정 경로 템플릿이 과제 지시를 덮은 사례 | 템플릿에 경로를 박지 않기 | https://arxiv.org/html/2603.15401 |
-| Evaluating AGENTS.md | LLM 생성 파일 −0.5%, −2%(유의하지 않음), 비용 +20~23%. 사람 작성 +2.4%(유의하지 않음). 길이 효과는 유의하지 않음 | 저장소에서 알 수 있는 내용은 반복하지 않기 | https://arxiv.org/html/2602.11988 |
-| Khatri | 288회 실행. Δ10pp를 80% 검정력으로 찾으려면 약 120~200과제. 바닥·천장 과제는 차이를 못 보임 | 사용할 agent로 난이도를 사전 점검 | https://arxiv.org/abs/2607.27250 |
-| Skill revisions | 없던 규칙을 추가하면 준수율 +0.41. 본문 로드 시 토큰 +37~57%. 스스로 로드하게 두면 행동 이득의 약 절반만 남음 | 실험에서는 skill을 명시적으로 호출 | https://arxiv.org/html/2610.04832 |
-| Downstream utility(초록) | 같은 skill이 36.78% 과제에서 구성에 따라 도움과 해로 갈림 | 결론을 시험한 모델과 도구로 한정 | https://arxiv.org/abs/2610.08875 |
-| Skill smells | 238개 중 1개만 결함 없음. 검증 단계 없음 69%. 성능 영향은 미측정 | 점검표로만 사용 | https://arxiv.org/html/2607.01456v1 |
-| MT-Bench judge | 순서를 바꿨을 때 일관성 23.8~65.0%. 반복 목록 공격 실패율 GPT-3.5·Claude-v1 91.3%, GPT-4 8.7%. 참조 답 제공 시 채점 실패 70→15%(수학 10문항) | 정답표 제공, 순서 교환 | https://arxiv.org/html/2306.05685v4 |
-| Pairwise or Pointwise | 방해 요소를 넣으면 쌍대 선호 약 35%, 절대 점수 약 9% 뒤집힘 | 정확성은 절대 채점 | https://arxiv.org/html/2504.14716 |
-| CheckEval | 이진 질문으로 α 0.09→0.48, 0.06→0.45 | 1~5점 대신 예/아니오 | https://arxiv.org/html/2403.18771v2 |
-| Checklists useful? | 쌍대 비교에는 선택적으로 도움, 직접 채점에서는 유의한 차이 없음 | 체크리스트 자체를 맹신하지 않기 | https://arxiv.org/html/2508.15218v1 |
-| Rubric 위치 편향 | 기준 순서만 바꿔도 1위가 15~41% 프롬프트에서 바뀜. 순서 3개 평균으로 이득의 약 70% | 판정자마다 항목 순서를 섞기 | https://arxiv.org/html/2602.02219 |
-| Self-preference | GPT-4가 자기 글을 73.5% 정확도로 식별 | 같은 모델 판정자의 한계를 공개 | https://arxiv.org/html/2404.13076 |
-| PoLL(초록) | 작은 모델 패널이 큰 단일 판정자보다 우수, 7배 이상 저렴 | 가능하면 다른 계열 모델 혼합 | https://arxiv.org/abs/2404.18796 |
-| Randomness in agentic evals | 6만 궤적, 500과제에서도 단일 실행 폭 2.2~6.0pp. 온도 0도 비결정적 | 1회 점수의 작은 차이는 무시 | https://arxiv.org/html/2602.07150v2 |
-| Anthropic 통계 | 짝지은 차이, 군집 표준오차, 검정력 분석 | 체크 항목이 아니라 과제가 표본 단위 | https://www.anthropic.com/research/statistical-approach-to-model-evals |
-| Demšar 2006 | Friedman 근사는 대략 N>10, k>5. 그보다 작으면 정확 임계값 | N=5에서는 순열 검정 | https://www.jmlr.org/papers/volume7/demsar06a/demsar06a.pdf |
-| Delaware 문항 분석 | D=(상위 정답−하위 정답)/집단 크기. 극단 난이도는 변별 불가, 음수는 나쁜 문항 | 모두 맞거나 틀리는 항목 찾기 | https://www1.udel.edu/educ/gottfredson/451/unit9-guidance.htm |
+| 출처                           | 핵심 결과                                                                                                                                                                                         | 이번 실험의 지침                             | URL                                                                               |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | --------------------------------------------------------------------------------- |
+| Anthropic Skill best practices | name 64자, description 1,024자, 본문 500줄 미만. 참조는 1단계 깊이, 100줄 넘는 참조 파일은 목차. 평가 3개 이상을 문서보다 먼저 작성                                                               | 무 skill 실패를 먼저 관찰하고 그 빈틈만 채움 | https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices  |
+| agentskills.io 명세            | 본문 5,000토큰 미만 권장, name은 폴더명과 일치, 연속 하이픈 금지                                                                                                                                  | `skills-ref validate`로 형식 검사            | https://agentskills.io/specification                                              |
+| agentskills.io 평가            | 유무 비교, 깨끗한 문맥, PASS마다 증거. 양쪽 모두 항상 통과하는 항목은 제거                                                                                                                        | 토큰과 시간도 기록                           | https://agentskills.io/skill-creation/evaluating-skills                           |
+| Anthropic evals                | 20~50개 과제로 시작. 경로보다 결과를 채점, 차원별 판정자 분리, "Unknown" 허용. 이전 실행의 git 기록을 읽은 유출 사례                                                                              | 과제 5개는 권장보다 적음. 기록을 직접 읽기   | https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents            |
+| Anthropic tools                | 보류(held-out) 평가 세트, 검증 가능한 결과, 고칠 방법을 알려 주는 오류 메시지                                                                                                                     | 검증 스크립트의 오류 문구에 적용             | https://www.anthropic.com/engineering/writing-tools-for-agents                    |
+| Anthropic context              | 신호가 높은 최소 토큰, 지나친 규칙과 모호함의 중간                                                                                                                                                | 규칙 나열보다 대표 예시                      | https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents |
+| OpenAI Codex skills            | 한 가지 일에 집중, 지침 우선, 결정적 동작에만 스크립트                                                                                                                                            | 입력과 출력을 명시                           | https://learn.chatgpt.com/docs/build-skills                                       |
+| SkillsBench v4                 | 87과제, 18구성, 셀당 3회. 33.9→50.5%(+16.6pp). Compact +19.0, Standard +21.5, Detailed +14.5, Comprehensive +0.7. Skill 2~3개 +19.0, 4개 이상 +10.1. 자가 생성 −8.1~−11.5. 87개 중 13개 과제 악화 | 짧게. 모델이 쓴 초안은 실제 실행으로 검증    | https://arxiv.org/html/2602.12670                                                 |
+| SWE-Skills-Bench 최신판        | 98개 skill, 76.59→76.93%. 92개는 유의한 효과 없음. 고정 경로 템플릿이 과제 지시를 덮은 사례                                                                                                       | 템플릿에 경로를 박지 않기                    | https://arxiv.org/html/2603.15401                                                 |
+| Evaluating AGENTS.md           | LLM 생성 파일 −0.5%, −2%(유의하지 않음), 비용 +20~23%. 사람 작성 +2.4%(유의하지 않음). 길이 효과는 유의하지 않음                                                                                  | 저장소에서 알 수 있는 내용은 반복하지 않기   | https://arxiv.org/html/2602.11988                                                 |
+| Khatri                         | 288회 실행. Δ10pp를 80% 검정력으로 찾으려면 약 120~200과제. 바닥·천장 과제는 차이를 못 보임                                                                                                       | 사용할 agent로 난이도를 사전 점검            | https://arxiv.org/abs/2607.27250                                                  |
+| Skill revisions                | 없던 규칙을 추가하면 준수율 +0.41. 본문 로드 시 토큰 +37~57%. 스스로 로드하게 두면 행동 이득의 약 절반만 남음                                                                                     | 실험에서는 skill을 명시적으로 호출           | https://arxiv.org/html/2610.04832                                                 |
+| Downstream utility(초록)       | 같은 skill이 36.78% 과제에서 구성에 따라 도움과 해로 갈림                                                                                                                                         | 결론을 시험한 모델과 도구로 한정             | https://arxiv.org/abs/2610.08875                                                  |
+| Skill smells                   | 238개 중 1개만 결함 없음. 검증 단계 없음 69%. 성능 영향은 미측정                                                                                                                                  | 점검표로만 사용                              | https://arxiv.org/html/2607.01456v1                                               |
+| MT-Bench judge                 | 순서를 바꿨을 때 일관성 23.8~65.0%. 반복 목록 공격 실패율 GPT-3.5·Claude-v1 91.3%, GPT-4 8.7%. 참조 답 제공 시 채점 실패 70→15%(수학 10문항)                                                      | 정답표 제공, 순서 교환                       | https://arxiv.org/html/2306.05685v4                                               |
+| Pairwise or Pointwise          | 방해 요소를 넣으면 쌍대 선호 약 35%, 절대 점수 약 9% 뒤집힘                                                                                                                                       | 정확성은 절대 채점                           | https://arxiv.org/html/2504.14716                                                 |
+| CheckEval                      | 이진 질문으로 α 0.09→0.48, 0.06→0.45                                                                                                                                                              | 1~5점 대신 예/아니오                         | https://arxiv.org/html/2403.18771v2                                               |
+| Checklists useful?             | 쌍대 비교에는 선택적으로 도움, 직접 채점에서는 유의한 차이 없음                                                                                                                                   | 체크리스트 자체를 맹신하지 않기              | https://arxiv.org/html/2508.15218v1                                               |
+| Rubric 위치 편향               | 기준 순서만 바꿔도 1위가 15~41% 프롬프트에서 바뀜. 순서 3개 평균으로 이득의 약 70%                                                                                                                | 판정자마다 항목 순서를 섞기                  | https://arxiv.org/html/2602.02219                                                 |
+| Self-preference                | GPT-4가 자기 글을 73.5% 정확도로 식별                                                                                                                                                             | 같은 모델 판정자의 한계를 공개               | https://arxiv.org/html/2404.13076                                                 |
+| PoLL(초록)                     | 작은 모델 패널이 큰 단일 판정자보다 우수, 7배 이상 저렴                                                                                                                                           | 가능하면 다른 계열 모델 혼합                 | https://arxiv.org/abs/2404.18796                                                  |
+| Randomness in agentic evals    | 6만 궤적, 500과제에서도 단일 실행 폭 2.2~6.0pp. 온도 0도 비결정적                                                                                                                                 | 1회 점수의 작은 차이는 무시                  | https://arxiv.org/html/2602.07150v2                                               |
+| Anthropic 통계                 | 짝지은 차이, 군집 표준오차, 검정력 분석                                                                                                                                                           | 체크 항목이 아니라 과제가 표본 단위          | https://www.anthropic.com/research/statistical-approach-to-model-evals            |
+| Demšar 2006                    | Friedman 근사는 대략 N>10, k>5. 그보다 작으면 정확 임계값                                                                                                                                         | N=5에서는 순열 검정                          | https://www.jmlr.org/papers/volume7/demsar06a/demsar06a.pdf                       |
+| Delaware 문항 분석             | D=(상위 정답−하위 정답)/집단 크기. 극단 난이도는 변별 불가, 음수는 나쁜 문항                                                                                                                      | 모두 맞거나 틀리는 항목 찾기                 | https://www1.udel.edu/educ/gottfredson/451/unit9-guidance.htm                     |
 
 ## (b) Skill 5개 작성 체크리스트
 
 **형식 [출처]**
+
 - [ ] name은 소문자·숫자·하이픈 64자 이하이고 폴더명과 같다. `claude`, `anthropic`은 쓰지 않는다.
 - [ ] description은 3인칭으로 하는 일과 쓰는 때를 적는다(1,024자 이하).
 - [ ] 본문은 500줄, 5,000토큰 미만이다. 참조 파일은 SKILL.md에서 직접 연결한다.
 
 **내용**
+
 - [ ] 무 skill 실행에서 본 실패를 고치는 지침만 넣는다. [출처]
 - [ ] 금지만 적지 말고 이유를 설명한다. 기본 방법은 하나만 제시한다. [출처]
 - [ ] 자유도를 나눈다. 탐색은 높게, 출력 형식과 검증은 낮게 둔다. [출처를 적용한 추론]
@@ -54,6 +57,7 @@
 - [ ] 과제 이름, 경로, 정답을 넣지 않는다. [출처: SkillsBench v1 작성 규칙]
 
 **다섯 개 사이의 공정성 [추론]**
+
 - [ ] 필수 출력 항목, 저장 위치, 도구, 예산을 똑같이 한다.
 - [ ] 핵심 방법론 하나씩만 다르게 하고, 각 skill의 가설을 한 문장으로 적는다.
 - [ ] 본문 길이를 비슷하게 맞추고 줄 수와 토큰을 보고한다.
@@ -62,16 +66,19 @@
 ## (c) 권장 실행·채점 절차 [별도 표시가 없으면 추론]
 
 **1. 사전 고정**
+
 - 과제, 정답표, 가중치, 주 지표, 동점 기준, 제외 규칙을 실행 전에 커밋합니다.
 - 정답표는 skill 작성자와 다른 agent가 만들고, 항목마다 코드 위치나 실행 증거를 붙입니다. 참조 명세가 만점을 받는지 확인합니다.
 
 **2. 변별력 확보**
+
 - 과제마다 다른 난점을 둡니다(예: 권한, 상태 전이, 계산 규칙, 비동기 오류, 코드와 문서의 불일치).
 - 본 실험 전에 무 skill로 1~2회 돌려 대략 20~80% 점수대인지 봅니다. 이 범위는 관행적 제안이며 출처가 없습니다.
 - 본 실험 결과를 본 뒤 과제를 바꾸지 않습니다. 변별 없는 항목은 표시하고, 전체 점수와 제외 점수를 함께 냅니다.
 - 조건이 6개뿐이라 상·하위 27% 방식의 변별도는 불안정합니다. 항목별 통과 조건 수(0~6)와 과제별 점수 범위를 보고합니다.
 
 **3. 실행**
+
 - (5 skill + 무 skill) × 5과제 = 30회입니다. 셀마다 새 worktree와 새 agent를 쓰고 모델, 프롬프트, 시간·토큰 상한을 같게 합니다.
 - 각 worktree에는 해당 skill만 둡니다. 다른 skill, 정답표, 기존 명세, 이전 산출물, 이를 담은 git 기록은 없앱니다.
 - **git worktree만으로는 격리되지 않습니다.** 같은 저장소의 다른 브랜치를 읽을 수 있으므로, 기록 없는 복사본이 더 안전합니다.
@@ -80,10 +87,12 @@
 - 이 저장소의 AGENTS.md와 상위 사용자 메시지는 하위 agent에 전달됩니다(제 실행에서 확인). 모든 조건에 똑같이 적용하고 기록하세요.
 
 **4. 눈가림**
+
 - 산출물에 무작위 ID를 붙이고 skill 이름, 경로, 방법론 자기소개를 지웁니다.
 - 고유한 구조가 skill을 드러낼 수 있어 완전한 눈가림은 아닙니다. 판정자에게 skill을 추측하게 해 누출 정도를 측정할 수 있습니다.
 
 **5. 채점**
+
 - **주 지표 A, 정답표 재현율:** 원자적 사실마다 있음/없음/모순/판정불가와 인용을 적습니다.
 - **주 지표 B, 정밀도:** 명세의 주장을 무작위 추출해 코드·실행과 대조합니다. A만 쓰면 긴 문서가 유리합니다.
 - **결과 지표 C, QA 유용성:** 같은 QA agent에 명세만 바꿔 주고, 심은 결함의 탐지율과 오탐을 셉니다. 실제 목적에 가장 가깝습니다. 예산이 부족하면 일부 과제에서만 합니다.
@@ -93,27 +102,30 @@
 - 길이, 토큰, 시간은 점수에 섞지 않고 따로 보고합니다.
 
 **6. 분석**
+
 - 30개 점수를 모두 공개하고, 과제별 순위, 평균 순위, 무 skill 대비 짝지은 차이, 승/무/패를 냅니다.
 - 과제 하나씩 뺀 분석으로 1위가 유지되는지 봅니다.
 - 과제 안에서 순열한 정확 Friedman 검정을 씁니다. 부트스트랩은 과제 단위로 하되, 5개뿐이라 구간은 참고용입니다. 수십 개 체크 항목을 독립 표본으로 세지 않습니다.
 
 **7. 표본이 허용하는 결론 [계산]**
+
 - 두 skill 비교에서 5전 5승이어도 양측 부호 검정의 최소 p는 0.0625입니다.
 - Nemenyi 임계 순위 차이는 5개 조건에서 2.73(최대 가능 차이 4), 6개 조건에서 3.37(최대 5)입니다.
 - 셀 잡음 SD를 10점으로 **가정**하고 5개 skill을 시뮬레이션했습니다.
-  - 실력이 모두 같아도 1위와 꼴찌의 평균 차이는 약 10점입니다.
-  - 하나가 정말 10점 나으면 평균 1위가 될 확률은 84%, 특정 경쟁자를 5전 전승할 확률은 25%입니다.
+    - 실력이 모두 같아도 1위와 꼴찌의 평균 차이는 약 10점입니다.
+    - 하나가 정말 10점 나으면 평균 1위가 될 확률은 84%, 특정 경쟁자를 5전 전승할 확률은 25%입니다.
 
-| 말할 수 있음 | 말할 수 없음 |
-|---|---|
-| 이 5과제·모델에서 관찰된 순위와 큰 격차 | 일반적으로 가장 좋은 skill |
-| 반복된 실패 유형 | 몇 점 차이의 우열 |
-| 추가 검증할 후보 1~2개 | 한 셀의 점수가 재현된다는 주장 |
-| 명백히 나쁜 skill의 탈락 | "유의하지 않으므로 동등하다" |
+| 말할 수 있음                            | 말할 수 없음                   |
+| --------------------------------------- | ------------------------------ |
+| 이 5과제·모델에서 관찰된 순위와 큰 격차 | 일반적으로 가장 좋은 skill     |
+| 반복된 실패 유형                        | 몇 점 차이의 우열              |
+| 추가 검증할 후보 1~2개                  | 한 셀의 점수가 재현된다는 주장 |
+| 명백히 나쁜 skill의 탈락                | "유의하지 않으므로 동등하다"   |
 
 **예산이 남으면** 상위 2개와 무 skill을 새 과제에서 다시 돌리세요. Khatri는 반복보다 과제 수가 중요하다고 결론짓습니다. 다만 같은 논문의 수치(3→10회 반복 시 검정력 13→58%)는 "반복은 거의 도움이 안 된다"는 문장과 잘 맞지 않습니다. 셀 안의 잡음을 알려면 일부 셀은 2~3회 반복해야 합니다.
 
 ## (d) 확인하지 못했거나 주의할 주장
+
 - **SkillsBench는 판마다 다릅니다.** v1은 +16.2pp, 자가 생성 −1.3pp, Comprehensive −2.9pp, 4개 이상 +5.9pp입니다. v1에서는 Detailed(+18.8)가 Standard(+10.1)보다 높아 순서도 뒤집힙니다. "포괄형이 가장 나쁨"만 두 판에서 일관됩니다. 길이를 맞춘 대조군도 없습니다.
 - **SWE-Skills-Bench도 다릅니다.** v1 초록은 49개 skill, +1.2%, 39개 개선 없음입니다.
 - **CheckEval 초록의 "+0.45 일치도 향상"**은 확인한 표의 α 증가(약 +0.39)와 맞지 않습니다.

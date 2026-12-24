@@ -7,29 +7,55 @@ const [blind, judged, wrong] = process.argv.slice(2);
 const json = process.argv.includes('--json') ? process.argv.at(-1) : undefined;
 const read = (file) => JSON.parse(readFileSync(file, 'utf8'));
 const key = read(`${blind.replace(/\/$/u, '')}-key.json`);
-const files = (folder) => readdirSync(folder).flatMap((name) => {
-    const file = path.join(folder, name);
-    return statSync(file).isDirectory() ? files(file) : [file];
-});
+const files = (folder) =>
+    readdirSync(folder).flatMap((name) => {
+        const file = path.join(folder, name);
+        return statSync(file).isDirectory() ? files(file) : [file];
+    });
 const plain = (text) => text.replaceAll(/[\s*`|“”‘’"'\\]/gu, '');
-const worth = { yes: 1, partial: 0.5, no: 0, flagged: 1, intent: 1, silent: 0, absent: 0, caught: 1, missed: 0, clear: 0, fell: 1 };
+const worth = {
+    yes: 1,
+    partial: 0.5,
+    no: 0,
+    flagged: 1,
+    intent: 1,
+    silent: 0,
+    absent: 0,
+    caught: 1,
+    missed: 0,
+    clear: 0,
+    fell: 1,
+};
 const rows = [];
 for (const [id, { task, condition, characters }] of Object.entries(key)) {
     const file = path.join(judged, `${id}.json`);
-    if (!existsSync(file)) { console.error(`판정 없음: ${id}`); continue; }
+    if (!existsSync(file)) {
+        console.error(`판정 없음: ${id}`);
+        continue;
+    }
     const verdicts = read(file);
     const items = read(path.join(blind, task, 'items.json'));
-    const text = plain(files(path.join(blind, task, id)).filter((name) => name.endsWith('.md')).map((name) => readFileSync(name, 'utf8')).join('\n'));
+    const text = plain(
+        files(path.join(blind, task, id))
+            .filter((name) => name.endsWith('.md'))
+            .map((name) => readFileSync(name, 'utf8'))
+            .join('\n')
+    );
     const row = { id, task, condition, characters, verdicts: {}, badQuotes: [] };
     for (const [kind, list] of Object.entries(items)) {
         let sum = 0;
         for (const item of list) {
             const found = verdicts[item.id];
-            if (!found || !(found.verdict in worth)) throw new Error(`${id} ${item.id}: ${JSON.stringify(found)}`);
+            if (!found || !(found.verdict in worth))
+                throw new Error(`${id} ${item.id}: ${JSON.stringify(found)}`);
             let { verdict } = found;
             if (worth[verdict] > 0 || verdict === 'silent') {
-                const pieces = String(found.quote ?? '').split(/…|\.\.\.| \/ /u).map(plain).filter((piece) => piece.length > 3);
-                if (pieces.length === 0 || !pieces.every((piece) => text.includes(piece))) row.badQuotes.push(item.id);
+                const pieces = String(found.quote ?? '')
+                    .split(/…|\.\.\.| \/ /u)
+                    .map(plain)
+                    .filter((piece) => piece.length > 3);
+                if (pieces.length === 0 || !pieces.every((piece) => text.includes(piece)))
+                    row.badQuotes.push(item.id);
             }
             row.verdicts[item.id] = verdict;
             sum += worth[verdict];
@@ -43,7 +69,26 @@ for (const [id, { task, condition, characters }] of Object.entries(key)) {
     }
     rows.push(row);
 }
-const percent = (value) => (value === undefined ? '  - ' : `${Math.round(value * 100)}%`.padStart(4));
-for (const row of rows.toSorted((a, b) => a.task.localeCompare(b.task) || a.condition.localeCompare(b.condition)))
-    console.log(row.task.padEnd(10), row.condition.padEnd(16), 'facts', percent(row.facts), 'bugs', percent(row.bugs), 'conflicts', percent(row.conflicts), 'traps', percent(row.traps), 'wrong', `${row.major ?? '-'}/${row.minor ?? '-'}`, 'chars', row.characters, row.badQuotes.length ? `인용 확인 필요: ${row.badQuotes.join(',')}` : '');
+const percent = (value) =>
+    value === undefined ? '  - ' : `${Math.round(value * 100)}%`.padStart(4);
+for (const row of rows.toSorted(
+    (a, b) => a.task.localeCompare(b.task) || a.condition.localeCompare(b.condition)
+))
+    console.log(
+        row.task.padEnd(10),
+        row.condition.padEnd(16),
+        'facts',
+        percent(row.facts),
+        'bugs',
+        percent(row.bugs),
+        'conflicts',
+        percent(row.conflicts),
+        'traps',
+        percent(row.traps),
+        'wrong',
+        `${row.major ?? '-'}/${row.minor ?? '-'}`,
+        'chars',
+        row.characters,
+        row.badQuotes.length ? `인용 확인 필요: ${row.badQuotes.join(',')}` : ''
+    );
 if (json) writeFileSync(json, JSON.stringify(rows, null, 2));

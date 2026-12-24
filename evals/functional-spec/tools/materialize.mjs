@@ -13,7 +13,18 @@ const source = path.join(here, '../tasks', task);
 const { default: oracle } = await import(pathToFileURL(path.join(source, 'oracle.mjs')).href);
 
 function git(at, ...args) {
-    const settings = ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', '-c', 'init.defaultBranch=main'];
+    const settings = [
+        '-c',
+        'user.name=Fixture',
+        '-c',
+        'user.email=fixture@example.test',
+        '-c',
+        'commit.gpgsign=false',
+        '-c',
+        'core.hooksPath=/dev/null',
+        '-c',
+        'init.defaultBranch=main',
+    ];
     return execFileSync('git', [...settings, ...args], { cwd: at, encoding: 'utf8' }).trim();
 }
 async function library() {
@@ -22,12 +33,21 @@ async function library() {
         const from = path.join(source, 'steps', step);
         await cp(path.join(from, 'files'), target, { recursive: true });
         git(target, 'add', '--all');
-        git(target, 'commit', '--quiet', '--message', (await readFile(path.join(from, 'message.txt'), 'utf8')).trim());
+        git(
+            target,
+            'commit',
+            '--quiet',
+            '--message',
+            (await readFile(path.join(from, 'message.txt'), 'utf8')).trim()
+        );
         if (step !== '01-base') continue;
         // 명세에 적을 기준 커밋은 커밋한 뒤에야 알 수 있다.
         const readme = path.join(target, 'docs/functional-spec/README.md');
         const text = await readFile(readme, 'utf8');
-        await writeFile(readme, text.replace('{{base}}', git(target, 'rev-parse', '--short=10', 'HEAD')));
+        await writeFile(
+            readme,
+            text.replace('{{base}}', git(target, 'rev-parse', '--short=10', 'HEAD'))
+        );
         git(target, 'commit', '--quiet', '--all', '--message', '기능명세서에 기준 커밋을 적는다');
     }
 }
@@ -39,6 +59,7 @@ for (const number of bugs.split(',').filter(Boolean)) {
     const { file, find, put } = oracle.mutants[Number(number) - 1];
     const place = path.join(target, file);
     const parts = (await readFile(place, 'utf8')).split(find);
-    if (parts.length !== 2) throw new Error(`버그 ${number}을 심을 곳이 ${parts.length - 1}곳이다: ${file}`);
+    if (parts.length !== 2)
+        throw new Error(`버그 ${number}을 심을 곳이 ${parts.length - 1}곳이다: ${file}`);
     await writeFile(place, parts.join(put));
 }

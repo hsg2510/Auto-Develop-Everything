@@ -29,6 +29,7 @@ export default defineConfig(
             'ref_code/**',
             '.agents/skills/**/scripts/**',
             '.claude/skills/**/scripts/**',
+            'evals/**',
         ],
     },
     tseslint.configs.strictTypeChecked,

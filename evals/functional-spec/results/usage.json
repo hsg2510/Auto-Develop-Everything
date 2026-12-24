@@ -1,0 +1,212 @@
+[
+    {
+        "task": "approval",
+        "condition": "baseline",
+        "tokens": 204723,
+        "tools": 33,
+        "seconds": 386
+    },
+    {
+        "task": "approval",
+        "condition": "fspec-inventory",
+        "tokens": 306535,
+        "tools": 60,
+        "seconds": 668
+    },
+    {
+        "task": "approval",
+        "condition": "fspec-observe",
+        "tokens": 317192,
+        "tools": 91,
+        "seconds": 1234
+    },
+    {
+        "task": "approval",
+        "condition": "fspec-evidence",
+        "tokens": 256080,
+        "tools": 54,
+        "seconds": 824
+    },
+    {
+        "task": "approval",
+        "condition": "fspec-model",
+        "tokens": 253963,
+        "tools": 62,
+        "seconds": 547
+    },
+    {
+        "task": "approval",
+        "condition": "fspec-reader",
+        "tokens": 276668,
+        "tools": 66,
+        "seconds": 918
+    },
+    {
+        "task": "bookstore",
+        "condition": "baseline",
+        "tokens": 243156,
+        "tools": 25,
+        "seconds": 513
+    },
+    {
+        "task": "bookstore",
+        "condition": "fspec-inventory",
+        "tokens": 344790,
+        "tools": 76,
+        "seconds": 800
+    },
+    {
+        "task": "bookstore",
+        "condition": "fspec-observe",
+        "tokens": 286594,
+        "tools": 95,
+        "seconds": 942
+    },
+    {
+        "task": "bookstore",
+        "condition": "fspec-evidence",
+        "tokens": 252693,
+        "tools": 42,
+        "seconds": 476
+    },
+    {
+        "task": "bookstore",
+        "condition": "fspec-model",
+        "tokens": 293948,
+        "tools": 61,
+        "seconds": 688
+    },
+    {
+        "task": "bookstore",
+        "condition": "fspec-reader",
+        "tokens": 315241,
+        "tools": 61,
+        "seconds": 1032
+    },
+    {
+        "task": "clinic",
+        "condition": "baseline",
+        "tokens": 212841,
+        "tools": 38,
+        "seconds": 384
+    },
+    {
+        "task": "clinic",
+        "condition": "fspec-inventory",
+        "tokens": 276832,
+        "tools": 86,
+        "seconds": 576
+    },
+    {
+        "task": "clinic",
+        "condition": "fspec-observe",
+        "tokens": 346981,
+        "tools": 132,
+        "seconds": 1116
+    },
+    {
+        "task": "clinic",
+        "condition": "fspec-evidence",
+        "tokens": 257096,
+        "tools": 38,
+        "seconds": 494
+    },
+    {
+        "task": "clinic",
+        "condition": "fspec-model",
+        "tokens": 247918,
+        "tools": 43,
+        "seconds": 518
+    },
+    {
+        "task": "clinic",
+        "condition": "fspec-reader",
+        "tokens": 307969,
+        "tools": 87,
+        "seconds": 892
+    },
+    {
+        "task": "library",
+        "condition": "baseline",
+        "tokens": 241499,
+        "tools": 40,
+        "seconds": 490
+    },
+    {
+        "task": "library",
+        "condition": "fspec-inventory",
+        "tokens": 306846,
+        "tools": 70,
+        "seconds": 585
+    },
+    {
+        "task": "library",
+        "condition": "fspec-observe",
+        "tokens": 280088,
+        "tools": 57,
+        "seconds": 807
+    },
+    {
+        "task": "library",
+        "condition": "fspec-evidence",
+        "tokens": 247797,
+        "tools": 39,
+        "seconds": 458
+    },
+    {
+        "task": "library",
+        "condition": "fspec-model",
+        "tokens": 255770,
+        "tools": 44,
+        "seconds": 486
+    },
+    {
+        "task": "library",
+        "condition": "fspec-reader",
+        "tokens": 228346,
+        "tools": 39,
+        "seconds": 408
+    },
+    {
+        "task": "workshop",
+        "condition": "baseline",
+        "tokens": 243951,
+        "tools": 40,
+        "seconds": 496
+    },
+    {
+        "task": "workshop",
+        "condition": "fspec-inventory",
+        "tokens": 312091,
+        "tools": 63,
+        "seconds": 642
+    },
+    {
+        "task": "workshop",
+        "condition": "fspec-observe",
+        "tokens": 266513,
+        "tools": 69,
+        "seconds": 809
+    },
+    {
+        "task": "workshop",
+        "condition": "fspec-evidence",
+        "tokens": 248284,
+        "tools": 53,
+        "seconds": 517
+    },
+    {
+        "task": "workshop",
+        "condition": "fspec-model",
+        "tokens": 282791,
+        "tools": 48,
+        "seconds": 655
+    },
+    {
+        "task": "workshop",
+        "condition": "fspec-reader",
+        "tokens": 311340,
+        "tools": 80,
+        "seconds": 957
+    }
+]

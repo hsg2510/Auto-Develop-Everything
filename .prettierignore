@@ -13,3 +13,7 @@ dist/
 
 # Written by `ade qa`, also into projects with other formatting rules.
 docs/qa/
+
+# Kept byte for byte: bugs are planted by matching text, and the skills are the ones that were measured.
+evals/functional-spec/tasks/
+evals/functional-spec/skills/
