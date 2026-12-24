@@ -18,14 +18,12 @@ export type PageSignals = z.infer<typeof signalsSchema>;
 
 // The following functions are serialized by Playwright. Keep them free of host captures.
 // They report only which kinds of controls are visible, never a field value.
-function credentialFields() {
+function codeFields() {
     const visible = { opacityProperty: true, visibilityProperty: true };
-    const fields = [...document.querySelectorAll('input')].filter((el) =>
-        el.checkVisibility(visible)
-    );
     const oneTime =
         /\botp\b|one.?time|verification.?code|authenticat(?:ion|or).?code|\b2fa\b|\bmfa\b|\btotp\b|인증\s?(?:번호|코드)/i;
-    const codes = fields.filter((el) => {
+    const codes = [...document.querySelectorAll('input')].filter((el) => {
+        if (!el.checkVisibility(visible)) return false;
         const labels = [...(el.labels ?? [])].map((item) => item.textContent);
         const label = el.getAttribute('aria-label') ?? '';
         return (
@@ -34,18 +32,40 @@ function credentialFields() {
                 oneTime.test([el.name, el.id, el.placeholder, label, ...labels].join(' ')))
         );
     });
-    const passwords = fields.filter(
-        (el) => el.type === 'password' && !codes.includes(el) && el.autocomplete !== 'new-password'
+    return { code: codes.length > 0 };
+}
+function passwordFields() {
+    const visible = { opacityProperty: true, visibilityProperty: true };
+    const passwords = [
+        ...document.querySelectorAll<HTMLInputElement>('input[type=password]'),
+    ].filter(
+        (el) =>
+            el.checkVisibility(visible) &&
+            el.autocomplete !== 'new-password' &&
+            !el.autocomplete.includes('one-time-code')
     );
-    // Sign-up and password-change forms ask for the password twice.
-    const single = passwords.filter(
-        (el) => passwords.filter((other) => other.form === el.form).length === 1
-    );
-    return {
-        password: single.length > 0,
-        form: single.some((el) => el.form !== null),
-        code: codes.length > 0,
+    // Terms that can only be read and the hidden answer of a robot check also stand in logins.
+    const texts = [
+        ...document.querySelectorAll(
+            'textarea:not([readonly],[disabled]),[contenteditable]:not([contenteditable=false])'
+        ),
+    ].filter((el) => el.checkVisibility(visible));
+    // Without a form, whatever shares the closest button with the field belongs to it.
+    const areaOf = (el: HTMLInputElement) => {
+        let area = el.form ?? el.parentElement;
+        const button =
+            'a,button,[role=button],[onclick],input:is([type=submit],[type=button],[type=image])';
+        while (area && !el.form && !area.querySelector(button)) area = area.parentElement;
+        return area;
     };
+    const asking = passwords.filter((el) => {
+        // Sign-up and password-change forms ask for the password twice.
+        if (passwords.filter((other) => other.form === el.form).length > 1) return false;
+        // Visitors choose one along with their text, to change or remove it later.
+        const area = areaOf(el);
+        return area === null || !texts.some((text) => area.contains(text));
+    });
+    return { password: asking.length > 0, form: asking.some((el) => el.form !== null) };
 }
 function sessionControls() {
     const visible = { opacityProperty: true, visibilityProperty: true };
@@ -120,12 +140,13 @@ function labelShown(label: string) {
 }
 
 export async function readSignals(page: Page): Promise<PageSignals> {
-    const [fields, controls, denied]: unknown[] = await Promise.all([
-        page.evaluate(credentialFields),
+    const [codes, passwords, controls, denied]: unknown[] = await Promise.all([
+        page.evaluate(codeFields),
+        page.evaluate(passwordFields),
         page.evaluate(sessionControls),
         page.evaluate(deniedPage),
     ]);
-    return signalsSchema.parse(Object.assign({}, fields, controls, denied));
+    return signalsSchema.parse(Object.assign({}, codes, passwords, controls, denied));
 }
 export async function readNotices(page: Page): Promise<readonly string[]> {
     const raw = z.array(z.string()).parse(await page.evaluate(explanations));

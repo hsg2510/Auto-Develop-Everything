@@ -82,12 +82,15 @@ export class ExecutionPolicy {
     // Nobody can tell what most buttons do. They are first used while every change is refused, and
     // only one that asks for a change is used once more with it. It is never repeated after that.
     private tried(action: ActionSpec, effect: Effect, url: string): Decision {
-        if (this.history?.writes(action.id) === true)
-            return { kind: 'Allow', effect: effect === 'create' ? effect : 'update' };
+        const known = this.history?.writes(action.id) === true;
+        if (!known && (effect === 'read' || effect === 'input')) return { kind: 'Allow', effect };
         // The name of a link to its own page may be the title of that page, which sends nothing.
         const submits = action.href !== url && sends(action, effect);
-        const direct = effect === 'read' || effect === 'input' || submits;
-        return { kind: 'Allow', effect, ...(direct ? {} : { withoutWrite: true }) };
+        if (!known && !submits) return { kind: 'Allow', effect, withoutWrite: true };
+        // Nobody could change or remove a text that a visitor has sent without its password.
+        if (action.needsPassword === true)
+            return { kind: 'Deny', effect, reason: 'password-needed' };
+        return { kind: 'Allow', effect: known && effect !== 'create' ? 'update' : effect };
     }
     // Settings and filters also look like updates. They can be explored without writing anything.
     private owned(action: ActionSpec, observation: Observation, effect: Effect): Decision {
@@ -107,6 +110,7 @@ export class ExecutionPolicy {
             return 'outside-origin';
         const paid = this.#live && pays(a, o.url);
         if (e === 'external' && !paid) return 'external-or-sensitive';
+        if (paid && a.needsPassword === true) return 'password-needed';
         if (a.ambiguous || o.actions.filter((other) => other.id === a.id).length !== 1)
             return 'ambiguous';
         if (submittedElsewhere(a, o)) return 'explicit-submit-present';

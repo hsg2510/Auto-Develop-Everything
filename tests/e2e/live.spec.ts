@@ -81,6 +81,23 @@ test('changes a real website once per control and waits for a yes before it pays
     expect(sent('/consults')).toHaveLength(1);
 });
 
+test('LOGIN-WALL-01 LOGIN-WALL-04 LOGIN-WALL-06 opens the form of a visitor but never sends it without its password', async () => {
+    await using terminal = await Terminal.open();
+    const { salon } = terminal;
+    const answer = await terminal.explore('--live-changes', '--design-host', salon.designHost);
+    const view = await terminal.view(answer);
+    const sent = salon.writes.filter((entry) => entry.startsWith('/guestbook'));
+    expect(sent).toEqual(['/guestbook/form']);
+
+    const opened = view.states.find(({ observation }) =>
+        observation.actions.some(({ name }) => name === '남길 말')
+    );
+    expect(opened?.observation.access).toBeUndefined();
+    const send = opened?.observation.actions.find(({ name }) => name === '등록');
+    const waiting = view.pending.filter(({ actionId }) => actionId === send?.id);
+    expect(new Set(waiting.map(({ reason }) => reason))).toEqual(new Set(['password-needed']));
+});
+
 test('only reads a real website by default and says why it could not use its controls', async () => {
     await using terminal = await Terminal.open();
     const { salon } = terminal;

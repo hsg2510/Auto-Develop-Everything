@@ -15,10 +15,18 @@ class ControlReader {
     readonly #records = this.#items + ',tr,article,[role=row],[role=article]';
     readonly #controls =
         'a,button,input,select,textarea,summary,script,style,[role=button],[role=link],[role=menuitem],[role=checkbox],[role=switch]';
+    readonly #submits =
+        'input[type=submit],input[type=image],button[type=submit],button:not([type])';
+    readonly #buttons = 'a,button,[role=button],[onclick],input[type=button],' + this.#submits;
+    readonly #parts = 'dialog,[role=dialog],[role=alertdialog],section,article,aside,main,body';
+    readonly #texts =
+        'textarea:not([readonly],[disabled]),[contenteditable]:not([contenteditable=false])';
+    readonly #secret = /password|passwd|passcode|비밀번호/i;
 
     read(el: Element) {
         const region = [...this.#frameName(), ...this.#region(el)];
-        const dom = { ...this.#identity(el), ...this.#interactions(el), region };
+        const needsPassword = this.#needsPassword(el);
+        const dom = { ...this.#identity(el), ...this.#interactions(el), region, needsPassword };
         return { dom, input: this.#field(el) };
     }
     #plain(text: string): string {
@@ -72,7 +80,9 @@ class ControlReader {
     #groupName(group: Element): string {
         const heading = ':scope > :is(legend,h1,h2,h3,h4,th,td,[role=heading],[role=cell])';
         const label = group.getAttribute('aria-label');
-        return label ?? group.querySelector(heading)?.textContent ?? group.id;
+        // A form answers with its field of that name when asked for its own `id`.
+        const id = group.getAttribute('id') ?? '';
+        return label ?? group.querySelector(heading)?.textContent ?? id;
     }
     #region(el: Element): string[] {
         const region: string[] = [];
@@ -105,7 +115,7 @@ class ControlReader {
     }
     #identity(el: Element) {
         return {
-            id: el.id,
+            id: el.getAttribute('id') ?? '',
             tag: el.localName,
             name: el.getAttribute('name') ?? '',
             label: el.getAttribute('title') ?? el.firstChild?.textContent?.slice(0, 100) ?? '',
@@ -117,6 +127,55 @@ class ControlReader {
             // A script instead of an address makes a link a button.
             href: el instanceof HTMLAnchorElement && el.protocol !== 'javascript:' ? el.href : '',
         };
+    }
+    #shown(el: Element): boolean {
+        return el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+    }
+    /** Some pages ask for the password in an ordinary field. */
+    #passwords(page: Document): HTMLInputElement[] {
+        const kinds = ':is([type=password],[type=text],[type=tel],[type=number],:not([type]))';
+        const fields = page.querySelectorAll<HTMLInputElement>('input' + kinds + ':enabled');
+        return [...fields].filter((el) => {
+            const labels = [...(el.labels ?? [])].map((label) => label.textContent);
+            const own = [el.name, el.id, el.placeholder, el.getAttribute('aria-label'), ...labels];
+            return (el.type === 'password' || this.#secret.test(own.join(' '))) && this.#shown(el);
+        });
+    }
+    /** What is sent together with a password field: its form, or else the part of the page. */
+    #sentWith(field: HTMLInputElement): Element | null {
+        if (field.form) return field.form;
+        // The closest button may only show the password, so it does not mark the end.
+        let area = field.closest(this.#parts);
+        while (area && !area.querySelector(this.#buttons))
+            area = area.parentElement?.closest(this.#parts) ?? null;
+        return area;
+    }
+    #formOf(el: Element): Element | null {
+        const owner = 'form' in el && el.form instanceof HTMLFormElement ? el.form : null;
+        return owner ?? el.closest('form');
+    }
+    /** Whether using the control could send a form whose password field is still empty. */
+    #needsPassword(el: Element): boolean {
+        const passwords = this.#passwords(el.ownerDocument);
+        if (passwords.every((field) => field.value !== '')) return false;
+        const found = el.ownerDocument.querySelectorAll(this.#texts);
+        const texts = [...found].filter((text) => this.#shown(text));
+        const areas = passwords.map((field) => this.#sentWith(field));
+        const form = this.#formOf(el);
+        return passwords.some((field, index) => {
+            const area = areas[index];
+            if (!area || field.value !== '') return false;
+            // Whoever changes a password is asked for it twice and may leave it as it is.
+            const twice = areas.filter((other) => other === area).length > 1;
+            if (twice && !texts.some((text) => area.contains(text))) return false;
+            if (field.form === null) return form === null && area.contains(el);
+            return form === area || (form === null && !this.#submitted(field.form));
+        });
+    }
+    /** Without a visible button of its own, a form may be sent from anywhere on the page. */
+    #submitted(form: HTMLFormElement): boolean {
+        const own = [...form.elements, ...form.querySelectorAll(this.#submits)];
+        return own.some((el) => el.matches(this.#submits) && this.#shown(el));
     }
     #interactions(el: Element) {
         const modal = el.ownerDocument.querySelector(':modal');

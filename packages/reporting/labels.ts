@@ -359,6 +359,7 @@ export class ReportLabels {
             'dispatch-error': '전달 중 오류',
             'dispatch-interrupted': '전달 중 연결이 끊김',
             'payment-confirmation': '결제 전 확인 필요',
+            'password-needed': '비밀번호를 정해야 하는 양식이라 보내지 않음',
             'write-needed': '데이터를 바꾸는 동작으로 확인해 다시 실행',
             'target-covered': '다른 요소에 덮여 누르지 못함',
             'rate-limited': '서비스가 요청이 많다고 응답해 멈춤',

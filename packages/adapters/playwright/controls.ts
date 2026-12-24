@@ -50,6 +50,7 @@ const localSchema = z.object({
     readonly: z.boolean(),
     submit: z.boolean(),
     live: z.boolean(),
+    needsPassword: z.boolean(),
 });
 const inputSchema = z.object({
     constraints: z.array(z.string()),
@@ -133,6 +134,7 @@ function describe(node: AriaNode, dom: Local, live: boolean) {
             ['file', 'password', 'hidden', 'email', 'tel'].includes(dom.type),
         ...(dom.href ? { href: safeUrl(dom.href) } : {}),
         ...(dom.submit ? { submit: true } : {}),
+        ...(dom.needsPassword ? { needsPassword: true as const } : {}),
         ...flags(node),
     };
 }

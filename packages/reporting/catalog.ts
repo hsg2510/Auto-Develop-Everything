@@ -60,6 +60,7 @@ const refusals: ReadonlySet<string> = new Set([
     'isolation-required',
     'ownership-unconfirmed',
     'payment-confirmation',
+    'password-needed',
     'unsafe-navigation',
     'login-required',
     'login-offered',

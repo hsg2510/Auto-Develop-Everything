@@ -83,6 +83,8 @@ export const actionSchema = z
         filled: z.boolean().optional(),
         // A filled control that currently violates its own declared constraints.
         invalid: z.boolean().optional(),
+        // Using it could send a form whose password field is still empty.
+        needsPassword: z.literal(true).optional(),
         // Present on a click or hover that aims at a drawn shape instead of an element.
         visual: visualSchema.optional(),
     })

@@ -297,6 +297,35 @@ describe('a real service whose data may be changed', () => {
     ])('still refuses %s', (_name, patch, expected) => {
         expect(judge(patch)).toBe(expected);
     });
+    describe('a form without the password it asks for', () => {
+        const blank = { needsPassword: true } as const;
+        it.each<[string, Partial<ActionSpec>]>([
+            ['a button', { name: '등록' }],
+            ['Enter in a field', { name: '작성자', kind: 'press', key: 'Enter', submit: true }],
+            ['a submit button of any name', { name: '올리기', submit: true }],
+            ['a payment that nobody has to be asked about', { name: '결제하기' }],
+        ])('LOGIN-WALL-06 is not sent by %s', (_name, patch) => {
+            expect(judge({ ...patch, ...blank })).toBe('password-needed');
+        });
+        it('LOGIN-WALL-06 is not sent by what was agreed to or turned out to send it', () => {
+            const history = { consented: () => true, writes: () => true };
+            const policy = new ExecutionPolicy({ ...scope, ...live }, ownership, history);
+            for (const name of ['좋아요', '결제하기']) {
+                const spec = action({ name, ...blank });
+                expect(policy.evaluate(spec, observe(spec))).toMatchObject({
+                    kind: 'Deny',
+                    reason: 'password-needed',
+                });
+            }
+        });
+        it('LOGIN-WALL-07 can still be looked at, filled and sent where nothing lasts', () => {
+            expect(judge({ name: '닫기', ...blank })).toBe('Allow ui without write');
+            expect(judge({ name: '좋아요', ...blank })).toBe('Allow unknown without write');
+            expect(judge({ name: '작성자', kind: 'fill', ...blank })).toBe('Allow input');
+            expect(judge({ name: '등록' })).toBe('Allow create');
+            expect(decide({ name: '등록', ...blank })).toBe('Allow create');
+        });
+    });
     it('allows the change of a control only after it was seen to ask for one', () => {
         const spec = action({ name: '좋아요' });
         const history = { consented: () => false, writes: (id: string) => id === spec.id };

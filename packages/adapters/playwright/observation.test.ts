@@ -40,7 +40,52 @@ const inputs = `<form aria-label="Item" onsubmit="return false">
 <label>Note <textarea></textarea></label><output id="seen"></output></form>
 <script>document.querySelector('textarea').addEventListener('input', (e) => {
  document.querySelector('#seen').textContent = 'Length ' + e.target.value.length; });</script>`;
+// A visitor chooses a password to change or remove the text later. The button stands outside the form.
+const board = `<h1>후기</h1><button onclick="openForm()">구매평 작성</button><div id="box"></div><script>
+async function openForm() { const reply = await fetch('/board/form', { method: 'POST' }); box.innerHTML = await reply.text(); }</script>`;
+const post = `<form><input name="nick" placeholder="작성자"><input type="password" name="password" value="guest-pass" placeholder="비밀번호">
+<textarea name="body" placeholder="내용"></textarea></form><button>등록</button>`;
+const comment = `<header><a href="/login">로그인</a></header><h1>글</h1><section aria-label="댓글"><div><input placeholder="작성자">
+<input type="password" placeholder="비밀번호"></div><textarea placeholder="댓글"></textarea><button>등록</button></section>`;
+const signIn =
+    '<input name="user" aria-label="User"><input type="password" name="pass" aria-label="Pass">';
+const guest =
+    '<input placeholder="작성자"><input type="password" placeholder="비밀번호"><textarea placeholder="내용"></textarea>';
+const question = '<form><textarea aria-label="Question"></textarea><button>문의</button></form>';
+// Every button named like this would send a text that nobody can remove later.
+const unanswered: Record<string, string> = {
+    '/guest/inside': `<form>${guest}<button>등록</button></form>`,
+    '/guest/beside': `<header><form><input type="search" aria-label="Find"><button>검색</button></form></header>
+<div><form>${guest}</form><button>사진 추가</button></div><div><a href="javascript:;">등록</a></div>`,
+    '/guest/owner': `<form id="note">${guest}<button>굵게</button></form><button type="submit" form="note">등록</button>`,
+    '/guest/enter': `<form>${guest}<input type="submit" style="display:none"></form><button>등록</button>`,
+    '/guest/two': `<section aria-label="댓글"><form>${guest}<button>등록</button></form></section>
+<section aria-label="답글"><form>${guest}<button>등록</button></form></section>`,
+    '/guest/loose': `<section><div>${guest}<button aria-label="Show">*</button></div><button>등록</button></section>`,
+    '/guest/text': `<form>${guest.replace('type="password"', 'type="tel"')}<button>등록</button></form>`,
+    '/guest/twice': `<form><input type="password" aria-label="비밀번호 확인">${guest}<button>등록</button></form>`,
+};
+const walls: Record<string, string> = {
+    '/terms': `<form>${signIn}<textarea readonly>Terms</textarea><button>Go</button></form>`,
+    '/robots': `<form>${signIn}<textarea name="answer" style="display:none"></textarea><button>Go</button></form>`,
+    '/contact': `<form>${signIn}<button>Go</button></form><form><textarea aria-label="Question"></textarea><button>Ask</button></form>`,
+    '/drawn': `<header><a href="/login">Log in</a></header><main><div>${signIn}<div onclick="go()">Go</div></div>
+<div><textarea aria-label="Question"></textarea><button>Ask</button></div></main>`,
+    '/scripted': `<div>${signIn}<button>Log in</button></div><textarea aria-label="Question"></textarea>`,
+};
 const pages: Record<string, string> = {
+    ...walls,
+    ...unanswered,
+    '/guest/others': `<form>${guest}<button>등록</button></form>${question}<section><button>찜하기</button></section>`,
+    '/guest/parts': `<section>${guest}<button>등록</button></section><section><button>찜하기</button></section>`,
+    '/guest/profile': `<form><input aria-label="이름"><input type="password" aria-label="새 비밀번호">
+<input type="password" aria-label="새 비밀번호 확인"><button>저장</button></form>`,
+    '/named': `<h1>Find</h1><form><input name="id" aria-label="아이디"><button>찾기</button></form>
+<form aria-label="Again"><input name="id" aria-label="번호"><button>다시</button></form>`,
+    '/board': board,
+    '/board/form': post,
+    '/comment': comment,
+    '/editor': `<h1>글쓰기</h1><form><input type="password" aria-label="비밀번호"><div contenteditable aria-label="본문" role="textbox"></div><button>등록</button></form>`,
     '/': '<h1>Home</h1><a href="/help">Help</a>',
     '/help': '<h1>Help</h1><p>Read this page.</p>',
     '/login': loginForm,
@@ -223,6 +268,63 @@ it('keeps the rest of a page that shows a password field without a way to sign i
     expect(page.access).toBeUndefined();
     expect(page.actions.map(({ name }) => name)).toContain('Open');
     expect(JSON.stringify(page)).not.toContain('loose-pass');
+});
+it('LOGIN-WALL-01 LOGIN-WALL-04 LOGIN-WALL-05 keeps a form for a text of a visitor apart from a login', async () => {
+    const page = await see('/board');
+    const { result, after } = await send(page, find(page, '구매평 작성'), 'create');
+    expect(result).toEqual({ status: 'sent' });
+    expect(after.access).toBeUndefined();
+    expect(after.headings).toEqual(['후기']);
+    expect(after.network).toEqual([{ method: 'POST', path: '/board/form', status: 200 }]);
+    expect(find(after, '작성자', 'fill').sensitive).toBe(false);
+    expect(find(after, '내용', 'fill').sensitive).toBe(false);
+    expect(find(after, '등록')).toBeDefined();
+    const secret = after.actions.filter(({ fieldType }) => fieldType === 'password');
+    expect(secret.map(({ sensitive }) => sensitive)).toEqual([true, true]);
+    expect(JSON.stringify(after)).not.toContain('guest-pass');
+    expect(await browser.screenshot()).toBeUndefined();
+});
+it('LOGIN-WALL-01 LOGIN-WALL-02 finds the text without a form element and in an editor', async () => {
+    const page = await see('/comment');
+    expect(page.access).toEqual({ kind: 'anonymous', loginUrl: origin + '/login' });
+    expect(find(page, '댓글', 'fill').sensitive).toBe(false);
+    const editor = await see('/editor');
+    expect(editor.access).toBeUndefined();
+});
+it.each(Object.keys(walls))('LOGIN-WALL-03 still takes %s for a login', async (path) => {
+    const page = await see(path);
+    expect(page).toMatchObject({ access: { kind: 'login-required' }, actions: [], title: '' });
+});
+it.each(Object.keys(unanswered))(
+    'LOGIN-WALL-06 marks what would send the form of %s',
+    async (path) => {
+        const page = await see(path);
+        const buttons = page.actions.filter(
+            ({ name, kind }) => name === '등록' && kind === 'click'
+        );
+        expect(buttons.length).toBeGreaterThan(0);
+        expect(buttons.map(({ needsPassword }) => needsPassword)).toEqual(buttons.map(() => true));
+    }
+);
+it('LOGIN-WALL-06 LOGIN-WALL-07 marks nothing that belongs to another form', async () => {
+    const page = await see('/guest/others');
+    const enter = page.actions.filter(({ key }) => key === 'Enter');
+    const marked = [...enter, find(page, '등록')].filter(
+        ({ needsPassword }) => needsPassword === true
+    );
+    expect(marked.map(({ name }) => name)).toEqual(['작성자', '[private]', '내용', '등록']);
+    for (const name of ['문의', '찜하기'])
+        expect(find(page, name)).not.toHaveProperty('needsPassword');
+    const parts = await see('/guest/parts');
+    expect(find(parts, '등록').needsPassword).toBe(true);
+    expect(find(parts, '찜하기')).not.toHaveProperty('needsPassword');
+    const profile = await see('/guest/profile');
+    expect(find(profile, '저장')).not.toHaveProperty('needsPassword');
+});
+it('LOGIN-WALL-08 reads a form whose field is called id', async () => {
+    const page = await see('/named');
+    expect(find(page, '찾기').context).toBe('form');
+    expect(find(page, '다시').context).toBe('form Again');
 });
 it('collects visible explanations without personal data', async () => {
     const page = await see('/empty');

@@ -8,6 +8,7 @@ const links = [
     ['/trial', '체험 신청'],
     ['/reviews', '확인하고 고르는 후기'],
     ['/questions', '자주 묻는 질문'],
+    ['/guestbook', '방명록'],
 ] as const;
 const post = (url: string, done: string) =>
     `fetch('${url}',{method:'POST'}).then(()=>{document.querySelector('output').textContent='${done}'})`;
@@ -16,6 +17,9 @@ function lesson(id: string, name: string): string {
 <button onclick="document.querySelector('#size').hidden=false">크기 보기</button><p id="size" hidden>90분</p>
 <button onclick="${post('/orders/' + id, '주문했습니다')}">바로 구매</button>`;
 }
+// The service hands out the form on request. Its button stands outside and checks nothing.
+const guestForm = `<form id="note"><input name="nick" placeholder="작성자"><input type="password" name="secret" placeholder="비밀번호">
+<textarea name="body" placeholder="남길 말"></textarea></form><button onclick="${post('/guestbook/notes', '남겼습니다')}">등록</button>`;
 const pages: Readonly<Record<string, string>> = {
     '/': '<h1>공방</h1>',
     '/lessons/clay': lesson('clay', '도자기 수업'),
@@ -27,14 +31,16 @@ const pages: Readonly<Record<string, string>> = {
 <label>제목 <input name="title" required maxlength="40"></label>
 <label>전화 <input type="tel" name="phone" required></label><button>체험 신청</button></form>`,
     '/reviews': `<h1>후기</h1><ul><li>좋았어요 <button onclick="${post('/reviews/1/remove', '')}">삭제</button></li></ul>`,
+    '/guestbook': `<h1>방명록</h1><button onclick="fetch('/guestbook/form',{method:'POST'}).then((r)=>r.text()).then((t)=>{document.querySelector('#box').innerHTML=t})">글쓰기</button><div id="box"></div>`,
     '/questions':
         '<h1>질문</h1><details><summary>환불이 되나요?</summary>7일 안에 가능합니다.</details>',
 };
-function render(body: string, design: string): string {
+const footer = `<footer><button onclick="${post('/logout', '')}">로그아웃</button></footer>`;
+function render(path: string, body: string, design: string): string {
     const menu = links.map(([url, name]) => `<a href="${url}">${name}</a>`).join(' ');
     return `<!doctype html><html lang="ko"><title>공방</title><link rel="stylesheet" href="${design}/look.css">
 <nav aria-label="메뉴">${menu}</nav><main>${body}<output></output></main>
-<div class="cover"></div><footer><button onclick="${post('/logout', '')}">로그아웃</button></footer></html>`;
+<div class="cover"></div>${path === '/guestbook' ? '' : footer}</html>`;
 }
 async function read(request: IncomingMessage): Promise<string> {
     let body = '';
@@ -71,6 +77,11 @@ export async function startSalon(): Promise<Salon> {
         if (request.method === 'POST')
             void read(request).then((sent) => {
                 writes.push([path, sent].filter(Boolean).join(' '));
+                if (path === '/guestbook/form') {
+                    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+                    response.end(guestForm);
+                    return;
+                }
                 const form = path === '/consults' || path === '/trials';
                 response
                     .writeHead(form ? 303 : 204, form ? { location: '/consult/done' } : {})
@@ -81,7 +92,7 @@ export async function startSalon(): Promise<Salon> {
                 .writeHead(body === undefined ? 404 : 200, {
                     'content-type': 'text/html; charset=utf-8',
                 })
-                .end(cover + render(body ?? '<h1>없음</h1>', design));
+                .end(cover + render(path, body ?? '<h1>없음</h1>', design));
     });
     const origin = await listen(web);
     const close = () => {

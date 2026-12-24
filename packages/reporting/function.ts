@@ -11,6 +11,7 @@ export class ReportFunction {
         ['login-required', '로그인이 필요해 들어가지 않았습니다.'],
         ['isolation-required', '서비스의 데이터가 바뀔 수 있어 누르지 않았습니다.'],
         ['external-or-sensitive', '밖에 영향을 주거나 개인정보가 나갈 수 있어 누르지 않았습니다.'],
+        ['password-needed', '비밀번호를 정해야 하는 양식이라 보내지 않았습니다.'],
         ['ownership-unconfirmed', '다른 이용자의 데이터일 수 있어 건드리지 않았습니다.'],
         ['queued', '정한 횟수를 다 써서 아직 눌러 보지 않았습니다.'],
         ['budget', '정한 횟수를 다 써서 아직 눌러 보지 않았습니다.'],
