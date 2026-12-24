@@ -621,4 +621,4 @@ pnpm exec ade report svc-090ef4bf3c1079c4ceda \
 
 `pnpm typecheck`, `pnpm lint`, `pnpm build`, `pnpm format:check`, `pnpm check:deps`와 `git diff --check`를 통과했습니다. 의존성 검사는 18개 워크스페이스와 일반 TypeScript 모듈 52개를 확인했습니다. `pnpm test`에서 Vitest 13개 파일 85건, `pnpm e2e`에서 Playwright Test 3건을 통과했습니다. E2E에는 전체 HTML·JSON 데이터 일치와 SQLite 외래 키 검사, 새 브라우저에서의 5개 재생, 게스트·직원 노출 차이, 오프라인 화면의 검색·필터·그래프·스크린샷 검증이 포함됩니다.
 
-별도 임시 폴더에 소스와 설정을 복사해 로컬 pnpm 캐시로 `pnpm install --frozen-lockfile --offline`을 수행했습니다. 기존 빌드 출력과 Rozi 의존성 없이 빌드, 의존성 검사, CLI 실행까지 확인했습니다. 인터넷에서 패키지를 처음부터 다운로드하는 환경과 다른 운영체제는 확인하지 않았습니다.
+별도 임시 폴더에 소스와 설정을 복사해 로컬 pnpm 캐시로 `pnpm install --frozen-lockfile --offline`을 수행했습니다. 기존 빌드 출력 없이 빌드, 의존성 검사, CLI 실행까지 확인했습니다. 인터넷에서 패키지를 처음부터 다운로드하는 환경과 다른 운영체제는 확인하지 않았습니다.

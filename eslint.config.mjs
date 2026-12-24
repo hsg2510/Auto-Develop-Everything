@@ -40,9 +40,9 @@ export default defineConfig(
 
     {
         files: ['**/*.{js,mjs,cjs,jsx,ts,tsx,mts,cts,vue}'],
-        plugins: { rozi: { rules: { 'max-lines-per-class': maxLinesPerClass } } },
+        plugins: { ade: { rules: { 'max-lines-per-class': maxLinesPerClass } } },
         rules: {
-            'rozi/max-lines-per-class': [
+            'ade/max-lines-per-class': [
                 'error',
                 { max: 500, skipComments: true, skipBlankLines: false },
             ],
