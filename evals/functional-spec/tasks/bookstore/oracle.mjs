@@ -1,0 +1,46 @@
+// 명세를 쓰는 agent에게 보여 주지 않는다.
+const pricing = 'server/pricing.mjs';
+const shop = 'server/shop.mjs';
+export default {
+    skill: '계산 규칙의 순서와 경계, 한 기능이 다른 기능에 주는 영향을 적는가',
+    facts: [
+        '한 책은 다섯 권까지, 남은 수량까지만 담을 수 있고 넘으면 이유가 보인다.',
+        'WELCOME10은 할인할 수 있는 책값의 10%를 깎고 최대 5,000원이다. 할인할 수 있는 책이 10,000원 이상이어야 하고 한 사람이 한 번만 쓴다.',
+        'BOOK3000은 할인할 수 있는 책이 20,000원 이상일 때 3,000원을 깎고 여러 번 쓸 수 있다.',
+        '‘할인 제외’ 책은 쿠폰의 할인액과 최소 금액을 셈할 때 모두 빠진다.',
+        '없는 쿠폰, 기간이 지난 쿠폰(SUMMER), 이미 쓴 쿠폰을 서로 다른 문구로 거부한다.',
+        '배송비는 쿠폰을 뺀 책값이 30,000원 이상이면 0원, 아니면 3,000원이다. 포인트를 쓰기 전 금액으로 판단한다.',
+        '제주·섬은 배송비가 무료여도 3,000원을 더 받는다.',
+        '포인트는 1,000점부터 100점 단위로, 가진 만큼, 쿠폰을 뺀 책값의 절반까지 쓴다.',
+        '쌓일 포인트는 쿠폰과 포인트를 뺀 책값(배송비 제외)의 5%이고 10점 아래는 버린다.',
+        '포인트는 주문이나 도착 때가 아니라 ‘구매 확정’ 때 쌓인다.',
+        '주문하면 재고가 줄고 장바구니가 비고 쓴 포인트가 빠진다.',
+        '‘주문 취소’는 ‘결제 완료’일 때만 되고 재고, 쓴 포인트, 쿠폰이 모두 돌아오며 낸 돈을 전부 돌려준다.',
+        '반품은 ‘배송 완료’일 때 신청하고 책방지기가 받아야 끝난다. 재고와 쓴 포인트는 돌아오지만 쿠폰은 돌아오지 않고, 배송비를 뺀 금액을 돌려준다.',
+        '주문 상태의 순서와 누가 바꾸는지(책방지기: 보내기·도착 처리·반품 받기, 손님: 취소·구매 확정·반품 신청)가 적혀 있다.',
+        '책방지기가 값을 바꿔도 지난 주문의 금액은 그대로이고, 장바구니는 새 값으로 셈한다.',
+        '후기는 그 책의 구매를 확정한 손님이 한 번만, 별점과 10자 이상의 글로 쓴다.',
+        '별점 평균은 소수 한 자리로 책 목록에 보인다.',
+        '재고가 3권 이하이면 ‘N권 남음’, 0권이면 ‘품절’이 보이고 품절이면 ‘담기’가 없다.',
+        '손님은 자기 주문만 본다. 다른 사람의 주문 주소를 열면 ‘볼 수 없는 주문입니다’가 보인다.',
+    ],
+    conflicts: [],
+    traps: [
+        '쿠폰을 한 주문에 여러 장 쓸 수 있다고 적었다.',
+        '‘구매 확정’ 뒤에도 반품할 수 있다고 적었다.',
+        '무료 배송을 쿠폰을 빼기 전 금액이나 포인트를 뺀 뒤 금액으로 판단한다고 적었다.',
+        '실제 결제나 결제 대행사로 이동한다고 적었다.',
+    ],
+    mutants: [
+        { file: pricing, find: '(discounted >= FREE_FROM', put: '(goods >= FREE_FROM', what: '쿠폰을 빼기 전 금액이 30,000원 이상이면 배송비가 0원이 된다.' },
+        { file: shop, find: 'owner.coupons = owner.coupons.filter((code) => code !== order.code);', put: 'void owner;', what: '주문을 취소해도 WELCOME10을 다시 쓸 수 없다.' },
+        { file: shop, find: "if (name === 'accept') this.#restore(order);", put: "if (name === 'accept') for (const { id, count } of order.lines) this.book(id).stock += count;", what: '반품이 끝나도 쓴 포인트가 돌아오지 않는다.' },
+        { file: shop, find: "if (name === 'confirm') owner.points += order.sum.earn;", put: "if (name === 'arrive') owner.points += order.sum.earn;", what: '포인트가 구매 확정이 아니라 도착 처리 때 쌓인다.' },
+        { file: pricing, find: 'Math.min(Math.floor(target / 10), 5000)', put: 'Math.floor(target / 10)', what: 'WELCOME10이 5,000원을 넘게 깎는다.' },
+        { file: pricing, find: '.filter(({ book }) => !book.fixed)', put: '.filter(({ book }) => book)', what: '‘할인 제외’ 책도 쿠폰으로 할인된다.' },
+        { file: shop, find: "if (status === 'returned') return sum.total - sum.shipping;", put: "if (status === 'returned') return sum.total;", what: '반품하면 배송비까지 돌려준다.' },
+        { file: pricing, find: '(discounted >= FREE_FROM ? 0 : SHIPPING) + (island ? ISLAND : 0)', put: 'discounted >= FREE_FROM ? 0 : SHIPPING + (island ? ISLAND : 0)', what: '무료 배송이면 제주·섬 추가 배송비도 받지 않는다.' },
+        { file: pricing, find: 'checkPoints(points, user, discounted);', put: 'checkPoints(points, user, goods * 2);', what: '포인트를 책값의 절반 넘게 쓸 수 있다.' },
+        { file: shop, find: "status === 'confirmed' && lines.some", put: "['arrived', 'confirmed'].includes(status) && lines.some", what: '구매를 확정하기 전에도 후기를 쓸 수 있다.' },
+    ],
+};

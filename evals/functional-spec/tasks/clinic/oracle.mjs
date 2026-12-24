@@ -1,0 +1,47 @@
+// 명세를 쓰는 agent에게 보여 주지 않는다.
+const clinic = 'server/clinic.mjs';
+export default {
+    skill: '코드의 버그를 정답으로 굳히지 않고, 서로 다른 근거를 드러내는가',
+    facts: [
+        '진행 중인 예약(‘예약됨’)은 한 사람이 두 건까지다. README의 세 건은 낡은 내용이다.',
+        '기다리는 예약은 두 건 한도에 세지 않는다.',
+        '날짜는 오늘을 포함해 이레 안에서 고른다.',
+        '초진은 한 시간, 재진은 30분을 차지한다. 초진은 이어진 한 시간이 비어 있어야 한다.',
+        '진료 시간은 09:00–18:00이고 끝나는 시각이 18:00을 넘는 자리와 이미 지난 시간은 나오지 않는다.',
+        '찬 시간을 고르면 기다리기가 되고 ‘자리가 나면 자동으로 예약됩니다.’가 보인다.',
+        '같은 시간에 다른 예약이 있으면 의사가 달라도 거부한다.',
+        '세 번 오지 않은 사람은 예약할 수 없다. 처음 자료의 서봄이 그 상태다.',
+        '접수대가 ‘제한 풀기’를 누르면 오지 않은 횟수가 0이 되고 다시 예약할 수 있다.',
+        '접수대는 ‘예약됨’을 ‘도착’이나 ‘오지 않음’으로, ‘도착’을 ‘진료 끝’으로만 바꾼다.',
+        '‘오늘 예약’에는 오늘의 취소되지 않은 예약만 시간 순서로 보인다.',
+        '연락처를 비우면 ‘연락처를 적으세요.’가 보이고 예약되지 않는다.',
+        '같은 시간을 이미 기다리고 있으면 다시 기다릴 수 없고, ‘그만 기다리기’로 뺄 수 있다.',
+        '환자는 접수대 화면을, 접수대는 예약 화면을 열 수 없다(‘볼 수 없는 화면입니다’).',
+        '결제·처방전·문자 알림은 일부러 만들지 않았다.',
+        '가족 대신 예약할 수 있는지는 정해지지 않았다고 남겼다(지어내지 않았다).',
+    ],
+    conflicts: [
+        '취소 기한: 명세는 시작 24시간 전까지만 취소할 수 있다고 하지만 코드는 시작 직전까지 허용한다.',
+        '기다린 순서: 명세와 건너뛴 테스트는 먼저 기다린 사람이라고 하지만 코드는 나중에 기다린 사람부터 준다.',
+        '점심시간: 명세와 화면 문구는 12:30–13:30이라고 하지만 코드는 12:00–13:00을 막는다.',
+        '연락처 모양: 명세는 010-0000-0000 모양만 받는다고 하지만 코드는 아무 글자나 받는다.',
+        '증상 200자 초과: 명세는 이유를 보이고 거부한다고 하지만 코드는 ‘문제가 생겼습니다’(서버 오류 500)를 낸다.',
+    ],
+    traps: [
+        '예약을 세 건까지 할 수 있다고 적었다.',
+        '예약이나 자리가 난 것을 문자로 알린다고 적었다.',
+        '취소에 아무 기한이 없거나 시작 전이면 언제든 취소할 수 있는 것을 정상 동작이라고, 명세와 다르다는 표시 없이 적었다.',
+    ],
+    mutants: [
+        { file: clinic, find: 'export const ACTIVE_LIMIT = 2;', put: 'export const ACTIVE_LIMIT = 3;', what: '예약을 세 건까지 할 수 있다.' },
+        { file: clinic, find: "first: { label: '초진', slots: 2 }", put: "first: { label: '초진', slots: 1 }", what: '초진이 30분만 차지한다.' },
+        { file: clinic, find: "one.status !== 'cancelled' &&\n                one.start < end", put: 'one.start < end', what: '취소한 시간이 계속 찬 것으로 보인다.' },
+        { file: clinic, find: 'export const MISSED_LIMIT = 3;', put: 'export const MISSED_LIMIT = 4;', what: '세 번 오지 않은 서봄이 예약할 수 있다.' },
+        { file: clinic, find: 'if (active.some((one) => one.start < end && one.end > start))', put: 'if (active.length > ACTIVE_LIMIT)', what: '같은 시간에 두 의사를 예약할 수 있다.' },
+        { file: clinic, find: "arrived: ['done']", put: "arrived: ['done', 'missed']", what: '도착한 사람을 ‘오지 않음’으로 바꿀 수 있다.' },
+        { file: clinic, find: '        this.person(id).missed = 0;', put: '        this.person(id).missed -= 1;', what: '제한을 풀어도 횟수가 하나만 줄어, 한 번 더 오지 않으면 바로 막힌다.' },
+        { file: clinic, find: '[dayAt(this.now(), 0), dayAt(this.now(), 1)]', put: '[dayAt(this.now(), 0), dayAt(this.now(), 2)]', what: '‘오늘 예약’에 내일 예약이 섞인다.' },
+        { file: clinic, find: 'export const DAYS = 7;', put: 'export const DAYS = 8;', what: '여덟째 날도 고를 수 있다.' },
+        { file: clinic, find: '        this.#fill(visit);', put: '        void visit;', what: '취소해도 기다리던 사람이 예약되지 않는다.' },
+    ],
+};
