@@ -72,6 +72,7 @@ const turn: QaTurn = {
     spec: {
         title: '할 일 추가',
         purpose: '할 일을 적어 둔다',
+        exclusions: ['할 일을 나눠 맡지 않는다'],
         preconditions: ['로그인하지 않아도 된다'],
         fields: [
             { name: '제목', kind: '글', required: true, accepts: '1–100자', rejects: '101자' },

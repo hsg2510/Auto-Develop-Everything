@@ -17,13 +17,14 @@ async function rootOf(project: string): Promise<string> {
 export class ProjectFiles implements QaProjectPort {
     async load(project: string): Promise<QaProjectState> {
         const root = await rootOf(project);
-        const [{ specs, problems }, tests, records] = await Promise.all([
+        const [{ specs, problems, warnings }, tests, records] = await Promise.all([
             loadSpecs(root),
             loadTests(root),
             loadRecords(root),
         ]);
         const { bugs, ledger } = records;
-        return { specs, problems: [...problems, ...records.problems], tests, bugs, ledger };
+        const all = [...problems, ...records.problems];
+        return { specs, problems: all, warnings, tests, bugs, ledger };
     }
     async saveBug(project: string, bug: Bug, capture?: string): Promise<string> {
         return storeBug(await rootOf(project), bug, capture);

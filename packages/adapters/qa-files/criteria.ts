@@ -1,6 +1,8 @@
 import { criterionIdSchema, probeIdSchema, type Criterion, type Probe } from '@ade/contracts';
+import { readCases } from './cases.js';
 import type { Complain } from './front.js';
-import { entriesOf, readable, type Section } from './markdown.js';
+import { entriesOf, readable, type Line, type Section } from './markdown.js';
+import { splitTables } from './table.js';
 import { short } from './text.js';
 
 /** What the front matter says about every criterion and question. */
@@ -30,7 +32,7 @@ function belongs(id: string, feature: string | undefined, mark: '' | 'Q'): boole
     return mark === 'Q' ? /^Q\d+$/u.test(number) : /^\d+$/u.test(number);
 }
 
-function readFields({ lines }: Section, complain: Complain): readonly Field[] {
+function readFields(lines: readonly Line[], complain: Complain): readonly Field[] {
     return entriesOf(lines).flatMap(({ number, text, listed }): readonly Field[] => {
         const [, name = '', rest = ''] = /^([^:：]*)[:：](.*)$/su.exec(text) ?? [];
         const label = name.trim();
@@ -48,18 +50,23 @@ function readFields({ lines }: Section, complain: Complain): readonly Field[] {
 
 class CriterionReader {
     readonly #fields: readonly Field[];
+    readonly #table: readonly Line[];
     constructor(
         private readonly section: Section,
         private readonly feature: Feature,
-        private readonly complain: Complain
+        private readonly complain: Complain,
+        private readonly warn: Complain
     ) {
-        this.#fields = readFields(section, complain);
+        const { rows, rest } = splitTables(section.lines);
+        this.#table = rows;
+        this.#fields = readFields(rest, complain);
     }
     read(): Criterion {
         const [, id = '', title = ''] = /^(\S*)\s*(.*)$/su.exec(this.section.text) ?? [];
         this.#checkHeading(id, title);
-        const expected = this.#values('기대');
-        if (expected.length === 0) this.#lacks('기대', '조작한 뒤 참이어야 하는 사실을');
+        const expected = [...this.#values('기대'), ...this.#cases()];
+        if (expected.length === 0 && this.#table.length === 0)
+            this.#lacks('기대', '조작한 뒤 참이어야 하는 사실을');
         return {
             id,
             title: readable(title),
@@ -68,6 +75,7 @@ class CriterionReader {
             expected,
             check: this.#check(),
             risk: this.#risk(),
+            byCase: this.#table.length > 0,
             line: this.section.number,
         };
     }
@@ -87,6 +95,9 @@ class CriterionReader {
     }
     #values(label: string): readonly string[] {
         return this.#fields.filter((field) => field.label === label).map(({ value }) => value);
+    }
+    #cases(): readonly string[] {
+        return this.#table.length === 0 ? [] : readCases(this.#table, this.complain, this.warn);
     }
     #single(label: string): Field | undefined {
         const [first, second] = this.#fields.filter((field) => field.label === label);
@@ -110,6 +121,13 @@ class CriterionReader {
                 field.number,
                 '화면이 없는 기능은 QA로 확인할 수 없습니다. route를 적거나 unit, e2e로 바꾸세요.'
             );
+        const [row] = this.#table;
+        // One visit shows one case. A pass would say nothing about the others.
+        if (check === 'qa' && row !== undefined)
+            this.complain(
+                row.number,
+                '결정표는 테스트로만 확인할 수 있습니다. unit, e2e로 바꾸거나 경우마다 조건을 나누세요.'
+            );
         return check ?? 'qa';
     }
     #risk(): Criterion['risk'] {
@@ -121,8 +139,13 @@ class CriterionReader {
     }
 }
 /** Best effort for a wrong section, which is reported and never used. */
-export function readCriterion(section: Section, feature: Feature, complain: Complain): Criterion {
-    return new CriterionReader(section, feature, complain).read();
+export function readCriterion(
+    section: Section,
+    feature: Feature,
+    complain: Complain,
+    warn: Complain
+): Criterion {
+    return new CriterionReader(section, feature, complain, warn).read();
 }
 
 export function readProbes(

@@ -43,6 +43,7 @@ const report: QaReport = {
     gate: {
         ready: false,
         blockers: [{ kind: 'open-bug', id: bug.id, message: '버그가 남아 있습니다.' }],
+        warnings: [],
         counts: {
             specs: 1,
             drafts: 0,

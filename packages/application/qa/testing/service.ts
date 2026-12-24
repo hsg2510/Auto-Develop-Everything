@@ -175,6 +175,7 @@ export function specOf(count = 1, change: Partial<Spec> = {}): Spec {
         expected: ['목록에 보인다'],
         check: 'qa' as const,
         risk: 'normal' as const,
+        byCase: false,
         line: 20 + index,
     }));
     return {
@@ -187,6 +188,7 @@ export function specOf(count = 1, change: Partial<Spec> = {}): Spec {
         code: ['src/todos.ts'],
         codeDigest: 'a'.repeat(24),
         purpose: '할 일을 적어 둔다',
+        exclusions: [],
         preconditions: [],
         fields: [],
         probes: [],
@@ -207,7 +209,8 @@ export class FakeProject implements QaProjectPort, QaArchivePort {
     readonly reports: QaReport[] = [];
     load(): Promise<QaProjectState> {
         const { specs, problems, tests, ledger } = this;
-        return Promise.resolve({ specs, problems, tests, ledger, bugs: [...this.bugs.values()] });
+        const bugs = [...this.bugs.values()];
+        return Promise.resolve({ specs, problems, warnings: [], tests, ledger, bugs });
     }
     saveBug(_project: string, bug: Bug, capture?: string): Promise<string> {
         this.bugs.set(bug.id, bug);

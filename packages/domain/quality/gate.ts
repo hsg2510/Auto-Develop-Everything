@@ -98,5 +98,6 @@ export function evaluateGate(state: QaState): QaGate {
         ...bugs.flatMap((bug) => openBug(bug)),
         ...bugs.flatMap((bug) => untestedBug(bug, state)),
     ];
-    return { ready: blockers.length === 0, blockers, counts: counts(state) };
+    const { warnings } = state;
+    return { ready: blockers.length === 0, blockers, warnings, counts: counts(state) };
 }

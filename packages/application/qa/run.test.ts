@@ -189,8 +189,9 @@ it('QA-RUN-10 goes on when a page answers no more', async () => {
     project.specs = [specOf(2)];
     service.freezes = (visit) => visit === 1;
     for (const { id } of project.specs[0]!.criteria) advisor.moves.set(id, adds());
-    const { outcomes, stopReason } = await run({ workers: 1 });
+    const { outcomes, bugs, stopReason } = await run({ workers: 1 });
     expect(stopReason).toBeNull();
+    expect(bugs).toEqual([]);
     expect(outcomes).toMatchObject([
         { id: 'TODO-ADD-01', result: 'suspected', steps: adding },
         { id: 'TODO-ADD-02', result: 'passed' },
@@ -226,7 +227,7 @@ it('QA-RUN-11 leaves only the steps that an error needs', async () => {
     expect(service.active).toBe(0);
 });
 
-it('QA-RUN-11 keeps all steps when the shorter way does not fail again', async () => {
+it('QA-RUN-17 keeps all steps when the shorter way does not fail again', async () => {
     let clicks = 0;
     service.signal = (visit) => {
         clicks++;
@@ -238,7 +239,7 @@ it('QA-RUN-11 keeps all steps when the shorter way does not fail again', async (
     expect(bugs).toMatchObject([{ steps: wandering }]);
 });
 
-it('QA-RUN-11 reports the error although the run stops while it is reduced', async () => {
+it('QA-RUN-18 reports the error although the run stops while it is reduced', async () => {
     const abort = new AbortController();
     service.signal = (visit) => {
         if (visit > 2) abort.abort();
@@ -251,7 +252,7 @@ it('QA-RUN-11 reports the error although the run stops while it is reduced', asy
     expect(outcomes).toMatchObject([{ result: 'bug' }]);
 });
 
-it('QA-RUN-11 never shortens the way to a difference from the document', async () => {
+it('QA-RUN-19 never shortens the way to a difference from the document', async () => {
     service.loses = () => true;
     advisor.moves.set('TODO-ADD-01', does([...wandering], { verdict: 'failed' }));
     const { bugs } = await run();
@@ -317,6 +318,16 @@ it('QA-RUN-16 looks again alone when other visits may have changed the page', as
     expect(service.active).toBe(0);
 });
 
+it('QA-RUN-20 tells both models what the feature leaves out on purpose', async () => {
+    const exclusions = ['할 일을 나눠 맡지 않는다'];
+    project.specs = [specOf(1, { exclusions })];
+    service.loses = () => true;
+    advisor.moves.set('TODO-ADD-01', adds({ verdict: 'failed' }));
+    await run();
+    expect(advisor.turns[0]?.spec).toMatchObject({ exclusions });
+    expect(advisor.claims).toMatchObject([{ spec: { exclusions } }]);
+});
+
 it('stops asking a provider that keeps failing and says what was left out', async () => {
     project.specs = [specOf(6)];
     const report = await run({ workers: 1 });
@@ -337,8 +348,9 @@ it('QA-RUN-08 keeps what it knows when the user stops it', async () => {
         abort.abort();
         return { kind: 'act', steps: [...adding] };
     });
-    const { stopReason, outcomes } = await run({ workers: 1 }, abort.signal);
+    const { stopReason, outcomes, bugs } = await run({ workers: 1 }, abort.signal);
     expect(stopReason).toBe('Cancelled');
+    expect(bugs).toEqual([]);
     expect(outcomes.map(({ id, result }) => [id, result])).toEqual([
         ['TODO-ADD-01', 'passed'],
         ['TODO-ADD-02', 'suspected'],

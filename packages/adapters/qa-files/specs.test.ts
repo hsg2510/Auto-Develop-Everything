@@ -71,8 +71,8 @@ async function digest(code: string): Promise<string | undefined> {
 
 describe('feature documents', () => {
     it('reads the template of the skill completely', async () => {
-        const { specs, problems } = await load(await readFile(templateFile, 'utf8'));
-        expect(problems).toEqual([]);
+        const { specs, problems, warnings } = await load(await readFile(templateFile, 'utf8'));
+        expect([problems, warnings]).toEqual([[], []]);
         expect(specs).toEqual([
             {
                 id: 'TODO-ADD',
@@ -84,6 +84,7 @@ describe('feature documents', () => {
                 code: ['src/todos/add.ts'],
                 codeDigest: specs[0]?.codeDigest,
                 purpose: '사용자가 해야 할 일을 잊지 않도록 목록에 적어 둔다.',
+                exclusions: ['할 일을 다른 사람과 나누지 않는다. 혼자 쓰는 목록이다.'],
                 preconditions: ['할 일 목록 화면을 볼 수 있다.'],
                 criteria: [
                     {
@@ -100,17 +101,24 @@ describe('feature documents', () => {
                         ],
                         check: 'e2e',
                         risk: 'high',
-                        line: 22,
+                        byCase: false,
+                        line: 26,
                     },
                     {
                         id: 'TODO-ADD-02',
-                        title: '공백뿐인 제목은 거부한다',
+                        title: '쓸 수 없는 제목은 거부한다',
                         given: [],
-                        when: ['제목에 공백만 넣고 추가한다.'],
-                        expected: ['‘제목을 입력하세요’가 보인다.', '목록의 개수가 그대로다.'],
+                        when: ['‘제목’에 값을 넣고 추가한다.'],
+                        expected: [
+                            '목록의 개수가 그대로다.',
+                            '제목의 값: 빈 값 → ‘제목을 입력하세요’가 보인다',
+                            '제목의 값: 공백 세 개 → ‘제목을 입력하세요’가 보인다',
+                            '제목의 값: 101자 → ‘제목은 100자까지 쓸 수 있습니다’가 보인다',
+                        ],
                         check: 'unit',
                         risk: 'normal',
-                        line: 32,
+                        byCase: true,
+                        line: 36,
                     },
                     {
                         id: 'TODO-ADD-03',
@@ -120,7 +128,8 @@ describe('feature documents', () => {
                         expected: ['목록에 계란 {{unique}}가 보인다.'],
                         check: 'qa',
                         risk: 'high',
-                        line: 40,
+                        byCase: false,
+                        line: 49,
                     },
                 ],
                 fields: [
@@ -129,20 +138,20 @@ describe('feature documents', () => {
                         kind: '글자',
                         required: true,
                         accepts: '1자–100자',
-                        rejects: '‘제목을 입력하세요’를 보인다',
+                        rejects: '저장하지 않고 이유를 보인다',
                     },
                 ],
                 probes: [
                     {
                         id: 'TODO-ADD-Q01',
                         question:
-                            '추가 버튼을 빠르게 두 번 누르면 같은 할 일이 두 개 생기지 않는가?',
-                        line: 56,
+                            '‘추가’ 버튼을 연달아 두 번 누르면 같은 할 일이 두 개 생기지 않는가?',
+                        line: 65,
                     },
                     {
                         id: 'TODO-ADD-Q02',
                         question: '100자 제목이 휴대폰 화면에서도 끝까지 보이는가?',
-                        line: 57,
+                        line: 66,
                     },
                 ],
                 unknowns: ['같은 제목을 두 번 추가할 수 있는지 정하지 않았다.'],
@@ -210,7 +219,7 @@ describe('feature documents', () => {
     });
 
     it('looks into folders but not at guides, partial files, links and missing folders', async () => {
-        expect(await loadSpecs(project.root)).toEqual({ specs: [], problems: [] });
+        expect(await loadSpecs(project.root)).toEqual({ specs: [], problems: [], warnings: [] });
         await project.write('docs/specs/README.md', 'guide');
         await project.write('docs/specs/_draft.md', 'partial');
         await project.write('docs/specs/notes.txt', 'notes');
@@ -258,6 +267,7 @@ describe('problems in a document', () => {
         ['no criteria heading', lines.toSpliced(15, 8).join('\n'), [[1, '인수 조건']]],
         ['an unknown heading', withLine(25, '## 입력'), [[25, '‘입력’']]],
         ['a repeated heading', withLine(25, '## 목적'), [[25, '한 번만']]],
+        ['an exclusion that is no list', withLine(15, '## 범위 밖', '없다', ''), [[16, '목록']]],
         [
             'headings in another order',
             withLine(33, '- TODO-ADD-Q01: 하나인가?', '', '## 선행 조건', '', '- 준비했다.'),
@@ -354,6 +364,14 @@ describe('problems in a document', () => {
         expect(problems).toEqual([
             { file, line: 18, message: expect.stringContaining('기대') as string },
         ]);
+    });
+    it('QA-CHECK-06 warns of a vague word with its place and advice and still loads', async () => {
+        const { specs, problems, warnings } = await load(withLine(23, '- 기대: 적절히 보인다.'));
+        expect(problems).toEqual([]);
+        expect(specs[0]?.criteria[0]?.expected).toEqual(['적절히 보인다.']);
+        const advice = '화면에서 확인할 수 있는 글자, 개수, 상태로 바꾸세요.';
+        const message = `모호한 표현이 있습니다: ‘적절히’. ${advice}`;
+        expect(warnings).toEqual([{ file, line: 23, message }]);
     });
     it('reports IDs that two documents share and still loads the others', async () => {
         await project.write('docs/specs/copy.md', valid);

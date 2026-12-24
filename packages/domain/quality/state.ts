@@ -4,6 +4,8 @@ import type { Bug, Criterion, Probe, QaLedger, Spec, SpecProblem, TestCase } fro
 export interface QaState {
     readonly specs: readonly Spec[];
     readonly problems: readonly SpecProblem[];
+    /** Sentences that can be read in different ways. They keep nothing from being finished. */
+    readonly warnings: readonly SpecProblem[];
     readonly tests: readonly TestCase[];
     readonly bugs: readonly Bug[];
     readonly ledger: QaLedger;

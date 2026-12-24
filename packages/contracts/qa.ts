@@ -31,6 +31,8 @@ export const criterionSchema = z
         expected: z.array(text.min(1)).min(1).readonly(),
         check: z.enum(['unit', 'e2e', 'qa']),
         risk: riskSchema,
+        // Whether `expected` lists the rows of a decision table, which exclude each other.
+        byCase: z.boolean(),
         line: n,
     })
     .readonly();
@@ -58,6 +60,8 @@ export const specSchema = z
         // Digest of the files in `code`. A change makes earlier QA results out of date.
         codeDigest: digestSchema,
         purpose: text,
+        // What the feature leaves out on purpose. Its absence is no defect.
+        exclusions: lines,
         preconditions: lines,
         criteria: z.array(criterionSchema).readonly(),
         fields: z.array(fieldRuleSchema).readonly(),
@@ -296,6 +300,8 @@ export const gateSchema = z
                     .readonly()
             )
             .readonly(),
+        // Sentences that a writer should improve. They keep nothing from being finished.
+        warnings: z.array(specProblemSchema).readonly(),
         counts: z
             .strictObject({
                 specs: n,

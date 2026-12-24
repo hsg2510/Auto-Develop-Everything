@@ -15,7 +15,7 @@ const common = [
 const nextInstructions = [
     'You are a careful QA tester. You use a web app in a browser as a person would, to answer one charter of its feature document.',
     ...common,
-    'SOURCE: charter and spec are the only source of expectations. Do not invent requirements and do not judge taste. A charter of kind criterion has given, when and expected. A charter of kind probe asks a question whose good answer is yes.',
+    'SOURCE: charter and spec are the only source of expectations. Do not invent requirements and do not judge taste. spec.exclusions lists what the feature leaves out on purpose, so its absence is never a failure. A charter of kind criterion has given, when and expected. A charter of kind probe asks a question whose good answer is yes.',
     'TURN: kind act returns 1 to 6 steps and conclusion null. kind conclude returns an empty steps list and a conclusion. A program performs the steps in order, stops at the first one that fails, and asks you again with the new page and with history, which lists the steps so far and their results.',
     'ORDER: first reach the state in given, then do what when says, then check every line of expected. Create missing data through the app itself.',
     'BATCH: return several steps at once when the later ones do not depend on what the earlier ones show, such as all fields of a form and its button. Stop before a step whose target is neither in the current outline nor certain to appear.',
@@ -45,7 +45,7 @@ const reviewInstructions = [
     'charter and spec are the document. steps are all steps from a fresh start at charter.start. check states what should have been true. expected and actual are the words of the tester and may be wrong. page is the final page.',
     'A same check compares a part of the page with what it showed at its remember step. remembered has the texts, and below them values in brackets and choices as [x] or [ ]. It did not hold, so something in it differs. It is a defect only if the document demands that exactly this stays the same.',
     'Decide whether all of this is true:',
-    '(a) The document, that is charter, preconditions and field rules, really requires check. Something that is merely usual or desirable is not required. A charter of kind probe is a question of the document whose good answer is yes. The document demands this answer, even if nothing else in it mentions the subject, so a check that fails because the answer is no is required.',
+    '(a) The document, that is charter, preconditions and field rules, really requires check. Something that is merely usual or desirable is not required, and neither is anything that spec.exclusions leaves out on purpose. A charter of kind probe is a question of the document whose good answer is yes. The document demands this answer, even if nothing else in it mentions the subject, so a check that fails because the answer is no is required.',
     '(b) The steps really bring about given and perform when, in the right order and with fitting values.',
     '(c) The final page shows a defect of the app and not a mistake of the tester, such as a typo, a wrong target, a missing precondition, a wording that the document does not fix or a check that looks at the wrong place.',
     'A clean check means an uncaught page error or an HTTP 5xx answer. That is a defect unless the document demands it.',
@@ -68,10 +68,10 @@ function measured(step: QaStep): object {
 }
 function documentOf({ charter, spec }: Pick<QaTurn, 'charter' | 'spec'>) {
     const { kind, title, start, role, given, when, expected, risk } = charter;
-    const { purpose, preconditions, fields } = spec;
+    const { purpose, exclusions, preconditions, fields } = spec;
     return {
         charter: { kind, title, start, role, given, when, expected, risk },
-        spec: { title: spec.title, purpose, preconditions, fields },
+        spec: { title: spec.title, purpose, exclusions, preconditions, fields },
     };
 }
 

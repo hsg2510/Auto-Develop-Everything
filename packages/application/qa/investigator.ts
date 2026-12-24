@@ -34,8 +34,9 @@ export interface InvestigatorOptions {
 type Ending = Pick<Investigated, 'judgement' | 'conclusion' | 'checks'>;
 
 /** What a model needs to know about a feature. File names and code stay here. */
-export function outlineOf({ title, purpose, preconditions, fields }: Spec): QaTurn['spec'] {
-    return { title, purpose, preconditions, fields };
+export function outlineOf(spec: Spec): QaTurn['spec'] {
+    const { title, purpose, exclusions, preconditions, fields } = spec;
+    return { title, purpose, exclusions, preconditions, fields };
 }
 function without(kind: 'blocked' | 'suspected', reason: string): Ending {
     return { judgement: { kind, reason }, conclusion: undefined, checks: [] };

@@ -70,7 +70,7 @@ export interface QaPast {
 }
 export interface QaTurn {
     readonly charter: Charter;
-    readonly spec: Pick<Spec, 'title' | 'purpose' | 'preconditions' | 'fields'>;
+    readonly spec: Pick<Spec, 'title' | 'purpose' | 'exclusions' | 'preconditions' | 'fields'>;
     readonly page: QaPage;
     readonly history: readonly QaPast[];
     /** Why the previous conclusion was not accepted. */
@@ -99,6 +99,7 @@ export interface QaAdvisorPort {
 export interface QaProjectState {
     readonly specs: readonly Spec[];
     readonly problems: readonly SpecProblem[];
+    readonly warnings: readonly SpecProblem[];
     readonly tests: readonly TestCase[];
     readonly bugs: readonly Bug[];
     readonly ledger: QaLedger;

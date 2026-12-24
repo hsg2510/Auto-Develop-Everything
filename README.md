@@ -296,7 +296,7 @@ ade explore https://example.com --source ../my-service --source-build 4f2c1ab
 지금까지의 명령은 처음 보는 서비스를 탐색합니다. `ade qa`는 **직접 개발하는 프로젝트**를 그 프로젝트의 기능 명세와 비교합니다. 테스트가 증명하지 못한 부분만 브라우저로 써 보고, 명세와 다르면 버그 보고서와 테스트 초안을 프로젝트에 남깁니다.
 
 ```sh
-ade qa check                             # 빠진 테스트, 확인할 항목, 남은 버그를 출력
+ade qa check                             # 빠진 테스트, 확인할 항목, 남은 버그, 모호한 명세를 출력
 ade qa run http://127.0.0.1:3000 --ai    # 앱을 직접 써 보며 확인
 ade qa run http://127.0.0.1:3000 --only BUG-3F9A1C2E
 ```
@@ -308,7 +308,7 @@ ade qa run http://127.0.0.1:3000 --only BUG-3F9A1C2E
 - AI는 조작과 판단을 제안만 합니다. 조건이 맞는지는 코드가 화면에서 확인하고, 새 브라우저에서 같은 실패가 되풀이될 때만 버그로 기록합니다.
 - 로그인이 필요하면 `ADE_LOGIN_ID_<역할>`과 `ADE_LOGIN_SECRET_<역할>` 환경 변수로 시험용 계정을 넘깁니다.
 
-버그 보고서와 확인 기록은 프로젝트의 `docs/qa/`에, 실행 보고서와 캡처는 데이터 폴더의 `qa/<실행 ID>/`에 저장합니다. `ade qa check`는 할 일이 남아 있으면 종료 코드 1로 끝나므로 자동화의 완료 조건으로 쓸 수 있습니다. 개발 agent가 따르는 전체 절차는 [ade-develop skill](.agents/skills/ade-develop/SKILL.md)에 있습니다.
+버그 보고서와 확인 기록은 프로젝트의 `docs/qa/`에, 실행 보고서와 캡처는 데이터 폴더의 `qa/<실행 ID>/`에 저장합니다. `ade qa check`는 할 일이 남아 있으면 종료 코드 1로 끝나므로 자동화의 완료 조건으로 쓸 수 있습니다. 명세의 모호한 표현은 `warnings`로 알리며 종료 코드를 바꾸지 않습니다. 개발 agent가 따르는 전체 절차는 [ade-develop skill](.agents/skills/ade-develop/SKILL.md)에 있습니다.
 
 테스트 파일은 JavaScript와 TypeScript의 `test`, `it` 제목만 읽습니다. Playwright나 Cypress를 가져오는 파일과 `e2e` 폴더의 파일은 e2e 테스트로, 나머지는 단위 테스트로 셉니다. 테스트를 실행하지는 않으므로 QA 전에 테스트가 통과하는지 먼저 확인하세요.
 

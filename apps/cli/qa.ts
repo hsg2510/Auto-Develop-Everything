@@ -48,7 +48,15 @@ function summary({ report, files, bugFiles }: QaReceipt) {
         files,
     };
 }
-function advise({ ready, blockers }: QaGate): void {
+function remind(warnings: QaGate['warnings']): void {
+    if (warnings.length === 0) return;
+    log(
+        `ade: 명세에서 고치면 좋은 문장이 ${String(warnings.length)}건 있습니다. 완료를 막지는 않습니다.`
+    );
+    for (const { file, line, message } of warnings) log(`  ${file}:${String(line)}  ${message}`);
+}
+function advise({ ready, blockers, warnings }: QaGate): void {
+    remind(warnings);
     if (ready) {
         log('ade: 남은 일이 없습니다.');
         return;

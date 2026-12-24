@@ -9,7 +9,7 @@ const field = { name: 'Title', kind: 'text', required: true, accepts: '1–100',
 const digest = (change: Partial<Criterion> = {}, feature: Partial<Spec> = {}) =>
     subjectDigest(spec('TODO', { fields: [field], ...feature }), { ...base, ...change });
 
-it('changes with the statement, its context and the code', () => {
+it('QA-RUN-20 changes with the statement, its context and the code', () => {
     const changed = [
         digest({ title: 'Other' }),
         digest({ given: [...base.given, ...base.when], when: [] }),
@@ -17,6 +17,8 @@ it('changes with the statement, its context and the code', () => {
         digest({}, { route: '/other' }),
         digest({}, { roles: ['admin'] }),
         digest({}, { preconditions: [] }),
+        digest({}, { exclusions: ['Sharing'] }),
+        digest({}, { exclusions: ['Printing'] }),
         digest({}, { fields: [{ ...field, required: false }] }),
         digest({}, { codeDigest: 'f'.repeat(24) }),
     ];

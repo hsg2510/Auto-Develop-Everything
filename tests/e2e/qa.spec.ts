@@ -4,7 +4,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { createQaAgent } from '@ade/bootstrap';
-import { qaRequestSchema, type QaCheck, type QaConclusion, type QaStep } from '@ade/contracts';
+import {
+    gateSchema,
+    qaRequestSchema,
+    type QaCheck,
+    type QaConclusion,
+    type QaStep,
+} from '@ade/contracts';
 import type { QaAdvisorPort } from '@ade/ports';
 import { startTodo } from '../support/todo.js';
 
@@ -121,7 +127,7 @@ async function createProject(folder: string, url: string): Promise<void> {
             .replace('status: draft', 'status: ready')
             .replace('## 입력 규칙', kept + '## 입력 규칙'),
         'src/todos/add.ts': 'export {};\n',
-        'src/todos/add.test.ts': `import { it } from 'vitest';\nit('TODO-ADD-02 공백뿐인 제목은 거부한다', () => {});\n`,
+        'src/todos/add.test.ts': `import { it } from 'vitest';\nit('TODO-ADD-02 쓸 수 없는 제목은 거부한다', () => {});\n`,
         'tests/add.spec.ts': `import { test } from '@playwright/test';\ntest('TODO-ADD-01 추가하면 보인다', () => {});\n`,
         'playwright.config.ts': `export default { testDir: 'tests', workers: 1, use: { baseURL: '${new URL(url).origin}' } };\n`,
     };
@@ -185,6 +191,20 @@ test('QA-RUN-09 QA-CHECK-04 a bug that QA finds becomes a failing test, gets fix
     } finally {
         await agent.close();
     }
+});
+test('QA-CHECK-07 a vague sentence is shown but does not keep a project from being finished', async ({}, info) => {
+    const folder = info.outputPath('project');
+    await mkdir(path.join(folder, 'docs/specs'), { recursive: true });
+    const text = await readFile(template, 'utf8');
+    const vague = text.replace('화면을 새로고침한다.', '필요하면 화면을 새로고침한다.');
+    await writeFile(path.join(folder, 'docs/specs/todo-add.md'), vague);
+    const { code, stdout } = await node([cli, 'qa', 'check', '--project', folder], root);
+    expect(code).toBe(0);
+    const gate = gateSchema.parse(JSON.parse(stdout));
+    expect(gate).toMatchObject({ ready: true, blockers: [] });
+    expect(gate.warnings).toHaveLength(1);
+    expect(gate.warnings[0]).toMatchObject({ file: 'docs/specs/todo-add.md' });
+    expect(gate.warnings[0]?.message).toContain('‘필요하면’');
 });
 async function disposable(mistakes: Parameters<typeof startTodo>[0]) {
     const app = await startTodo(mistakes);

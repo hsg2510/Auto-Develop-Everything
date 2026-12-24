@@ -10,7 +10,9 @@ import {
     splitLines,
     type Section,
 } from './markdown.js';
+import { splitTables } from './table.js';
 import { short } from './text.js';
+import { vagueWords } from './vague.js';
 
 export interface Named {
     readonly id: string;
@@ -25,11 +27,17 @@ export interface Draft {
     /** Undefined when the front matter is unusable. */
     readonly spec: Omit<Spec, 'codeDigest'> | undefined;
     readonly problems: readonly SpecProblem[];
+    /** What a writer should improve. The document can be used as it is. */
+    readonly warnings: readonly SpecProblem[];
 }
-type Body = Pick<Spec, 'purpose' | 'preconditions' | 'criteria' | 'fields' | 'probes' | 'unknowns'>;
+type Body = Pick<
+    Spec,
+    'purpose' | 'exclusions' | 'preconditions' | 'criteria' | 'fields' | 'probes' | 'unknowns'
+>;
 
 const headings = [
     '목적',
+    '범위 밖',
     '선행 조건',
     '인수 조건',
     '입력 규칙',
@@ -37,6 +45,8 @@ const headings = [
     '결정되지 않은 것',
 ] as const;
 type Heading = (typeof headings)[number];
+/** The purpose decides nothing, and an open question cannot be exact yet. */
+const loose: ReadonlySet<Heading> = new Set<Heading>(['목적', '결정되지 않은 것']);
 interface Chapter extends Section {
     readonly parts: readonly Section[];
 }
@@ -92,7 +102,19 @@ function textsOf(chapter: Section | undefined, complain?: Complain): readonly st
         return readable(text);
     });
 }
-function readBody(chapters: Chapters, feature: Feature, complain: Complain): Body {
+function warnOfWords(chapters: Chapters, warn: Complain): void {
+    for (const [heading, { lines, parts }] of chapters) {
+        if (loose.has(heading)) continue;
+        for (const section of [{ lines }, ...parts]) {
+            const { rows, rest } = splitTables(section.lines);
+            const title = 'text' in section ? [section] : [];
+            // Quoted text may be wrapped, so entries are read as a whole.
+            for (const line of [...title, ...entriesOf(rest), ...rows])
+                for (const message of vagueWords(line)) warn(line.number, message);
+        }
+    }
+}
+function readBody(chapters: Chapters, feature: Feature, complain: Complain, warn: Complain): Body {
     const criteria = chapters.get('인수 조건');
     const fields = chapters.get('입력 규칙');
     const probes = chapters.get('QA 확인 항목');
@@ -107,8 +129,9 @@ function readBody(chapters: Chapters, feature: Feature, complain: Complain): Bod
         complain(number, '인수 조건은 ‘### ID 제목’ 아래에 적으세요.');
     return {
         purpose,
+        exclusions: textsOf(chapters.get('범위 밖'), complain),
         preconditions: textsOf(chapters.get('선행 조건'), complain),
-        criteria: criteria?.parts.map((part) => readCriterion(part, feature, complain)) ?? [],
+        criteria: criteria?.parts.map((part) => readCriterion(part, feature, complain, warn)) ?? [],
         fields: fields ? readFieldRules(fields, complain) : [],
         probes: probes ? readProbes(probes, feature, complain) : [],
         unknowns: textsOf(chapters.get('결정되지 않은 것')),
@@ -121,30 +144,37 @@ function complete(file: string, front: Front, body: Body): Draft['spec'] {
     return { id, title, status, file, route, roles, code, ...body };
 }
 
+/** Collects messages about one document. */
+function collector(file: string): { readonly found: SpecProblem[]; readonly add: Complain } {
+    const found: SpecProblem[] = [];
+    return { found, add: (line, message) => found.push({ file, line, message }) };
+}
+
 export function readSpec(file: string, source: string): Draft {
-    const problems: SpecProblem[] = [];
-    const complain: Complain = (line, message) => {
-        problems.push({ file, line, message });
-    };
+    const { found: problems, add: complain } = collector(file);
+    const { found: warnings, add: warn } = collector(file);
     const lines = splitLines(source);
     const front = readFront(lines, complain);
-    if (!front)
-        return { file, feature: undefined, subjects: [], codeLine: 1, spec: undefined, problems };
+    const notes = { file, problems, warnings };
+    if (!front) return { ...notes, feature: undefined, subjects: [], codeLine: 1, spec: undefined };
     const chapters = new Outline(complain).chapters(
         sectionsOf(readMarkdown(lines, front.end).lines)
     );
     // An unusable address is a mistake of its own and does not make the feature invisible.
-    const body = readBody(chapters, { id: front.id, visible: front.route !== null }, complain);
+    const feature = { id: front.id, visible: front.route !== null };
+    const body = readBody(chapters, feature, complain, warn);
+    warnOfWords(chapters, warn);
     const { criteria, probes } = body;
     const chapter = chapters.get('인수 조건');
     if (front.status === 'ready' && chapter?.parts.length === 0)
         complain(chapter.number, 'ready인 명세에는 인수 조건을 하나 이상 적으세요.');
     return {
-        file,
+        ...notes,
+        // Nobody works on a feature that was removed.
+        warnings: front.status === 'retired' ? [] : warnings,
         feature: front.id === undefined ? undefined : { id: front.id, line: front.lineOf('id') },
         subjects: [...criteria, ...probes].filter(({ id }) => id !== ''),
         codeLine: front.lineOf('code'),
         spec: complete(file, front, body),
-        problems,
     };
 }

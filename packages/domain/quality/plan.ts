@@ -57,6 +57,8 @@ function proved({ tests, ledger }: QaState, spec: Spec, subject: Subject): boole
 function due(state: QaState, spec: Spec, subject: Subject, options: PlanOptions): boolean {
     const { only, all } = options;
     if (!selected([subject.id, spec.id], only)) return false;
+    // One visit ends in one case, so it can neither prove nor refute the others.
+    if ('byCase' in subject && subject.byCase) return false;
     // Trying the bug again answers the same question for less.
     if (state.bugs.some((bug) => bug.status === 'open' && bug.subjectId === subject.id))
         return false;

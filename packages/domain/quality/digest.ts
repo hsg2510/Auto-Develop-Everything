@@ -22,7 +22,9 @@ function statement(subject: Criterion | Probe): unknown {
  * matters are left out, because an earlier result stays true when only those change.
  */
 export function subjectDigest(spec: Spec, subject: Criterion | Probe): string {
-    const { route, roles, fields, preconditions, codeDigest } = spec;
-    const context = { route, roles, fields, preconditions, codeDigest };
+    const { route, roles, fields, exclusions, preconditions, codeDigest } = spec;
+    // Results from before there were exclusions stay valid for a document without any.
+    const left = exclusions.length === 0 ? {} : { exclusions };
+    const context = { route, roles, fields, preconditions, codeDigest, ...left };
     return digestOf([statement(subject), context]).slice(0, 24);
 }

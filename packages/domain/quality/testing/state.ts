@@ -10,6 +10,7 @@ export function criterion(id: string, patch: Partial<Criterion> = {}): Criterion
         expected: ['The entry is in the list'],
         check: 'qa',
         risk: 'normal',
+        byCase: false,
         line: 10,
         ...patch,
     };
@@ -28,6 +29,7 @@ export function spec(id: string, patch: Partial<Spec> = {}): Spec {
         code: ['src/todos.ts'],
         codeDigest: 'a'.repeat(24),
         purpose: 'Remember things to do',
+        exclusions: [],
         preconditions: ['The list can be opened'],
         criteria: [],
         fields: [],
@@ -76,6 +78,7 @@ export function state(patch: Partial<QaState> = {}): QaState {
     return {
         specs: [],
         problems: [],
+        warnings: [],
         tests: [],
         bugs: [],
         ledger: { version: 1, entries: [] },

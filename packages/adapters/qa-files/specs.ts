@@ -10,6 +10,8 @@ import { mapLimited, walk } from './walk.js';
 export interface Documents {
     readonly specs: readonly Spec[];
     readonly problems: readonly SpecProblem[];
+    /** Never keep a document from being used. */
+    readonly warnings: readonly SpecProblem[];
 }
 const folder = 'docs/specs';
 
@@ -43,6 +45,10 @@ function codeProblems(
     return [...wrong, ...lost, ...none];
 }
 
+function byPlace(one: SpecProblem, other: SpecProblem): number {
+    return compare(one.file, other.file) || one.line - other.line;
+}
+
 class Library {
     readonly #digests: CodeDigests;
     constructor(private readonly root: string) {
@@ -52,7 +58,7 @@ class Library {
         return readSpec(file, await readFile(pathsUtil.join(this.root, file), 'utf8'));
     }
     /** Adds the state of the code that the document names. */
-    async finish({ file, spec, codeLine, problems }: Draft): Promise<Documents> {
+    async finish({ file, spec, codeLine, problems }: Draft): Promise<Omit<Documents, 'warnings'>> {
         if (!spec) return { specs: [], problems: [] };
         const { digest, ...state } = await this.#digests.of(spec.code);
         const wrong = codeProblems(spec, state).map((message) => ({
@@ -84,7 +90,8 @@ function isDocument(path: string): boolean {
 /** Reads every feature document. One with a problem is left out, the others still load. */
 export async function loadSpecs(root: string): Promise<Documents> {
     const found = await hasFolder(root);
-    if (found !== true) return { specs: [], problems: found === false ? [] : [found] };
+    if (found !== true)
+        return { specs: [], problems: found === false ? [] : [found], warnings: [] };
     const files = await walk(root, folder, {
         folder: (path) => !pathsUtil.posix.basename(path).startsWith('_'),
         file: isDocument,
@@ -102,8 +109,7 @@ export async function loadSpecs(root: string): Promise<Documents> {
     const wrong = new Set(problems.map(({ file }) => file));
     return {
         specs: specs.filter(({ file }) => !wrong.has(file)),
-        problems: problems.toSorted(
-            (one, other) => compare(one.file, other.file) || one.line - other.line
-        ),
+        problems: problems.toSorted(byPlace),
+        warnings: drafts.flatMap((draft) => draft.warnings).toSorted(byPlace),
     };
 }

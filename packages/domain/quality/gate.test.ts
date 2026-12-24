@@ -31,6 +31,7 @@ it('is ready when tests, QA and bugs leave nothing open', () => {
     expect(gate).toEqual({
         ready: true,
         blockers: [],
+        warnings: [],
         counts: {
             specs: 3,
             drafts: 1,
@@ -77,6 +78,11 @@ it('QA-CHECK-01 lists everything that is left, grouped by kind', () => {
     expect(gate.blockers[0]?.message).toBe('12번째 줄: 검증 항목이 없습니다.');
     expect(gate.counts).toMatchObject({ openBugs: 2, closedBugs: 2, tested: 0, verified: 0 });
     expect(gateSchema.parse(gate)).toEqual(gate);
+});
+
+it('shows warnings without waiting for them', () => {
+    const warnings = [{ file: 'docs/specs/todo.md', line: 12, message: '모호한 표현' }];
+    expect(evaluateGate(state({ warnings }))).toMatchObject({ ready: true, warnings });
 });
 
 it('says when only a test of another level exists', () => {

@@ -1,6 +1,7 @@
 import type { FieldRule } from '@ade/contracts';
 import type { Complain } from './front.js';
-import { readable, type Section } from './markdown.js';
+import type { Section } from './markdown.js';
+import { readTable } from './table.js';
 import { short } from './text.js';
 
 const columns = ['입력', '종류', '필수', '허용', '거부할 때'];
@@ -10,13 +11,6 @@ const answers: ReadonlyMap<string, boolean> = new Map([
     ['아니오', false],
 ]);
 
-function cellsOf(row: string): readonly string[] {
-    const inner = row
-        .trim()
-        .replace(/^\|/u, '')
-        .replace(/(?<!\\)\|$/u, '');
-    return inner.split(/(?<!\\)\|/u).map((cell) => readable(cell.replaceAll(String.raw`\|`, '|')));
-}
 function readRow(cells: readonly string[], line: number, complain: Complain): readonly FieldRule[] {
     const [name = '', kind = '', answer = '', accepts = '', rejects = ''] = cells;
     if (cells.length !== columns.length) {
@@ -33,12 +27,14 @@ export function readFieldRules(
     { lines, number }: Section,
     complain: Complain
 ): readonly FieldRule[] {
-    const [head, rule, ...rows] = lines.filter(({ text }) => text.trim() !== '');
-    const named = head !== undefined && cellsOf(head.text).join('|') === columns.join('|');
-    const ruled = rule !== undefined && cellsOf(rule.text).every((cell) => /^:?-+:?$/u.test(cell));
-    if (!named || !ruled) {
-        complain(head?.number ?? number, `입력 규칙은 열이 ${columns.join(', ')}인 표로 적으세요.`);
+    const table = readTable(lines);
+    if (table?.head.join('|') !== columns.join('|')) {
+        const first = lines.find(({ text }) => text.trim() !== '');
+        complain(
+            first?.number ?? number,
+            `입력 규칙은 열이 ${columns.join(', ')}인 표로 적으세요.`
+        );
         return [];
     }
-    return rows.flatMap((row) => readRow(cellsOf(row.text), row.number, complain));
+    return table.rows.flatMap((row) => readRow(row.cells, row.number, complain));
 }

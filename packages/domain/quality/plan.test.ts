@@ -1,6 +1,13 @@
 import { expect, it } from 'vitest';
 import type { Bug } from '@ade/contracts';
-import { planCharters, planRetests, testsNaming, type PlanOptions, type QaState } from './index.js';
+import {
+    evaluateGate,
+    planCharters,
+    planRetests,
+    testsNaming,
+    type PlanOptions,
+    type QaState,
+} from './index.js';
 import { bug, criterion, ledgerOf, probe, spec, state, testCase } from './testing/state.js';
 
 const everything: PlanOptions = { only: [], all: false };
@@ -192,4 +199,13 @@ it('refuses a selection that matches nothing', () => {
         expect(plan(value, { only: ['TODO-01'], all: false })).toEqual([]);
         expect(() => plan(value, { only: ['GONE', 'GONE-01'], all: false })).not.toThrow();
     }
+});
+
+it('QA-RUN-21 leaves a decision table to the tests, even when everything is repeated', () => {
+    const cases = criterion('TODO-01', { check: 'unit', byCase: true });
+    const value = state({ specs: [spec('TODO', { criteria: [cases, criterion('TODO-02')] })] });
+    for (const options of [{}, { all: true }, { only: ['TODO'] }])
+        expect(planned(value, options)).toEqual(['TODO-02']);
+    expect(planned(value, { only: ['TODO-01'] })).toEqual([]);
+    expect(evaluateGate(value).blockers[0]).toMatchObject({ kind: 'missing-test', id: 'TODO-01' });
 });
