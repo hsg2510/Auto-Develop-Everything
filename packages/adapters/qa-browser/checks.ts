@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import type { QaCheck } from '@ade/contracts';
+import type { QaCheck, QaTarget } from '@ade/contracts';
 import type { Passage } from './page-kit.js';
-import { find, PATIENCE, stateOf } from './targets.js';
+import { contentOf, find, PATIENCE, stateOf } from './targets.js';
 import { occurrences, passageOf, sameText, solid, whole } from './text.js';
 import type { VisitSession } from './visit.js';
 
@@ -87,36 +87,48 @@ function valueProbe(visit: VisitSession, target: ControlCheck['target'], value: 
     };
 }
 
+function sameProbe(visit: VisitSession, target: QaTarget): Probe {
+    return {
+        early: true,
+        condition: async () => visit.memory.matches(target, await contentOf(visit.page, target)),
+    };
+}
+
+type PartCheck = Extract<QaCheck, { target: QaTarget }>;
+function partProbe(visit: VisitSession, check: PartCheck): Probe | undefined {
+    const { words } = visit;
+    const target = words.target(check.target);
+    if (!target) return undefined;
+    switch (check.kind) {
+        case 'control': {
+            return controlProbe(visit, target, check.state);
+        }
+        case 'same': {
+            return sameProbe(visit, target);
+        }
+        case 'value': {
+            const value = words.fill(check.value);
+            return value === undefined ? undefined : valueProbe(visit, target, value);
+        }
+    }
+}
 /** Undefined when a text needs an account that the role does not have. */
 function probeOf(
     visit: VisitSession,
     check: Exclude<QaCheck, { kind: 'clean' }>
 ): Probe | undefined {
+    if ('target' in check) return partProbe(visit, check);
     const { words } = visit;
-    switch (check.kind) {
-        case 'text':
-        case 'count': {
-            const text = words.fill(check.text);
-            if (text === undefined) return undefined;
-            return check.kind === 'text'
-                ? textProbe(visit, text, check.present)
-                : countProbe(visit, text, check.count);
-        }
-        case 'control': {
-            const target = words.target(check.target);
-            return target && controlProbe(visit, target, check.state);
-        }
-        case 'value': {
-            const target = words.target(check.target);
-            const value = words.fill(check.value);
-            return target && value !== undefined ? valueProbe(visit, target, value) : undefined;
-        }
-        case 'address': {
-            const path = words.fill(check.path, encodeURIComponent);
-            if (path === undefined) return undefined;
-            return { early: false, condition: () => Promise.resolve(visit.shows(path)) };
-        }
+    if (check.kind === 'address') {
+        const path = words.fill(check.path, encodeURIComponent);
+        if (path === undefined) return undefined;
+        return { early: false, condition: () => Promise.resolve(visit.shows(path)) };
     }
+    const text = words.fill(check.text);
+    if (text === undefined) return undefined;
+    return check.kind === 'text'
+        ? textProbe(visit, text, check.present)
+        : countProbe(visit, text, check.count);
 }
 
 /** Waits a short time for the condition. A page in transition simply does not hold it yet. */

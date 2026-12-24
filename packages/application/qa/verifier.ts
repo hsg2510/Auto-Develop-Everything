@@ -1,13 +1,13 @@
 import type { Charter, QaConclusion, QaOutcome, Spec } from '@ade/contracts';
 import type { QaAdvisorPort } from '@ade/ports';
-import { signalFindings, type Finding } from '@ade/quality';
+import { causeOf, signalFindings, type Finding } from '@ade/quality';
 import { AdvisorUnavailable } from './advisor.js';
 import type { Desk } from './desk.js';
 import { outlineOf, type Investigated } from './investigator.js';
-import type { Replay, Replayer } from './replay.js';
+import { Reducer, type Reduced } from './reducer.js';
+import type { Replayer, Reproduced } from './replay.js';
 import { reasonOf } from './wording.js';
 
-type Reproduced = Extract<Replay, { status: 'reproduced' }>;
 /** Either a stored bug, or the reason why the failure is no more than a suspicion. */
 type Confirmation = { readonly bugId: string } | { readonly doubt: string };
 
@@ -34,11 +34,14 @@ function claimed(
 
 /** Turns what one visit saw into an outcome. Only a repeated failure becomes a bug. */
 export class Verifier {
+    readonly #reducer: Reducer;
     constructor(
         private readonly replayer: Replayer,
         private readonly advisor: QaAdvisorPort,
         private readonly desk: Desk
-    ) {}
+    ) {
+        this.#reducer = new Reducer(replayer);
+    }
     /** Whether the result rests on a failure that has been seen only once. */
     doubtful({ judgement, signals }: Investigated): boolean {
         return judgement.kind === 'failed' || signals.some((s) => s.kind !== 'write-blocked');
@@ -77,14 +80,22 @@ export class Verifier {
     async #confirm(finding: Finding, spec: Spec, signal: AbortSignal): Promise<Confirmation> {
         const { charter, steps, check, actual } = finding;
         const { start, role } = charter;
-        const replay = await this.replayer.replay({ start, role, steps, check });
+        const cause = causeOf(finding);
+        const scene = { start, role, steps, check };
+        const replay = await this.replayer.replay({ ...scene, cause });
         if (replay.status === 'held')
             return { doubt: `다시 해 보니 나타나지 않았습니다: ${actual}` };
         if (replay.status === 'broken')
             return { doubt: `같은 절차를 다시 할 수 없었습니다. ${reasonOf(replay.reason)}` };
         const objection = await this.#objection(finding, spec, { replay, signal });
         if (objection !== undefined) return { doubt: objection };
-        const bug = await this.desk.report(finding, replay.capture);
+        const shown: Reduced = cause
+            ? await this.#reducer.reduce({ ...scene, cause }, replay, signal)
+            : { steps, replay };
+        const bug = await this.desk.report(
+            { ...finding, steps: shown.steps },
+            shown.replay.capture
+        );
         return { bugId: bug.id };
     }
     /** An error of the service needs no document to be wrong. */
@@ -95,7 +106,16 @@ export class Verifier {
     ): Promise<string | undefined> {
         if (finding.oracle !== 'spec') return undefined;
         const { charter, steps, check, expected, actual } = finding;
-        const claim = { charter, steps, check, expected, actual, page: replay.page };
+        const { page, remembered } = replay;
+        const claim = {
+            charter,
+            steps,
+            check,
+            expected,
+            actual,
+            page,
+            ...(remembered === undefined ? {} : { remembered }),
+        };
         try {
             const review = await this.advisor.review({ ...claim, spec: outlineOf(spec) }, signal);
             return review.supported

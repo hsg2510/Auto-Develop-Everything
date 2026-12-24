@@ -83,6 +83,9 @@ function sayUse(step: Use): string {
         case 'select': {
             return `${named(target)}에서 ‘${plain(step.option)}’ 항목을 고른다`;
         }
+        case 'remember': {
+            return `${named(target)}의 내용을 기억해 둔다`;
+        }
     }
 }
 /** One step as a person would say it. */
@@ -119,6 +122,8 @@ const states: Readonly<Record<Extract<QaCheck, { kind: 'control' }>['state'], st
 function sayControl(check: Extract<QaCheck, { target: QaTarget }>): string {
     const { target } = check;
     const subject = withParticle(named(target), '이', '가');
+    if (check.kind === 'same')
+        return `${named(target)}의 글자, 순서, 입력값, 선택 상태가 기억해 둔 내용과 같다`;
     if (check.kind === 'control') return `${subject} ${states[check.state]}`;
     if (check.value === '') return `${subject} 비어 있다`;
     return `${named(target)}의 값이 ‘${plain(check.value)}’와 같다`;

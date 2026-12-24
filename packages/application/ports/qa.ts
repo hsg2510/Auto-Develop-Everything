@@ -27,7 +27,11 @@ export interface QaVisit {
     readonly role: string;
 }
 export type QaStepResult =
-    | { readonly status: 'done' }
+    | {
+          readonly status: 'done';
+          /** What a `remember` step has seen, for a model that cannot look back. */
+          readonly content?: string;
+      }
     | {
           readonly status: 'failed';
           readonly reason:
@@ -83,6 +87,8 @@ export interface QaClaim {
     readonly expected: string;
     readonly actual: string;
     readonly page: QaPage;
+    /** What the target of a `same` check showed before. The page shows what it became. */
+    readonly remembered?: string;
 }
 /** Proposes steps and conclusions. Rejects when the provider cannot answer. */
 export interface QaAdvisorPort {

@@ -88,6 +88,12 @@ async function surroundings(
 export async function stateOf(control: Control): Promise<ControlState | undefined> {
     return control.evaluate((node) => globalThis.window.__adeQa?.state(node));
 }
+/** Undefined unless the target means exactly one visible part of the page. */
+export async function contentOf(page: Page, target: QaTarget): Promise<string | undefined> {
+    const [part, ...others] = await find(page, target);
+    if (!part || others.length > 0) return undefined;
+    return part.evaluate((node) => globalThis.window.__adeQa?.content(node));
+}
 
 /** Waits for exactly one visible control that can be used. */
 export async function locate(

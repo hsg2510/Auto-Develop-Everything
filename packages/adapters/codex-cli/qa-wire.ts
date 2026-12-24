@@ -20,6 +20,7 @@ const wireStepSchema = z.strictObject({
         'select',
         'press',
         'resize',
+        'remember',
     ]),
     ...target,
     value: optionalText,
@@ -29,7 +30,7 @@ const wireStepSchema = z.strictObject({
 });
 type WireStep = z.infer<typeof wireStepSchema>;
 const wireCheckSchema = z.strictObject({
-    kind: z.enum(['text', 'count', 'control', 'value', 'address', 'clean']),
+    kind: z.enum(['text', 'count', 'control', 'value', 'same', 'address', 'clean']),
     ...target,
     text: optionalText,
     present: z.boolean().nullable(),
@@ -82,7 +83,8 @@ function stepOf(wire: WireStep): unknown {
         }
         case 'click':
         case 'double-click':
-        case 'hover': {
+        case 'hover':
+        case 'remember': {
             return { kind, target: targetOf(wire) };
         }
         case 'fill': {
@@ -113,6 +115,9 @@ function checkOf(wire: WireCheck): unknown {
         }
         case 'value': {
             return { kind, target: targetOf(wire), value: wire.value };
+        }
+        case 'same': {
+            return { kind, target: targetOf(wire) };
         }
         case 'address': {
             return { kind, path: wire.path };

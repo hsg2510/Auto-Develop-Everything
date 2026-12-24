@@ -9,6 +9,8 @@ export interface Mistakes {
     repeats?: boolean;
     /** Answers a deletion with an error. */
     crashes?: boolean;
+    /** Returns the stored entries in another order than they were added. */
+    reorders?: boolean;
 }
 export interface TodoApp {
     readonly url: string;
@@ -71,7 +73,8 @@ export async function startTodo(mistakes: Mistakes = {}): Promise<TodoApp> {
             if (at !== -1 && mistakes.crashes !== true) entries.splice(at, 1);
             response.writeHead(mistakes.crashes === true ? 500 : 204).end();
         } else if (url === '/api/todos') {
-            response.writeHead(200, json).end(JSON.stringify(entries));
+            const all = mistakes.reorders === true ? entries.toReversed() : entries;
+            response.writeHead(200, json).end(JSON.stringify(all));
         } else if (url === '/todos') {
             const html = { 'content-type': 'text/html;charset=utf-8' };
             response.writeHead(200, html).end(page(mistakes.repeats === true));

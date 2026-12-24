@@ -24,6 +24,8 @@ export interface Finding {
     readonly testReason: string;
 }
 type ErrorOracle = Exclude<Bug['oracle'], 'spec'>;
+/** An error by which the browser recognizes the failure when it comes back. */
+export type Cause = QaSignal & { readonly kind: ErrorOracle };
 
 const uuid = /(?<![a-z\d])[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}(?![a-z\d])/giu;
 // Without a digit it may be an ordinary word, such as `facade`.
@@ -35,6 +37,17 @@ function errorKey(oracle: ErrorOracle, detail: string): readonly string[] {
         .replaceAll(hexadecimal, '#')
         .replaceAll(/\d+/gu, '#');
     return [oracle, stable];
+}
+/** Undefined for a difference from the document, which its check alone describes. */
+export function causeOf({ oracle, actual }: Pick<Finding, 'oracle' | 'actual'>): Cause | undefined {
+    return oracle === 'spec' ? undefined : { kind: oracle, detail: actual };
+}
+/** Whether the browser noticed this error again and not merely another one of its kind. */
+export function comesBack({ kind, detail }: Cause, signals: readonly QaSignal[]): boolean {
+    const wanted = JSON.stringify(errorKey(kind, detail));
+    return signals.some(
+        (signal) => signal.kind === kind && JSON.stringify(errorKey(kind, signal.detail)) === wanted
+    );
 }
 /**
  * The same failure has the same ID in every run. An error belongs to the feature instead of the

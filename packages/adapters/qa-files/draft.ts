@@ -33,7 +33,7 @@ function locator({ role, name, inside }: QaTarget): string {
             : `page.getByRole(${quoted(role)}, { name: ${literal(name)}, exact: true })`;
     return inside === undefined ? control : `inside(${literal(inside)}, ${control})`;
 }
-type Use = Extract<QaStep, { target: QaTarget }>;
+type Use = Exclude<Extract<QaStep, { target: QaTarget }>, { kind: 'remember' }>;
 function useOf(step: Use): string {
     switch (step.kind) {
         case 'click':
@@ -51,7 +51,7 @@ function useOf(step: Use): string {
         }
     }
 }
-function moveOf(step: Exclude<QaStep, Use>): string {
+function moveOf(step: Exclude<QaStep, { target: QaTarget }>): string {
     switch (step.kind) {
         case 'open': {
             return `goto(${literal(step.path)})`;
@@ -71,10 +71,26 @@ function moveOf(step: Exclude<QaStep, Use>): string {
         }
     }
 }
-function writeStep(step: QaStep): string {
-    return 'target' in step
-        ? `await ${locator(step.target)}.${useOf(step)};`
-        : `await page.${moveOf(step)};`;
+function snapshot(target: QaTarget): string {
+    return `${locator(target)}.ariaSnapshot()`;
+}
+/** A part that the check does not compare needs no line. */
+function writeMemory(target: QaTarget, check: QaCheck): readonly string[] {
+    if (check.kind !== 'same' || locator(check.target) !== locator(target)) return [];
+    return [
+        '// 앞 조작의 결과가 화면에 모두 나타난 뒤의 모습을 기억한다.',
+        '// 동시에 실행하는 다른 테스트가 이 데이터를 바꾸지 않아야 한다.',
+        'await page.waitForTimeout(1000);',
+        `before = await ${snapshot(target)};`,
+    ];
+}
+function writeStep(step: QaStep, check: QaCheck): readonly string[] {
+    if (step.kind === 'remember') return writeMemory(step.target, check);
+    return [
+        'target' in step
+            ? `await ${locator(step.target)}.${useOf(step)};`
+            : `await page.${moveOf(step)};`,
+    ];
 }
 
 const states: Readonly<Record<Extract<QaCheck, { kind: 'control' }>['state'], string>> = {
@@ -89,6 +105,8 @@ function visible(text: string): string {
     return `page.getByText(${literal(text)}).filter({ visible: true })`;
 }
 function controlCheck(check: Extract<QaCheck, { target: QaTarget }>): string {
+    if (check.kind === 'same')
+        return `await expect.poll(() => ${snapshot(check.target)}).toBe(before);`;
     const state =
         check.kind === 'value' ? `toHaveValue(${literal(check.value)})` : states[check.state];
     return `await expect(${locator(check.target)}).${state};`;
@@ -183,6 +201,7 @@ function prepare(bug: Bug): readonly string[] {
     if (texts.includes('{{account.secret}}'))
         lines.push(`const accountSecret = ${account('SECRET', role)};`);
     if (needsInside(bug)) lines.push(...insideHelper());
+    if (check.kind === 'same') lines.push("let before = '';");
     if (check.kind === 'clean')
         lines.push('const errors: string[] = [];', ...listeners[check.signal]);
     return lines;
@@ -194,7 +213,7 @@ export function draftTest(bug: Bug): string {
         `// 기대: ${oneLine(bug.expected)}`,
         ...prepare(bug),
         `await page.goto(${literal(bug.start)});`,
-        ...bug.steps.map((step) => writeStep(step)),
+        ...bug.steps.flatMap((step) => writeStep(step, bug.check)),
         ...writeCheck(bug.check),
     ];
     const names = needsInside(bug) ? 'expect, test, type Locator' : 'expect, test';

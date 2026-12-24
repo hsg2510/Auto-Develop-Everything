@@ -59,6 +59,10 @@ const checks: readonly [QaCheck, string][] = [
     [control('unchecked'), `await expect(${byButton}).not.toBeChecked();`],
     [{ kind: 'value', target: field, value: 'x' }, `await expect(${byField}).toHaveValue('x');`],
     [
+        { kind: 'same', target: inside },
+        `await expect.poll(() => inside(\`우유 \${unique}\`, ${byButton}).ariaSnapshot()).toBe(before);`,
+    ],
+    [
         { kind: 'address', path: '/#/runs' },
         `await expect(page).toHaveURL((url) => url.pathname + url.hash === '/#/runs');`,
     ],
@@ -94,6 +98,10 @@ function names(changes: Partial<Bug>): readonly string[] {
         .map((line) => line.replace(/ => \{$|;$/u, ''));
 }
 
+function remember(target: QaTarget): QaStep {
+    return { kind: 'remember', target };
+}
+
 describe('drafted tests', () => {
     it('repeats a bug from the start screen and states what must hold', () => {
         expect(draftTest(bug)).toBe(
@@ -117,6 +125,15 @@ describe('drafted tests', () => {
     });
     it.each(checks)('writes the check %j', (check, line) => {
         expect(linesOf({ check })).toContain(line);
+    });
+    it('QA-RUN-14 remembers only what the check compares', () => {
+        const changes = { steps: [remember(field), remember(button), { kind: 'reload' } as const] };
+        const lines = linesOf({ ...changes, check: { kind: 'same', target: button } });
+        const at = lines.indexOf(`before = await ${byButton}.ariaSnapshot();`);
+        expect(lines.indexOf(`let before = '';`)).toBeLessThan(at);
+        expect(at).toBeLessThan(lines.indexOf('await page.reload();'));
+        expect(lines.filter((line) => line.startsWith('before ='))).toHaveLength(1);
+        expect(linesOf(changes).join('\n')).not.toContain('before');
     });
     it('declares only what the test uses', () => {
         expect(names({})).toEqual([]);

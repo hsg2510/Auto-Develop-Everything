@@ -36,6 +36,7 @@ function node(args: readonly string[], cwd: string): Promise<Ended> {
 
 const title = { role: 'textbox', name: '제목' };
 const add = { role: 'button', name: '추가' };
+const list = { role: 'list', name: '할 일 목록' };
 const long = '가'.repeat(80) + ' {{unique}}';
 /** What a careful tester would do for each item of the template that no test proves. */
 const work: Readonly<Record<string, { steps: QaStep[]; check: QaCheck }>> = {
@@ -62,7 +63,27 @@ const work: Readonly<Record<string, { steps: QaStep[]; check: QaCheck }>> = {
         ],
         check: { kind: 'text', text: long, present: true },
     },
+    'TODO-ADD-04': {
+        steps: [
+            { kind: 'fill', target: title, value: '파 {{unique}}' },
+            { kind: 'click', target: add },
+            { kind: 'fill', target: title, value: '무 {{unique}}' },
+            { kind: 'click', target: add },
+            { kind: 'remember', target: list },
+            { kind: 'reload' },
+        ],
+        check: { kind: 'same', target: list },
+    },
 };
+/** No single text can show that an order was kept. */
+const kept = `### TODO-ADD-04 새로고침해도 목록의 순서가 그대로다
+
+- 검증: qa
+- 전제: 할 일을 두 개 추가했다.
+- 조작: 화면을 새로고침한다.
+- 기대: ‘할 일 목록’의 내용과 순서가 새로고침하기 전과 같다.
+
+`;
 /** Claims a failure only after a claimed success was refused, as a model would. */
 const tester: QaAdvisorPort = {
     next({ charter, history, objection }) {
@@ -96,11 +117,13 @@ async function createProject(folder: string, url: string): Promise<void> {
     const files = {
         // Playwright empties `test-results` beside the nearest one, which must not be ours.
         'package.json': '{ "type": "module" }\n',
-        'docs/specs/todo-add.md': text.replace('status: draft', 'status: ready'),
+        'docs/specs/todo-add.md': text
+            .replace('status: draft', 'status: ready')
+            .replace('## 입력 규칙', kept + '## 입력 규칙'),
         'src/todos/add.ts': 'export {};\n',
         'src/todos/add.test.ts': `import { it } from 'vitest';\nit('TODO-ADD-02 공백뿐인 제목은 거부한다', () => {});\n`,
         'tests/add.spec.ts': `import { test } from '@playwright/test';\ntest('TODO-ADD-01 추가하면 보인다', () => {});\n`,
-        'playwright.config.ts': `export default { testDir: 'tests', use: { baseURL: '${new URL(url).origin}' } };\n`,
+        'playwright.config.ts': `export default { testDir: 'tests', workers: 1, use: { baseURL: '${new URL(url).origin}' } };\n`,
     };
     await Promise.all(Object.entries(files).map(([name, data]) => writeFile(at(name), data)));
 }
@@ -117,7 +140,7 @@ async function adoptDrafts(folder: string, bugFiles: readonly string[]): Promise
 
 test('QA-RUN-09 QA-CHECK-04 a bug that QA finds becomes a failing test, gets fixed, and closes', async ({}, info) => {
     const folder = info.outputPath('project');
-    await using app = await disposable({ forgets: true, repeats: true });
+    await using app = await disposable({ forgets: true, repeats: true, reorders: true });
     await createProject(folder, app.url);
     const agent = createQaAgent({ root: info.outputPath('data'), advisor: tester });
     const check = () => node([cli, 'qa', 'check', '--project', folder], root);
@@ -135,20 +158,21 @@ test('QA-RUN-09 QA-CHECK-04 a bug that QA finds becomes a failing test, gets fix
         const first = await run();
         expect(first.outcomes.map(({ id, result }) => [id, result]).toSorted()).toEqual([
             ['TODO-ADD-03', 'bug'],
+            ['TODO-ADD-04', 'bug'],
             ['TODO-ADD-Q01', 'bug'],
             ['TODO-ADD-Q02', 'passed'],
         ]);
-        expect(first.bugs.map(({ status }) => status)).toEqual(['open', 'open']);
+        expect(first.bugs.map(({ status }) => status)).toEqual(['open', 'open', 'open']);
 
         await adoptDrafts(folder, first.bugFiles);
         const failing = await suite();
-        expect(failing.stdout).toMatch(/2 failed/u);
-        Object.assign(app.mistakes, { forgets: false, repeats: false });
+        expect(failing.stdout).toMatch(/3 failed/u);
+        Object.assign(app.mistakes, { forgets: false, repeats: false, reorders: false });
         const passing = await suite();
-        expect(passing.stdout).toMatch(/3 passed/u);
+        expect(passing.stdout).toMatch(/4 passed/u);
 
         const second = await run();
-        expect(second.bugs.map(({ status }) => status)).toEqual(['closed', 'closed']);
+        expect(second.bugs.map(({ status }) => status)).toEqual(['closed', 'closed', 'closed']);
         expect(second.gate).toMatchObject({ ready: true, blockers: [] });
         const after = await check();
         expect(after).toMatchObject({ code: 0 });

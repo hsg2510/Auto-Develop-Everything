@@ -113,6 +113,8 @@ export const qaStepSchema = z.discriminatedUnion('kind', [
         })
         .readonly(),
     z.strictObject({ kind: z.literal('resize'), screen: z.enum(['phone', 'desktop']) }).readonly(),
+    // Changes nothing. A later `same` check compares with what this part of the page shows now.
+    z.strictObject({ kind: z.literal('remember'), target: qaTargetSchema }).readonly(),
 ]);
 export type QaStep = z.infer<typeof qaStepSchema>;
 /** A condition that must hold after the steps. Code decides whether it does, never a model. */
@@ -127,6 +129,8 @@ export const qaCheckSchema = z.discriminatedUnion('kind', [
         })
         .readonly(),
     z.strictObject({ kind: z.literal('value'), target: qaTargetSchema, value: text }).readonly(),
+    // Shows the same texts, values and choices in the same order as when it was remembered.
+    z.strictObject({ kind: z.literal('same'), target: qaTargetSchema }).readonly(),
     z.strictObject({ kind: z.literal('address'), path: screenPathSchema }).readonly(),
     // No error of this kind since the visit began.
     z

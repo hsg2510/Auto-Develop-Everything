@@ -2,13 +2,15 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { QaStep, QaTarget } from '@ade/contracts';
 import type { QaStepResult } from '@ade/ports';
 import type { ControlState } from './page-kit.js';
-import { find, locate, PATIENCE, type Control, type FailureReason } from './targets.js';
+import { contentOf, find, locate, PATIENCE, type Control, type FailureReason } from './targets.js';
 import type { VisitSession } from './visit.js';
 
-type Operation = Extract<QaStep, { target: QaTarget }>;
+type Operation = Exclude<Extract<QaStep, { target: QaTarget }>, { kind: 'remember' }>;
 /** `detached`: the page has replaced the control in the meantime, and nothing was done. */
 type Problem = FailureReason | 'detached' | undefined;
 const LIMIT = { timeout: PATIENCE };
+// Enough to recognize a list or a form without filling the history of a model.
+const LONGEST_CONTENT = 1000;
 
 function failed(reason: FailureReason): QaStepResult {
     return { status: 'failed', reason };
@@ -133,8 +135,31 @@ function filled(step: Operation, { words }: VisitSession): Operation | undefined
     const option = words.fill(step.option);
     return option === undefined ? undefined : { ...step, target, option };
 }
+/** Looks at a part of the page for a later comparison and tells what it shows. */
+async function remember(visit: VisitSession, wanted: QaTarget): Promise<QaStepResult> {
+    const target = visit.words.target(wanted);
+    if (!target) return failed('account-missing');
+    const located = await locate(visit.page, target, () => true);
+    if (located.status === 'failed') return located;
+    const content = await contentOf(visit.page, target);
+    if (content === undefined) return failed('target-missing');
+    visit.memory.keep(target, content);
+    const shown = visit.words.hide(content);
+    const cut = shown.length > LONGEST_CONTENT;
+    return {
+        status: 'done',
+        content: cut ? shown.slice(0, LONGEST_CONTENT).toWellFormed() + '…' : shown,
+    };
+}
+async function use(visit: VisitSession, step: Operation): Promise<QaStepResult> {
+    const operation = filled(step, visit);
+    return operation ? operate(visit, operation) : failed('account-missing');
+}
 export async function perform(visit: VisitSession, step: QaStep): Promise<QaStepResult> {
+    // It only looks, so an answered dialog can still be the subject of the next check.
+    if (step.kind === 'remember') return remember(visit, step.target);
     visit.alerts.begin();
+    if ('target' in step) return use(visit, step);
     switch (step.kind) {
         case 'open': {
             const path = visit.words.fill(step.path, encodeURIComponent);
@@ -152,14 +177,6 @@ export async function perform(visit: VisitSession, step: QaStep): Promise<QaStep
         }
         case 'resize': {
             return visit.resize(step.screen);
-        }
-        case 'click':
-        case 'double-click':
-        case 'hover':
-        case 'fill':
-        case 'select': {
-            const operation = filled(step, visit);
-            return operation ? operate(visit, operation) : failed('account-missing');
         }
     }
 }

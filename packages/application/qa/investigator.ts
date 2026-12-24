@@ -9,7 +9,7 @@ import type {
     Spec,
 } from '@ade/contracts';
 import type { QaAdvisorPort, QaBrowserPort, QaPast, QaTurn } from '@ade/ports';
-import { judge, QaBudget, type Judgement } from '@ade/quality';
+import { judge, QaBudget, unfoundedReason, type Judgement } from '@ade/quality';
 import { isStuck } from './stuck.js';
 import { uniqueToken } from './token.js';
 import { reasonOf } from './wording.js';
@@ -128,6 +128,8 @@ class Visit {
         }
     }
     async #conclude(conclusion: QaConclusion): Promise<Ending | undefined> {
+        this.#objection = unfoundedReason(conclusion, this.charter, this.steps);
+        if (this.#objection !== undefined) return undefined;
         const checks = await this.#measure(conclusion.checks);
         const { signals } = await this.#read();
         const judgement = judge(conclusion, checks, signals);

@@ -110,6 +110,26 @@ export class PageKit {
         };
     }
     /**
+     * Texts, values and choices of a part of the page in their order, one below the other. A
+     * password is left out. So is whether a control is disabled, which often follows from the
+     * last click alone.
+     */
+    content(node: Node): string {
+        if (!(node instanceof Element)) return '';
+        const { raw } = this.text(node);
+        const inputs = 'input:not([type=hidden],[type=password]),select,textarea';
+        const choices = '[aria-checked],[aria-pressed],[aria-selected]';
+        const parts = [node, ...node.querySelectorAll('*')].filter(
+            (el) => el.matches(`${inputs},${choices}`) && this.#visible(el)
+        );
+        const states = parts.map((el) => {
+            const checked = this.#checked(el);
+            if (checked !== undefined) return checked ? '[x]' : '[ ]';
+            return `[${this.#values(el)[0] ?? ''}]`;
+        });
+        return [raw.replaceAll(/[\s\u0001-\u0003]+/gu, ' ').trim(), ...states].join('\n');
+    }
+    /**
      * A drawn box often stands in front of the real input or replaces it. Returns the point
      * where a person would click then.
      */

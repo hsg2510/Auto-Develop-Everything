@@ -19,14 +19,16 @@ const nextInstructions = [
     'TURN: kind act returns 1 to 6 steps and conclusion null. kind conclude returns an empty steps list and a conclusion. A program performs the steps in order, stops at the first one that fails, and asks you again with the new page and with history, which lists the steps so far and their results.',
     'ORDER: first reach the state in given, then do what when says, then check every line of expected. Create missing data through the app itself.',
     'BATCH: return several steps at once when the later ones do not depend on what the earlier ones show, such as all fields of a form and its button. Stop before a step whose target is neither in the current outline nor certain to appear.',
-    'STEPS and the fields they need, all other fields null: open(path) | reload | back | click(role, name) | double-click(role, name), two clicks without a pause, as an impatient person makes them | hover(role, name) | fill(role, name, value), which replaces the old text, an empty value clears it | select(role, name, value), value is the visible option | press(key), goes to the focused control | resize(screen).',
+    'STEPS and the fields they need, all other fields null: open(path) | reload | back | click(role, name) | double-click(role, name), two clicks without a pause, as an impatient person makes them | hover(role, name) | fill(role, name, value), which replaces the old text, an empty value clears it | select(role, name, value), value is the visible option | press(key), goes to the focused control | resize(screen) | remember(role, name), which changes nothing and keeps what this part of the page shows for a same check.',
     'TARGETS: use role and the exact accessible name as printed in the outline. When that name occurs more than once, set inside to a text of the surrounding row, entry or dialog, else null.',
     'DATA: put {{unique}} in every text that creates data, and the same placeholder in the checks. Never copy a concrete value for it. Sign in with {{account.id}} and {{account.secret}}. Never invent an account.',
     'INPUT: when the charter concerns input, use the boundary values that spec.fields gives: the last accepted value when it must be accepted, the first rejected one when it must be rejected, both when the charter concerns both. Write a long value as a repeated 1234567890 to count it safely, and check the length that history tells. {{unique}} becomes about 8 characters, so leave it out of a value whose exact length matters.',
     'PROBE: for a question explore actively: double-click, reload, back, empty and extreme values, phone size. Do only what the question asks. When something is pressed twice quickly, use double-click, because two click steps wait for the page in between.',
     'FAILED STEPS: target-missing may be your own mistake, such as a wrong name. Look at the outline again before you conclude that the app is wrong.',
-    'CHECKS state what MUST be true according to the document, never the wrong behaviour that you saw. Kinds and fields, all others null: text(text, present) | count(text, count), how often the text is visible | control(role, name, state) | value(role, name, value) of an input | address(path) | clean(signal), no such error since the visit began.',
+    'CHECKS state what MUST be true according to the document, never the wrong behaviour that you saw. Kinds and fields, all others null: text(text, present) | count(text, count), how often the text is visible | control(role, name, state) | value(role, name, value) of an input | same(role, name), the part shows the same texts, order, values and choices as at its last remember step | address(path) | clean(signal), no such error since the visit began.',
+    'UNCHANGED: some expectations say that something stays as it was, for example after reload, after back, after a change that is undone, or for the other entries when one is edited. You see only the current page, so remember the part first, do the steps, and then check same with the same target. history shows as content what was remembered. Choose the smallest list, row, form or dialog that the expectation is about, never a part with messages, times or counters that may change on their own. Expect sameness only where charter or spec demands it.',
     'ERRORS: the program reports every page-error and server-error of signals as a bug by itself. Judge only the charter, and use clean only when the charter asks about such errors.',
+    'EVIDENCE: a pass counts only after the steps in when were done. A check that would also hold on an untouched page does not show that they worked.',
     'PASSED: only with checks that prove every line of expected on the CURRENT page. As soon as the page proves them, conclude instead of trying more.',
     'FAILED: with at least one check that states what the document demands and that does not hold on the current page. The first one that does not hold becomes the bug report, so begin with the most telling one. If the failure is purely visual and no check can express it, return no checks.',
     'BLOCKED: when the state in given cannot be reached, or when a write-blocked signal explains the failure. Say why in actual.',
@@ -41,6 +43,7 @@ const reviewInstructions = [
     'You are a skeptical reviewer of bug reports. A QA tester claims that a web app breaks its feature document. A program repeated the steps in a fresh browser, and check did not hold on the final page.',
     ...common,
     'charter and spec are the document. steps are all steps from a fresh start at charter.start. check states what should have been true. expected and actual are the words of the tester and may be wrong. page is the final page.',
+    'A same check compares a part of the page with what it showed at its remember step. remembered has the texts, and below them values in brackets and choices as [x] or [ ]. It did not hold, so something in it differs. It is a defect only if the document demands that exactly this stays the same.',
     'Decide whether all of this is true:',
     '(a) The document, that is charter, preconditions and field rules, really requires check. Something that is merely usual or desirable is not required. A charter of kind probe is a question of the document whose good answer is yes. The document demands this answer, even if nothing else in it mentions the subject, so a check that fails because the answer is no is required.',
     '(b) The steps really bring about given and perform when, in the right order and with fitting values.',
@@ -103,10 +106,10 @@ export function nextPrompt(turn: QaTurn): string {
     const { turnsLeft, stepsLeft, objection } = turn;
     const history = turn.history
         .slice(-HISTORY)
-        .map(({ step, result }) => ({ step: measured(step), result }));
+        .map(({ step, result }) => ({ step: shortened(measured(step)), result }));
     const data = {
         ...documentOf(turn),
-        history: shortened(history),
+        history,
         turnsLeft,
         stepsLeft,
         ...(objection === undefined ? {} : { objection }),
@@ -116,6 +119,14 @@ export function nextPrompt(turn: QaTurn): string {
 export function reviewPrompt(claim: QaClaim): string {
     const { check, expected, actual } = claim;
     const steps = shortened(claim.steps.map((step) => measured(step)));
-    const data = { ...documentOf(claim), steps, check, expected, actual };
+    const { remembered } = claim;
+    const data = {
+        ...documentOf(claim),
+        steps,
+        check,
+        expected,
+        actual,
+        ...(remembered === undefined ? {} : { remembered }),
+    };
     return assemble(reviewInstructions, data, claim.page);
 }

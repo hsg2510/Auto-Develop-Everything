@@ -134,6 +134,10 @@ const steps: [object, QaStep][] = [
         { kind: 'resize', screen: 'phone' },
         { kind: 'resize', screen: 'phone' },
     ],
+    [
+        { kind: 'remember', ...add },
+        { kind: 'remember', target },
+    ],
 ];
 const checks: [object, QaCheck][] = [
     [
@@ -151,6 +155,10 @@ const checks: [object, QaCheck][] = [
     [
         { kind: 'value', ...add, value: '' },
         { kind: 'value', target, value: '' },
+    ],
+    [
+        { kind: 'same', ...add, inside: '우유' },
+        { kind: 'same', target: { ...target, inside: '우유' } },
     ],
     [
         { kind: 'address', path: '/todos' },
@@ -364,4 +372,14 @@ it('reports a timeout, a cancellation and a failing CLI by a bare code', async (
     await expect(task).rejects.toThrow(/^CODEX_CANCELLED$/u);
     pretend('process.exit(1)');
     await expect(new CodexQaAdvisor().next(turn)).rejects.toThrow(/^CODEX_UNAVAILABLE$/u);
+});
+it('QA-RUN-14 shows the models what was remembered', () => {
+    const content = '우유 삭제 계란 삭제 '.repeat(30);
+    const step: QaStep = { kind: 'remember', target: { role: 'list', name: '할 일' } };
+    const history: QaPast[] = [{ step, result: { status: 'done', content } }];
+    expect(sent(nextPrompt({ ...turn, history }))).toMatchObject({ history });
+    expect(sent(reviewPrompt({ ...claim, remembered: content }))).toMatchObject({
+        remembered: content,
+    });
+    expect(sent(reviewPrompt(claim))).not.toHaveProperty('remembered');
 });

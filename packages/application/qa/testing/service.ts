@@ -30,6 +30,11 @@ export const adding: readonly QaStep[] = [
     { kind: 'fill', target: title, value: '우유 {{unique}}' },
     { kind: 'click', target: add },
 ];
+export const list = { role: 'list', name: '할 일 목록' } as const;
+export const reloading: readonly QaStep[] = [
+    { kind: 'remember', target: list },
+    { kind: 'reload' },
+];
 export const listed: QaCheck = { kind: 'text', text: '우유 {{unique}}', present: true };
 
 /** A to-do list in memory. Its entries outlive every browser, like those of a real service. */
@@ -41,7 +46,9 @@ export class FakeService {
     /** Entries that the service silently loses. */
     loses: (visit: number) => boolean = () => false;
     /** What the browser notices when an entry is added. */
-    signal: QaSignal | undefined;
+    signal: ((visit: number) => QaSignal | undefined) | undefined;
+    /** Another entry appears whenever the page is loaded again. */
+    grows: (visit: number) => boolean = () => false;
     /** Adding an entry makes the page answer no more. */
     freezes: (visit: number) => boolean = () => false;
     /** The button has another name in a later version. */
@@ -56,6 +63,7 @@ class FakeBrowser implements QaBrowserPort {
     #number = 0;
     #field = '';
     #frozen = false;
+    #memory: string | undefined;
     readonly #signals: QaSignal[] = [];
     constructor(private readonly service: FakeService) {}
     open(visit: QaVisit): Promise<QaStepResult> {
@@ -66,12 +74,19 @@ class FakeBrowser implements QaBrowserPort {
         return Promise.resolve({ status: 'done' });
     }
     act(step: QaStep): Promise<QaStepResult> {
+        if (step.kind === 'remember') {
+            this.#memory = this.service.entries.join('\n');
+            return Promise.resolve({ status: 'done', content: this.#memory });
+        }
+        if (step.kind === 'reload' && this.service.grows(this.#number))
+            this.service.entries.push('빵');
         if (step.kind === 'fill') this.#field = this.#value(step.value);
         if (step.kind === 'click') {
             if (this.service.renamed)
                 return Promise.resolve({ status: 'failed', reason: 'target-missing' });
             if (!this.service.loses(this.#number)) this.service.entries.push(this.#field);
-            if (this.service.signal) this.#signals.push(this.service.signal);
+            const signal = this.service.signal?.(this.#number);
+            if (signal) this.#signals.push(signal);
             this.#frozen = this.service.freezes(this.#number);
         }
         return Promise.resolve({ status: 'done' });
@@ -86,6 +101,8 @@ class FakeBrowser implements QaBrowserPort {
         if (this.#frozen) return Promise.reject(new Error('page-unavailable'));
         if (check.kind === 'clean')
             return Promise.resolve(!this.#signals.some(({ kind }) => kind === check.signal));
+        if (check.kind === 'same')
+            return Promise.resolve(this.service.entries.join('\n') === this.#memory);
         if (check.kind !== 'text') throw new Error('Not part of this service');
         const present = this.service.entries.includes(this.#value(check.text));
         return Promise.resolve(present === check.present);
@@ -114,12 +131,24 @@ export const conclusion: QaConclusion = {
     testLevel: 'e2e',
     testReason: '화면과 저장이 함께 움직인다',
 };
-/** Adds an entry and then claims what the test wants it to claim. */
-export function adds(claim: Partial<QaConclusion> = {}): (turn: QaTurn) => QaMove {
+/** Does the steps and then claims what the test wants it to claim. */
+export function does(
+    steps: readonly QaStep[],
+    claim: Partial<QaConclusion> = {}
+): (turn: QaTurn) => QaMove {
     return ({ history }) =>
         history.length === 0
-            ? { kind: 'act', steps: [...adding] }
+            ? { kind: 'act', steps: [...steps] }
             : { ...conclusion, ...claim, kind: 'conclude' };
+}
+/** Adds an entry first. */
+export function adds(claim: Partial<QaConclusion> = {}): (turn: QaTurn) => QaMove {
+    return does(adding, claim);
+}
+/** Loads the page again and claims a failure only after a claimed success was refused. */
+export function reloads(turn: QaTurn): QaMove {
+    const verdict = turn.objection === undefined ? 'passed' : 'failed';
+    return does(reloading, { verdict, checks: [{ kind: 'same', target: list }] })(turn);
 }
 export class ScriptedAdvisor implements QaAdvisorPort {
     readonly turns: QaTurn[] = [];

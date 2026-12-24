@@ -11,6 +11,7 @@ import {
     outlineOf,
     signalsOf,
     target,
+    unique,
     visit,
 } from './testing/visits.js';
 
@@ -370,6 +371,51 @@ describe.concurrent('checks', () => {
             control('checked', 'button', 'On'),
             control('visible', 'button', 'Away'),
         ]);
+    });
+
+    const plan = target('form', '계획');
+    const same: QaCheck = { kind: 'same', target: plan };
+    const remember: QaStep = { kind: 'remember', target: plan };
+    const form = `<form aria-label="계획" onsubmit="return false"><ul><li>우유 ${unique}</li><li>빵</li></ul>
+        <input aria-label="메모" value="아침"><input type="password" aria-label="암호" value="hidden-word">
+        <select aria-label="순위"><option>높음</option><option>낮음</option></select>
+        <input type="checkbox" aria-label="완료"><button id="save">저장</button></form><p id="clock">1</p>
+        <button onclick="document.querySelector('ul').append(document.querySelector('li'))">순서</button>
+        <button onclick="save.disabled=true; clock.textContent='2'">밖</button>`;
+
+    it('QA-RUN-14 tells what a part of the page shows, but no password', async () => {
+        const browser = await show(form);
+        const content = '우유 {{unique}} 빵 저장\n[아침]\n[높음]\n[ ]';
+        expect(await browser.act(remember)).toEqual({ status: 'done', content });
+        const long = await show(`<ul aria-label="긴 목록">${'<li>항목</li>'.repeat(500)}</ul>`);
+        const seen = await long.act({ kind: 'remember', target: target('list', '긴 목록') });
+        expect(seen).toMatchObject({ content: expect.stringMatching(/^.{1000}…$/su) as string });
+        expect(await long.holds({ kind: 'same', target: target('list', '긴 목록') })).toBe(true);
+        expect(await browser.act({ kind: 'remember', target: target('list', '없음') })).toEqual(
+            failed('target-missing')
+        );
+    });
+
+    it('QA-RUN-14 notices another order, value or choice and nothing else', async () => {
+        const changes: readonly QaStep[] = [
+            click('button', '순서'),
+            fill('메모', '저녁'),
+            select('순위', '낮음'),
+            click('checkbox', '완료'),
+        ];
+        await Promise.all(
+            changes.map(async (change) => {
+                const browser = await show(form);
+                expect(await browser.holds(same)).toBe(false);
+                await browser.act(remember);
+                expect(await browser.act(click('button', '밖'))).toEqual(done);
+                expect(await browser.holds(same)).toBe(true);
+                expect(await browser.act(change)).toEqual(done);
+                expect(await browser.holds(same)).toBe(false);
+                expect(await browser.act({ kind: 'reload' })).toEqual(done);
+                expect(await browser.holds(same)).toBe(true);
+            })
+        );
     });
 });
 

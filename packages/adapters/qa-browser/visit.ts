@@ -4,6 +4,7 @@ import type { QaStepResult, QaVisit } from '@ade/ports';
 import { owns, publicPath, showsAddress, type Home } from './addresses.js';
 import { Alerts } from './alerts.js';
 import { VisitGuard, type Reachable } from './guard.js';
+import { Memory } from './memory.js';
 import { pageKitScript } from './page-kit.js';
 import type { Placeholders } from './placeholders.js';
 import { SignalLog } from './signals.js';
@@ -49,6 +50,7 @@ export class VisitSession {
     readonly alerts = new Alerts();
     readonly signals: SignalLog;
     readonly guard: VisitGuard;
+    readonly memory = new Memory();
     #screen: keyof typeof screens = 'desktop';
     #shown: Page | undefined;
     #last: string;

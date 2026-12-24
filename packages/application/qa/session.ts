@@ -23,6 +23,11 @@ export interface Interruption {
 }
 type StopReason = QaReport['stopReason'];
 
+/** Whether something did not stay as it was. Any other visit at the same time can cause that. */
+function compared({ judgement }: Investigated): boolean {
+    return judgement.kind === 'failed' && judgement.check.kind === 'same';
+}
+
 /** Retries known bugs, investigates what is due side by side, and confirms failures one by one. */
 export class QaSession {
     readonly #replayer: Replayer;
@@ -122,6 +127,7 @@ export class QaSession {
     }
     async #investigate(signal: AbortSignal): Promise<void> {
         const charters = [...this.#open.values()];
+        const company = this.parts.request.workers > 1 && charters.length > 1;
         await inParallel(charters, this.parts.request.workers, async (charter) => {
             signal.throwIfAborted();
             if (this.parts.advisor.unavailable) return;
@@ -136,8 +142,26 @@ export class QaSession {
         // Visits side by side change shared data. A failure counts only without company.
         for (const found of this.#found.values()) {
             signal.throwIfAborted();
-            const spec = this.#specOf(found.charter);
-            await this.#conclude(found.charter, await this.#verifier.verify(found, spec, signal));
+            const outcome = await this.#settle(found, signal);
+            const disturbed = company && outcome.bugIds.length === 0 && compared(found);
+            const alone = disturbed ? await this.#lookAlone(found.charter, signal) : undefined;
+            await this.#conclude(found.charter, alone ?? outcome);
+        }
+    }
+    #settle(found: Investigated, signal: AbortSignal): Promise<QaOutcome> {
+        return this.#verifier.doubtful(found)
+            ? this.#verifier.verify(found, this.#specOf(found.charter), signal)
+            : this.#verifier.outcome(found);
+    }
+    /** Undefined when the model does not answer, so that the first outcome remains. */
+    async #lookAlone(charter: Charter, signal: AbortSignal): Promise<QaOutcome | undefined> {
+        try {
+            const spec = this.#specOf(charter);
+            const found = await this.#investigator.investigate(charter, spec, signal);
+            return await this.#settle(found, signal);
+        } catch (error) {
+            if (!(error instanceof AdvisorUnavailable)) throw error;
+            return undefined;
         }
     }
     async #look(charter: Charter, signal: AbortSignal): Promise<void> {

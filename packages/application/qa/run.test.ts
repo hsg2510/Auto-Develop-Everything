@@ -1,14 +1,19 @@
 import { beforeEach, expect, it } from 'vitest';
 import { qaReportSchema, qaRequestSchema, type QaReport } from '@ade/contracts';
+import type { QaSignal } from '@ade/contracts';
 import type { QaEvent } from '@ade/ports';
 import { CheckQaHandler, RunQaHandler } from './index.js';
 import {
     adding,
     adds,
     conclusion,
+    does,
     FakeProject,
     FakeService,
+    list,
     listed,
+    reloading,
+    reloads,
     ScriptedAdvisor,
     specOf,
 } from './testing/service.js';
@@ -114,7 +119,7 @@ it('leaves a purely visual complaint to a person', async () => {
 });
 
 it('reports an error of the service although the model saw nothing wrong', async () => {
-    service.signal = { kind: 'page-error', detail: 'x is not a function' };
+    service.signal = () => ({ kind: 'page-error', detail: 'x is not a function' });
     advisor.moves.set('TODO-ADD-01', adds());
     const { outcomes, bugs } = await run();
     expect(outcomes).toMatchObject([{ result: 'bug' }]);
@@ -124,7 +129,7 @@ it('reports an error of the service although the model saw nothing wrong', async
 
 it('does not blame the service for a change that the browser refused to send', async () => {
     service.loses = () => true;
-    service.signal = { kind: 'write-blocked', detail: 'POST api.example.com' };
+    service.signal = () => ({ kind: 'write-blocked', detail: 'POST api.example.com' });
     advisor.moves.set('TODO-ADD-01', adds({ verdict: 'failed' }));
     const { outcomes, bugs } = await run();
     expect(outcomes).toMatchObject([{ result: 'blocked' }]);
@@ -160,10 +165,8 @@ it('investigates again when the recorded steps no longer fit the service', async
     const stuck = await run({ ai: false });
     expect(stuck.outcomes).toMatchObject([{ id, result: 'blocked' }, { result: 'skipped' }]);
     expect(project.bugs.get(id)?.status).toBe('open');
-    advisor.moves.set('TODO-ADD-01', () => ({
-        ...conclusion,
-        checks: [{ kind: 'text', text: '없는 글자', present: false }],
-    }));
+    const checks = [{ kind: 'text', text: '없는 글자', present: false } as const];
+    advisor.moves.set('TODO-ADD-01', does([{ kind: 'reload' }], { checks }));
     const { outcomes } = await run();
     expect(outcomes).toMatchObject([
         { id, result: 'blocked' },
@@ -201,6 +204,117 @@ it('does not call a bug fixed when its steps freeze the page', async () => {
     const { outcomes } = await run({ ai: false, only: [id] });
     expect(outcomes).toMatchObject([{ id, result: 'blocked' }, { result: 'skipped' }]);
     expect(project.bugs.get(id)?.status).toBe('open');
+});
+
+/** Entry number 7 is another one in every visit, but the error stays the same. */
+function broken(visit: number): QaSignal {
+    return { kind: 'page-error', detail: `entry ${String(visit)} is undefined` };
+}
+const wandering = [
+    { kind: 'press', key: 'Tab' },
+    { kind: 'resize', screen: 'phone' },
+    ...adding,
+    { kind: 'reload' },
+    { kind: 'press', key: 'Escape' },
+] as const;
+
+it('QA-RUN-11 leaves only the steps that an error needs', async () => {
+    service.signal = broken;
+    advisor.moves.set('TODO-ADD-01', does([...wandering]));
+    const { bugs } = await run();
+    expect(bugs).toMatchObject([{ oracle: 'page-error', steps: [adding[1]], seen: 1 }]);
+    expect(service.active).toBe(0);
+});
+
+it('QA-RUN-11 keeps all steps when the shorter way does not fail again', async () => {
+    let clicks = 0;
+    service.signal = (visit) => {
+        clicks++;
+        // Once to see it, once to repeat it, and once for the first shorter way.
+        return clicks <= 3 ? broken(visit) : undefined;
+    };
+    advisor.moves.set('TODO-ADD-01', does([...wandering]));
+    const { bugs } = await run();
+    expect(bugs).toMatchObject([{ steps: wandering }]);
+});
+
+it('QA-RUN-11 reports the error although the run stops while it is reduced', async () => {
+    const abort = new AbortController();
+    service.signal = (visit) => {
+        if (visit > 2) abort.abort();
+        return broken(visit);
+    };
+    advisor.moves.set('TODO-ADD-01', does([...wandering]));
+    const { bugs, outcomes, stopReason } = await run({}, abort.signal);
+    expect(stopReason).toBe('Cancelled');
+    expect(bugs).toMatchObject([{ oracle: 'page-error', steps: wandering }]);
+    expect(outcomes).toMatchObject([{ result: 'bug' }]);
+});
+
+it('QA-RUN-11 never shortens the way to a difference from the document', async () => {
+    service.loses = () => true;
+    advisor.moves.set('TODO-ADD-01', does([...wandering], { verdict: 'failed' }));
+    const { bugs } = await run();
+    expect(bugs).toMatchObject([{ oracle: 'spec', steps: wandering }]);
+    expect(service.visits).toHaveLength(2);
+});
+
+it('QA-RUN-12 does not take another error for the one it has seen', async () => {
+    service.signal = (visit) => ({
+        kind: 'page-error',
+        detail: visit === 1 ? 'x is not a function' : 'y is undefined',
+    });
+    advisor.moves.set('TODO-ADD-01', adds());
+    const { outcomes, bugs } = await run();
+    expect(outcomes).toMatchObject([{ result: 'suspected', bugIds: [] }]);
+    expect(bugs).toEqual([]);
+});
+
+it('QA-RUN-13 accepts no pass before the steps of the criterion', async () => {
+    service.entries.push('우유');
+    const checks = [{ kind: 'text', text: '우유', present: true } as const];
+    advisor.moves.set('TODO-ADD-01', () => ({ ...conclusion, checks }));
+    const { outcomes } = await run({ maxTurns: 3 });
+    expect(outcomes).toMatchObject([{ result: 'blocked', steps: [] }]);
+    expect(advisor.turns.at(-1)?.objection).toContain('"when"');
+});
+
+it('QA-RUN-14 finds what does not stay the same and shows the model what it was', async () => {
+    service.entries.push('우유');
+    service.grows = () => true;
+    advisor.moves.set('TODO-ADD-01', reloads);
+    const { bugs } = await run();
+    const check = { kind: 'same', target: list };
+    expect(bugs).toMatchObject([{ oracle: 'spec', steps: reloading, check }]);
+    expect(advisor.turns[1]?.history[0]?.result).toEqual({ status: 'done', content: '우유' });
+    expect(advisor.claims).toMatchObject([{ remembered: '우유\n빵' }]);
+});
+
+it('QA-RUN-14 shows the reviewer only what the failed check compares', async () => {
+    service.grows = () => true;
+    const other = { kind: 'remember', target: { ...list, name: '다른 목록' } } as const;
+    const claim = { verdict: 'failed', checks: [{ kind: 'same', target: list }] } as const;
+    const steps = [reloading[0]!, ...adding, other, { kind: 'reload' } as const];
+    const checks = [...claim.checks];
+    advisor.moves.set('TODO-ADD-01', does(steps, { ...claim, checks }));
+    await run();
+    // The first visit has left two entries. The second one remembered them before its own.
+    expect(advisor.claims[0]?.remembered).toMatch(/^우유 \S+\n빵$/u);
+});
+
+it('QA-RUN-16 looks again alone when other visits may have changed the page', async () => {
+    project.specs = [specOf(2)];
+    service.grows = (visit) => visit === 1;
+    advisor.moves.set('TODO-ADD-01', reloads);
+    advisor.moves.set('TODO-ADD-02', adds());
+    const { outcomes } = await run({ workers: 2 });
+    expect(new Map(outcomes.map(({ id, result }) => [id, result]))).toEqual(
+        new Map([
+            ['TODO-ADD-01', 'passed'],
+            ['TODO-ADD-02', 'passed'],
+        ])
+    );
+    expect(service.active).toBe(0);
 });
 
 it('stops asking a provider that keeps failing and says what was left out', async () => {
