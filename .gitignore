@@ -10,3 +10,6 @@ worktrees/
 test-results/
 playwright-report/
 coverage/
+
+# 실험용 worktree와 채점 중간 결과
+.runs/

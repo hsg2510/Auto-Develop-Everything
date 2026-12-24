@@ -1,0 +1,40 @@
+body {
+    font-family: system-ui, sans-serif;
+    margin: 0 auto;
+    max-width: 68rem;
+    padding: 1rem;
+    line-height: 1.5;
+}
+header {
+    border-bottom: 1px solid #999;
+    margin-bottom: 1rem;
+}
+nav a {
+    display: inline-block;
+    margin-right: 0.75rem;
+}
+table {
+    border-collapse: collapse;
+    width: 100%;
+}
+caption {
+    text-align: left;
+    font-weight: 600;
+    padding: 0.5rem 0;
+}
+th,
+td {
+    border-bottom: 1px solid #ccc;
+    padding: 0.4rem;
+    text-align: left;
+}
+form {
+    margin: 0.5rem 0;
+}
+fieldset {
+    margin: 1rem 0;
+}
+[role='status'] {
+    background: #eef4ff;
+    padding: 0.75rem;
+}
