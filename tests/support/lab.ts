@@ -33,7 +33,6 @@ type Probe = NonNullable<RunDependencies['probe']>;
 export interface ProcessOptions {
     readonly probe?: Probe;
     readonly leaseMs?: number;
-    readonly now?: () => number;
     readonly model?: RunDependencies['model'];
     readonly analyzer?: RunDependencies['analyzer'];
     /** Real browsers instead of the service in memory. */
@@ -60,7 +59,7 @@ export class FakeProcess {
         this.store = new SQLiteRunStoreAdapter(lab.root);
         const store = this.#mortal(this.store);
         const files = new FileSystemAdapter(lab.root);
-        const clock = { now: options.now ?? (() => Date.now()) };
+        const clock = { now: () => lab.now() };
         const deps: RunDependencies = {
             store,
             files,
@@ -149,6 +148,11 @@ export const defaults: ExploreRequest = {
 /** A data directory and a site that several processes use one after the other or together. */
 export class Lab {
     readonly dead = new Set<string>();
+    /**
+     * The clock of the computer, which all processes read. A test that sets it decides how much
+     * time passes, however slowly the test itself runs.
+     */
+    now: () => number = () => Date.now();
     readonly #processes: FakeProcess[] = [];
     private constructor(
         readonly root: string,
@@ -161,6 +165,11 @@ export class Lab {
         const item = new FakeProcess('p' + String(this.#processes.length + 1), this, options);
         this.#processes.push(item);
         return item;
+    }
+    /** Lets so much time pass at once. */
+    skip(ms: number): void {
+        const before = this.now;
+        this.now = () => before() + ms;
     }
     async [Symbol.asyncDispose](): Promise<void> {
         for (const { store } of this.#processes) store.close();

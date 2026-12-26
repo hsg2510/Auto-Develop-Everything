@@ -10,6 +10,7 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { sessionSchema, type LoginPlan, type Scope } from '@ade/contracts';
 import type { CredentialSource, LoginAssistPort, LoginWindow, SessionRequest } from '@ade/ports';
+import { quit } from './chromium.js';
 import { PlaywrightRuntime, type PlaywrightRuntimeOptions } from './index.js';
 import { signInAddress } from './privacy.js';
 
@@ -274,7 +275,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
     await Promise.all(open.splice(0).map((item) => item.close()));
-    await Promise.all(windows.splice(0).map((item) => item.close().catch(() => null)));
+    await Promise.all(windows.splice(0).map((item) => quit(item).catch(() => null)));
     await rm(root, { recursive: true, force: true });
 });
 afterAll(() => {
@@ -544,6 +545,26 @@ it('continues without a broken assistant and is not held up by a hanging one', a
     });
     await page.close();
     expect(await held).toMatchObject({ status: 'needs-user', reason: 'window-closed' });
+});
+
+it('BUSY-COMPUTER-01 returns the login although the process of its window never ends', async () => {
+    const { launchWindow, user } = await operated();
+    const lingering = async () => {
+        const browser = await launchWindow();
+        const close = browser.close.bind(browser);
+        vi.spyOn(browser, 'close').mockImplementationOnce(async () => {
+            await close();
+            await new Promise(() => {
+                /* The process never ends. */
+            });
+        });
+        return browser;
+    };
+    const client = runtime({ launchWindow: lingering });
+    const waiting = client.sessions.ensure(request({ attended: true }), never());
+    await type(await user(), 'alice');
+    expect(await waiting).toMatchObject({ status: 'valid', session: { method: 'user' } });
+    expect(existsSync(path.join(root, 'window.lock'))).toBe(false);
 });
 
 it('rejects the wrong account in the attended window', async () => {

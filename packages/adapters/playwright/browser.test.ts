@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { createServer, type ServerResponse } from 'node:http';
 import { once } from 'node:events';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { tmpdir } from 'node:os';
+import { chromium } from 'playwright';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import type { ActionSpec, Effect, Scope, Observation } from '@ade/contracts';
 import type { Permit } from '@ade/ports';
-import { PlaywrightAdapter } from './index.js';
+import { PlaywrightAdapter, PlaywrightRuntime } from './index.js';
 
 const app = `<main>
 <h1>Overview</h1>
@@ -50,6 +52,7 @@ function values(
 <dl><dt>Temporary password</dt><dd>${secret}</dd></dl><div><span>성명</span> <span>${person}</span></div>
 <p><b>${member}</b>님 반갑습니다</p>`;
 }
+let crowd = 0;
 const paths: Record<string, string> = {
     '/': app,
     '/after': '<h1>Another tab</h1>',
@@ -60,6 +63,11 @@ const paths: Record<string, string> = {
     '/settings-harmless': values('k9X2-mP4q', 'Xy7!kd92', 'Kim', '김하늘', 'Weekly'),
     '/long': `<h1>Long</h1>${'<p>Some text</p>'.repeat(1600)}<table>${'<tr><td>1</td><td>2</td></tr>'.repeat(200)}</table>
         <footer><a href="/after">Terms</a><button>Contact</button><input aria-label="Newsletter"></footer>`,
+    '/crowded':
+        `<h1>Crowded</h1>${'<p>Some text</p>'.repeat(400)}${'<button>Open</button>'.repeat(700)}`.replaceAll(
+            'Open',
+            () => `Open ${String(crowd++)}`
+        ),
     '/workers': `<h1>Workers</h1><script>new SharedWorker('/shared.js'); new Worker('/worker.js');</script>`,
 };
 const scripts: Record<string, string> = {
@@ -203,6 +211,11 @@ it('finds the controls below a long text', async () => {
     expect(find(o, 'Newsletter', 'fill').role).toBe('textbox');
 });
 
+it('BUSY-COMPUTER-02 reads every control of a crowded page', async () => {
+    const o = await start('/crowded');
+    expect(o.actions.filter(({ name }) => name.startsWith('Open '))).toHaveLength(700);
+});
+
 it('excludes controls hidden behind a native modal', async () => {
     const page = await start();
     const dialog = await act(page, find(page, 'Open modal'));
@@ -306,4 +319,24 @@ it('marks a busy UI inconclusive after a bounded observation window', async () =
     expect(page.stable).toBe(false);
     const item = find(page, 'View');
     expect(await browser.dispatch(item, permit(page, item))).toMatchObject({ status: 'rejected' });
+});
+
+it('BUSY-COMPUTER-01 closes the browser without waiting for its process', async () => {
+    const launch = vi.spyOn(chromium, 'launch');
+    const runtime = new PlaywrightRuntime({ root: tmpdir() });
+    const own = runtime.browser();
+    await own.open(origin + '/', scope());
+    const [launched] = launch.mock.settledResults;
+    launch.mockRestore();
+    if (launched?.type !== 'fulfilled') throw new Error('No browser');
+    const process = launched.value;
+    const close = process.close.bind(process);
+    process.close = async () => {
+        await close();
+        await new Promise(() => {
+            /* The process never ends. */
+        });
+    };
+    await runtime.close();
+    expect(process.isConnected()).toBe(false);
 });

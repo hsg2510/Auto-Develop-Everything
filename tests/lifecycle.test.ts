@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Attempt, Receipt, ReportView, RunSummary } from '@ade/contracts';
 import { Lab, type FakeProcess } from './support/lab.js';
 
@@ -539,24 +539,37 @@ describe('parallel workers', () => {
     });
     it('refuse the late result of a worker that lost its lease', async () => {
         await using lab = await Lab.create();
-        let stalls = 0;
+        // Longer than the test may take, so that no claim runs out by itself.
+        const leaseMs = 60_000;
+        const repeated = Promise.withResolvers<null>();
+        let uses = 0;
         const browser = lab.site.browser.bind(lab.site);
         lab.site.browser = () => {
             const page = browser();
             const dispatch = page.dispatch.bind(page);
             page.dispatch = async (spec, permit) => {
-                if (spec.name === 'Show map' && stalls === 0) {
-                    stalls++;
-                    await delay(700);
+                if (spec.name === 'Show map') {
+                    uses++;
+                    if (uses === 1) await repeated.promise;
+                    else repeated.resolve(null);
                 }
                 return dispatch(spec, permit);
             };
             return page;
         };
-        lab.site.latencyMs = 5;
-        const process = lab.process({ leaseMs: 300 });
-        const view = process.view(await process.explore({ workers: 3 }));
-        expect(stalls).toBe(1);
+        const process = lab.process({ leaseMs });
+        const drain = process.store.drain.bind(process.store);
+        let lapsed = false;
+        vi.spyOn(process.store, 'drain').mockImplementation((...from) => {
+            // The other worker looks for commands between two tasks, so it holds no claim now.
+            if (uses === 1 && !lapsed) {
+                lapsed = true;
+                lab.skip(leaseMs);
+            }
+            return drain(...from);
+        });
+        const view = process.view(await process.explore({ workers: 2 }));
+        expect(uses).toBeGreaterThan(1);
         const stale = view.autonomy?.workers.reduce((sum, worker) => sum + worker.stale, 0);
         expect(stale).toBe(1);
         const map = view.attempts.filter(({ reason }) => reason === 'stale-lease');

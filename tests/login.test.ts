@@ -48,7 +48,9 @@ async function operated() {
         );
     };
     const close = async () => {
-        await Promise.all(opened.map((browser) => browser.close().catch(() => null)));
+        // The window is gone after a login, but its process may still be ending.
+        const left = opened.filter((browser) => browser.isConnected());
+        await Promise.all(left.map((browser) => browser.close().catch(() => null)));
     };
     return { launchWindow, user, close };
 }

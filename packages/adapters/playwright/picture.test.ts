@@ -168,7 +168,9 @@ it('measures a large picture quickly enough for every observation', () => {
     const picture = paint(1200, 800, (x, y) =>
         x % 200 > 40 && y % 200 > 60 ? [40, (x / 200) << 5, 200] : floor
     );
-    const start = performance.now();
+    // Time on the processor. On a busy computer most of the time is spent waiting for it.
+    const start = process.cpuUsage();
     expect(segment(picture).shapes).toHaveLength(24);
-    expect(performance.now() - start).toBeLessThan(1500);
+    const { user, system } = process.cpuUsage(start);
+    expect((user + system) / 1000).toBeLessThan(1500);
 });

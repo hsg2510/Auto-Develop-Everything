@@ -1,7 +1,8 @@
-import type { Browser, Locator, Page } from 'playwright';
+import type { Browser, Page } from 'playwright';
 import type { Shot } from '@ade/ports';
 import type { Binding } from './controls.js';
 import { maskedScreenshot, type Frame } from './privacy.js';
+import { inTurns } from './turns.js';
 
 // A person can still read the text of a desktop page at this width.
 const WIDTH = 800;
@@ -41,16 +42,15 @@ function cropped(box: Box, width: number, height: number): Box | undefined {
 }
 /** Where the controls are, in units of the page. Several actions can share an element. */
 async function boxes(bindings: Iterable<Binding>) {
-    const known = new Map<Locator, Promise<Box | null>>();
-    const found = [];
-    for (const { action, target, twins = [] } of bindings)
-        for (const element of [...twins, target]) {
-            const measure = async () => element.boundingBox({ timeout: 500 }).catch(() => null);
-            const box = known.get(element) ?? measure();
-            known.set(element, box);
-            found.push({ action, box });
-        }
-    return Promise.all(found.map(async ({ action, box }) => ({ action, box: await box })));
+    const found = [...bindings].flatMap(({ action, target, twins = [] }) =>
+        [...twins, target].map((element) => ({ action, element }))
+    );
+    const elements = [...new Set(found.map(({ element }) => element))];
+    const measured = await inTurns(elements, async (element) =>
+        element.boundingBox({ timeout: 500 }).catch(() => null)
+    );
+    const known = new Map(elements.map((element, index) => [element, measured[index]]));
+    return found.map(({ action, element }) => ({ action, box: known.get(element) }));
 }
 async function locate(bindings: Iterable<Binding>, layout: Layout, size: Size) {
     const { frame, scroll } = layout;

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { describe, expect, it, vi } from 'vitest';
 import type { InterventionRecord, ReportView } from '@ade/contracts';
-import { Lab, type FakeProcess, type ProcessOptions } from './support/lab.js';
+import { Lab, type FakeProcess } from './support/lab.js';
 
 function idOf(lab: Lab): string {
     const db = new DatabaseSync(path.join(lab.root, 'ade.sqlite'), { readOnly: true });
@@ -176,9 +176,9 @@ describe('data that a control needs', () => {
 });
 
 /** Three workers that found everything except the archive, which nobody has approved yet. */
-async function waiting(lab: Lab, options: ProcessOptions = {}) {
+async function waiting(lab: Lab) {
     lab.site.archive = 'pending';
-    const process = lab.process(options);
+    const process = lab.process();
     const run = process.explore({ mode: 'interactive', workers: 3, login: declined });
     await vi.waitFor(() => {
         expect(process.requests(idOf(lab)).status).toBe('Waiting');
@@ -211,23 +211,30 @@ describe('an open process that waits for answers', () => {
         expect(view.autonomy?.status).toBe('Finished');
         expect(opened(view, 'Open archive')).toBe(true);
     });
-    it('reads the screen again when its memory says that the control is still locked', async () => {
-        // On a slow clock every worker trusts what it saw before the approval.
-        const start = Date.now();
-        const now = () => start + Math.floor((Date.now() - start) / 100);
-        for (let round = 0; round < 4; round++) {
+    // Chance decides which worker takes an answer, so this runs several times.
+    it.each([1, 2, 3, 4])(
+        'reads the screen again when its memory says that the control is still locked (%i)',
+        async () => {
             await using lab = await Lab.create();
-            const { process, run } = await waiting(lab, { now });
+            // The clock stands still, so every worker trusts what it saw before the approval.
+            let time = Date.now();
+            lab.now = () => time;
+            const { process, run } = await waiting(lab);
             const { id } = only(process, idOf(lab));
+            const recheck = async () => {
+                // An answer is recognized by its later time.
+                time++;
+                await lab.process().resolve(id, 'recheck');
+            };
             // Any of the workers may take an answer. Afterwards it stands on the locked screen.
-            for (let early = 0; early < 6; early++) await lab.process().resolve(id, 'recheck');
+            for (let early = 0; early < 6; early++) await recheck();
             lab.site.archive = 'open';
-            await lab.process().resolve(id, 'recheck');
+            await recheck();
             const view = process.view(await run);
             expect(view.autonomy?.status).toBe('Finished');
             expect(opened(view, 'Open archive')).toBe(true);
         }
-    });
+    );
     it('checks two answers to the same request one after the other', async () => {
         await using lab = await Lab.create();
         const { process, run } = await waiting(lab);

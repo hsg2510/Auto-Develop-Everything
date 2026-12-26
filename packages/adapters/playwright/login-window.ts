@@ -4,7 +4,7 @@ import type { Browser, Page } from 'playwright';
 import type { InterventionKind, SessionRecord } from '@ade/contracts';
 import type { LoginAssistPort, SessionRequest } from '@ade/ports';
 import { signIn, type Credentials } from './account-login.js';
-import { guarded, type GuardedContext, type Launch } from './chromium.js';
+import { guarded, quit, type GuardedContext, type Launch } from './chromium.js';
 import { lockDesktop } from './desktop-lock.js';
 import type { AddressCheck } from './network.js';
 import { accessTo } from './observation.js';
@@ -208,20 +208,16 @@ export class LoginWindowHost {
         try {
             const browser = await launch().catch(() => null);
             if (!browser) return { status: 'unavailable', reason: 'window-unavailable' };
-            const quit = () => {
-                browser.close().catch(() => {
-                    /* The user already quit it. */
-                });
+            const stop = () => {
+                quit(browser).catch(ignore);
             };
-            signal.addEventListener('abort', quit);
+            signal.addEventListener('abort', stop);
             try {
                 const result = await this.#handOver(browser, request, signal, credentials);
                 return signal.aborted ? { status: 'unavailable', reason: 'aborted' } : result;
             } finally {
-                signal.removeEventListener('abort', quit);
-                await browser.close().catch(() => {
-                    /* The user already quit it. */
-                });
+                signal.removeEventListener('abort', stop);
+                await quit(browser).catch(ignore);
             }
         } finally {
             await release();

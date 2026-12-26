@@ -23,7 +23,9 @@ beforeAll(async () => {
     root = await mkdtemp(path.join(tmpdir(), 'ade-reporting-'));
 });
 afterAll(async () => {
-    await browser.close();
+    // On a busy computer the process ends long after the browser is gone.
+    const gone = new Promise((resolve) => browser.once('disconnected', resolve));
+    await Promise.race([browser.close(), gone]);
     await rm(root, { recursive: true, force: true });
 });
 
