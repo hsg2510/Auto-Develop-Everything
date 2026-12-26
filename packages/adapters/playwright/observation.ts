@@ -8,6 +8,7 @@ import { clean, confidential, safeUrl } from './privacy.js';
 import { accessOf, readNotices, readSignals } from './signals.js';
 import { sample } from './stability.js';
 import { readSurfaces, type Attention, type Drawings } from './surfaces.js';
+import { inTurns } from './turns.js';
 
 export interface Reading {
     readonly bindings: ReadonlyMap<string, Binding>;
@@ -71,17 +72,15 @@ function label(node: AriaNode): string {
 const speaking = new Set(['alert', 'status', 'heading', 'progressbar', 'rowheader']);
 /** Text that a clock or feed shows says nothing about the state of the page. */
 async function lasting(page: Page, nodes: AriaNode[]): Promise<AriaNode[]> {
-    const checked = await Promise.all(
-        nodes.map(async (node) => {
-            if (node.ref === undefined || !speaking.has(node.role)) return true;
-            const inside = page
-                .getByRef(node.ref)
-                .evaluate((el) => globalThis.window.__ade?.inside(el) === true, undefined, {
-                    timeout: 500,
-                });
-            return !(await inside);
-        })
-    );
+    const checked = await inTurns(nodes, async (node) => {
+        if (node.ref === undefined || !speaking.has(node.role)) return true;
+        const inside = page
+            .getByRef(node.ref)
+            .evaluate((el) => globalThis.window.__ade?.inside(el) === true, undefined, {
+                timeout: 500,
+            });
+        return !(await inside);
+    });
     return nodes.filter((_node, index) => checked[index] === true);
 }
 function context(nodes: AriaNode[]) {
@@ -112,12 +111,8 @@ async function choices(
     nodes: AriaNode[],
     live?: boolean
 ): Promise<ReadonlyMap<string, Binding>> {
-    const controls = inspected(nodes);
-    const all = await Promise.all(
-        controls.map((node) => {
-            if (node.ref === undefined) return Promise.resolve([]);
-            return bindings(page.getByRef(node.ref), node, live);
-        })
+    const all = await inTurns(inspected(nodes), async (node) =>
+        node.ref === undefined ? [] : bindings(page.getByRef(node.ref), node, live)
     );
     return group(all.flat());
 }

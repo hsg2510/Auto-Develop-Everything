@@ -22,7 +22,15 @@ export class QaBrowserRuntime {
         this.#closed = true;
         const browser = await this.#browser?.catch(() => null);
         this.#browser = undefined;
-        await browser?.close();
+        if (!browser) return;
+        // The process may take many seconds more to end on a busy computer. Nobody waits for that.
+        const gone = new Promise<void>((resolve) => {
+            if (!browser.isConnected()) resolve();
+            browser.once('disconnected', () => {
+                resolve();
+            });
+        });
+        await Promise.race([browser.close(), gone]);
     }
 
     async #running(): Promise<Browser> {

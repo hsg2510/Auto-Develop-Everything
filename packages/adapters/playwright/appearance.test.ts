@@ -1,12 +1,13 @@
 import { chromium, type Browser } from 'playwright';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { readAppearance } from './appearance.js';
+import { quit } from './chromium.js';
 
 let browser: Browser;
 beforeAll(async () => {
     browser = await chromium.launch();
 });
-afterAll(() => browser.close());
+afterAll(() => quit(browser));
 
 it('measures visible styles without keeping a word of the page', async () => {
     const page = await browser.newPage({ viewport: { width: 800, height: 600 } });

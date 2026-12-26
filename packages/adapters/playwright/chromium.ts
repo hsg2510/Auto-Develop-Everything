@@ -25,6 +25,20 @@ export const launchHeadless: Launch = () => chromium.launch({ headless: true, ar
 /** No debugging port is ever opened: control stays in the process pipe. */
 export const launchHeaded: Launch = () => chromium.launch({ headless: false, args, ...signals });
 
+/**
+ * Closes a browser and returns as soon as it is gone. On a busy computer its process may take many
+ * seconds more to end, which nobody has to wait for. Playwright ends it with this process at last.
+ */
+export async function quit(browser: Browser): Promise<void> {
+    const gone = new Promise<void>((resolve) => {
+        if (!browser.isConnected()) resolve();
+        browser.once('disconnected', () => {
+            resolve();
+        });
+    });
+    await Promise.race([browser.close(), gone]);
+}
+
 export interface GuardedContext {
     readonly context: BrowserContext;
     readonly network: NetworkGuard;
@@ -101,7 +115,7 @@ export class ChromiumProcess {
         this.#closed = true;
         const browser = await this.#browser?.catch(() => null);
         this.#browser = undefined;
-        await browser?.close();
+        if (browser) await quit(browser);
     }
 
     async #running(): Promise<Browser> {

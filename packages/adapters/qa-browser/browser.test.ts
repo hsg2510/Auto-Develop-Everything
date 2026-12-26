@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { chromium } from 'playwright';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { QaBrowserRuntime } from './index.js';
 import { Site } from './testing/site.js';
 import {
@@ -396,4 +397,22 @@ it('starts again after a crash, but not after it was closed', async () => {
     await own.close();
     await expect(browser.read()).rejects.toThrow('page-unavailable');
     await expect(browser.open(again)).rejects.toThrow('browser-unavailable');
+});
+it('BUSY-COMPUTER-01 closes the browser without waiting for its process', async () => {
+    const launch = vi.spyOn(chromium, 'launch');
+    const own = new QaBrowserRuntime({ accounts: { read: nobody } });
+    await visit(own, site, '/');
+    const [launched] = launch.mock.settledResults;
+    launch.mockRestore();
+    if (launched?.type !== 'fulfilled') throw new Error('No browser');
+    const process = launched.value;
+    const close = process.close.bind(process);
+    process.close = async () => {
+        await close();
+        await new Promise(() => {
+            /* The process never ends. */
+        });
+    };
+    await own.close();
+    expect(process.isConnected()).toBe(false);
 });

@@ -4,6 +4,7 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { Scope } from '@ade/contracts';
 import type { Shot } from '@ade/ports';
+import { quit } from './chromium.js';
 import { PlaywrightAdapter } from './index.js';
 
 const style = `body{margin:0;background:#fff;position:relative}
@@ -41,7 +42,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
     await adapter.close();
-    await viewer.close();
+    await quit(viewer);
     web.close();
 });
 
