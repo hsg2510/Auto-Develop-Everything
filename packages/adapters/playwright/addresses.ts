@@ -14,6 +14,8 @@ const account =
     /(?:^|[^a-z])(?:log[-_]?(?:in|out|off)|sign[-_]?(?:in|out|off)|oauth|auth|token|password|otp|mfa|2fa)(?:$|[^a-z])|로그인|로그아웃/i;
 const entry =
     /^(?:[a-z]+[-_])?(?:log[-_]?in|sign[-_]?in|로그인)(?:[-_](?:form|page))?(?:\.[a-z]{2,5})?$/i;
+const endings: Readonly<Record<string, RegExp>> = { script: /\.m?js$/i, stylesheet: /\.css$/i };
+const version = /^(?:\?(?:(?:v|ver|version|dpl)=[\w.-]*|[\da-f]{6,}))?$/i;
 const secretKey = /token|code|ticket|otp|key|secret|pass/i;
 
 /** Separates the words of `removeUser`, which would otherwise look like a single one. */
@@ -28,6 +30,17 @@ export function safeRead(url: string, live = false): boolean {
     } catch {
         return false;
     }
+}
+/**
+ * A script or style that the browser fetches to build a page. Its name tells what the page is about,
+ * not what the request does. Both the use and the ending must fit: a page may name any address as a
+ * script, and a service may answer other requests at an address that ends like one. A query that
+ * says more than the version may name a record to change.
+ */
+export function pageFile(url: string, use: string): boolean {
+    if (!URL.canParse(url)) return false;
+    const { pathname, search } = new URL(url);
+    return endings[use]?.test(pathname) === true && version.test(search);
 }
 /** Addresses that may take money. They are used only for a payment the user agreed to. */
 export function paymentAddress(url: string): boolean {
