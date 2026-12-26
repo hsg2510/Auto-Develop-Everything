@@ -1,12 +1,13 @@
 import type { ReportUi } from './ui.js';
 import type { ReportDetails } from './details.js';
-import type { ReportSection, SectionSource } from './sections.js';
+import type { SectionSource } from './sections.js';
 import type { FlowScreen } from './flow.js';
 import type { ReportScreen } from './screen.js';
 import type { ReportStory } from './story.js';
 import type { TreeEntry } from './tree.js';
 import type { Job } from './catalog.js';
 import type { ReportFunction } from './function.js';
+import type { ReportAtlas } from './atlas.js';
 import type { ReportOverview } from './overview.js';
 import type { FeatureRecord } from '@ade/contracts';
 
@@ -15,6 +16,15 @@ interface Views {
     readonly screen: ReportScreen;
     readonly overview: ReportOverview;
     readonly page: ReportFunction;
+    readonly atlas: ReportAtlas;
+}
+
+/** How a list of everything was left, so that a person can go on there. */
+interface Left {
+    readonly height: number;
+    readonly term: string;
+    readonly status: string;
+    readonly content: readonly ChildNode[];
 }
 
 export class ReportExplorer {
@@ -28,8 +38,7 @@ export class ReportExplorer {
     readonly #records = document.createElement('nav');
     readonly #run = document.querySelector<HTMLElement>('#run');
     #status = '';
-    // How far down the first page was when a function was opened from it.
-    #height = 0;
+    readonly #left = new Map<string, Left>();
     #tab: string;
     #selected = '';
     // The place that was opened last. Without an ID, the first entry of its list is selected.
@@ -41,7 +50,9 @@ export class ReportExplorer {
         private readonly tree: readonly TreeEntry[],
         private readonly map: Views
     ) {
-        this.#tab = map.story.screens.length > 0 ? 'jobs' : 'tree';
+        this.#tab = map.story.screens.length > 0 ? 'map' : 'tree';
+        const start = this.#tab;
+        this.#opened = start + '/';
         u.navigate = (name, id) => {
             this.open(name, id);
         };
@@ -56,11 +67,17 @@ export class ReportExplorer {
                 this.open('autonomy', shortcut.dataset['section'] ?? '');
             });
         this.render();
+        this.follow(start);
+    }
+    /** Leads to the place in the address, also when the browser goes back. */
+    private follow(start: string): void {
         globalThis.addEventListener('hashchange', () => {
             // The address without a place is the one under which the report was opened.
-            const [, tab = 'jobs', id = ''] = /^#([a-z]+)\/?(.*)$/u.exec(location.hash) ?? [];
+            const [, tab = start, id = ''] = /^#([a-z]+)\/?(.*)$/u.exec(location.hash) ?? [];
             const known = decodeURIComponent(id);
-            if (this.#opened !== tab + '/' + known && this.#tabs.has(tab)) this.show(tab, known);
+            if (this.#opened === tab + '/' + known || !this.#tabs.has(tab)) return;
+            this.show(tab, known);
+            this.restore();
         });
     }
     /** What the service offers comes first. How it was found out is kept behind one button. */
@@ -70,7 +87,7 @@ export class ReportExplorer {
             this.open('tree', '');
         });
         records.dataset['tab'] = 'records';
-        this.tabs(nav, { jobs: '기능', flow: '화면' });
+        this.tabs(nav, { map: '지도', jobs: '기능', flow: '화면' });
         nav.append(records);
         document.querySelector('#tabs')?.append(nav);
         this.#records.className = 'records';
@@ -142,10 +159,32 @@ export class ReportExplorer {
     }
     /** Every place has an address, so that the browser can lead back to it. */
     private open(name: string, id: string): void {
-        if (this.#tab === 'jobs' && this.#selected === '') this.#height = globalThis.scrollY;
+        // Choosing the open list once more starts it afresh.
+        if (this.#opened !== name + '/' + id) this.leave();
         this.show(name, id);
         location.hash = name + (id === '' ? '' : '/' + encodeURIComponent(id));
-        if (name === 'jobs' && id === '') globalThis.scrollTo(0, this.#height);
+        if (id === '') this.restore();
+    }
+    /** Remembers how the map or the list of functions looks. */
+    private leave(): void {
+        if (this.#tab !== 'map' && (this.#tab !== 'jobs' || this.#selected !== '')) return;
+        this.#left.set(this.#opened, {
+            height: globalThis.scrollY,
+            term: this.#search.value,
+            status: this.#status,
+            content: [...this.#panel.childNodes],
+        });
+    }
+    private restore(): void {
+        const left = this.#left.get(this.#opened);
+        if (!left) return;
+        this.#left.delete(this.#opened);
+        this.#search.value = left.term;
+        this.#status = left.status;
+        this.render();
+        // The same elements again, since parts of them may be unfolded.
+        this.#panel.replaceChildren(...left.content);
+        globalThis.scrollTo(0, left.height);
     }
     private show(name: string, id: string): void {
         this.#tab = name;
@@ -169,6 +208,10 @@ export class ReportExplorer {
         const records = this.#panel.querySelectorAll<HTMLElement>('[data-id]');
         const record = [...records].find((item) => item.dataset['id'] === id);
         const target = record ?? this.#panel;
+        for (let fold = target.closest('details'); fold; ) {
+            fold.open = true;
+            fold = fold.parentElement?.closest('details') ?? null;
+        }
         target.tabIndex = -1;
         target.focus({ preventScroll: true });
         target.scrollIntoView({ block: 'start' });
@@ -183,9 +226,13 @@ export class ReportExplorer {
         this.frame();
         const book = this.books.get(this.#tab);
         const count = book ? this.sections(book) : this.page();
-        const unit = this.#tab === 'jobs' ? '가지' : '건';
+        const unit = new Map([
+            ['jobs', '가지'],
+            ['map', '개 화면'],
+        ]).get(this.#tab);
         this.#count.hidden = this.#tab === 'jobs' && this.#selected !== '';
-        this.#count.textContent = book?.collected === false ? '미수집' : String(count) + unit;
+        this.#count.textContent =
+            book?.collected === false ? '미수집' : String(count) + (unit ?? '건');
         // Sections explain by themselves why they are empty.
         if (count === 0 && !(book && this.#panel.hasChildNodes()))
             this.#panel.append(this.u.element('p', '표시할 항목이 없습니다.', 'empty'));
@@ -198,22 +245,23 @@ export class ReportExplorer {
         const single = tab === 'jobs' && this.#selected !== '';
         this.#catalog.hidden = !listed.includes(tab) && !single;
         const grid = this.#catalog.parentElement;
-        grid?.classList.toggle('map', tab === 'flow' || tab === 'jobs');
+        const plain = tab === 'flow' || tab === 'jobs' || tab === 'map';
+        grid?.classList.toggle('map', plain);
         grid?.classList.toggle('jobs', tab === 'jobs');
-        const record = tab !== 'flow' && tab !== 'jobs';
-        this.#records.hidden = !record;
-        if (this.#run) this.#run.hidden = !record;
-        if (tab === 'jobs' && !single) {
+        this.#records.hidden = plain;
+        if (this.#run) this.#run.hidden = plain;
+        if (tab === 'map' || (tab === 'jobs' && !single)) {
             this.legend();
             this.#search.before(this.#chips);
         } else this.#chips.remove();
-        this.mark(record);
+        this.mark(!plain);
     }
     private mark(record: boolean): void {
         const tab = this.#tab;
         const opener = document.querySelector('[data-tab=records]');
         opener?.setAttribute('aria-expanded', String(record));
         const subjects = new Map([
+            ['map', '기능·화면·버튼 이름'],
             ['jobs', '기능·화면·버튼 이름'],
             ['flow', '화면이나 기능'],
         ]);
@@ -224,6 +272,9 @@ export class ReportExplorer {
     }
     private page(): number {
         switch (this.#tab) {
+            case 'map': {
+                return this.atlas();
+            }
             case 'jobs': {
                 return this.jobs();
             }
@@ -335,12 +386,21 @@ export class ReportExplorer {
         for (const child of entry.children) this.branch(children, child);
         parent.append(children);
     }
+    /** The functions that the search and the chosen status leave. */
+    private found(): ReadonlySet<Job> {
+        const { overview } = this.map;
+        const has = (job: Job) => this.#status === '' || job.status === this.#status;
+        return new Set(
+            overview.jobs.filter((job) => has(job) && this.matches(...overview.words(job)))
+        );
+    }
+    private atlas(): number {
+        const term = this.#search.value.trim();
+        const all = term === '' && this.#status === '';
+        return this.map.atlas.render(this.#panel, { jobs: this.found(), term, all });
+    }
     private jobs(): number {
         const { overview, page } = this.map;
-        const has = (job: Job) => this.#status === '' || job.status === this.#status;
-        const found = overview.jobs.filter(
-            (job) => has(job) && this.matches(...overview.words(job))
-        );
         const selected = overview.jobs.find(({ id }) => id === this.#selected);
         if (selected) {
             this.contents();
@@ -348,8 +408,9 @@ export class ReportExplorer {
             return overview.jobs.length;
         }
         this.#selected = '';
-        overview.render(this.#panel, new Set(found), this.#search.value.trim());
-        return found.length;
+        const found = this.found();
+        overview.render(this.#panel, found, this.#search.value.trim());
+        return found.size;
     }
     /** All functions beside the one that is open. */
     private contents(): void {
@@ -435,30 +496,8 @@ export class ReportExplorer {
                 ])
             );
         }
-        this.section(book, selected.section, selected.items);
+        this.detail.section(this.#panel, book, selected);
         return list.reduce((total, entry) => total + entry.items.length, 0);
-    }
-    private section(
-        book: SectionSource,
-        section: ReportSection,
-        items: readonly HTMLElement[]
-    ): void {
-        const u = this.u;
-        this.#panel.append(
-            u.element('div', book.kicker, 'kicker'),
-            u.element('h2', section.title),
-            u.element('p', section.about)
-        );
-        if (!book.collected) {
-            const reason =
-                '이 실행을 기록한 버전은 이 항목을 수집하지 않았습니다. 0건이나 성공을 뜻하지 않습니다.';
-            const box = u.element('div', '', 'facts');
-            box.append(u.element('strong', '미수집'), u.element('p', reason));
-            this.#panel.append(box);
-            return;
-        }
-        this.#panel.append(...section.intro, ...items);
-        if (section.items.length === 0) this.#panel.append(u.element('p', section.empty, 'empty'));
     }
     private activity(issues: boolean): number {
         const u = this.u;
@@ -475,15 +514,7 @@ export class ReportExplorer {
         for (const p of u.data.pending) {
             const reason = u.words.reason(p.reason);
             if (!this.matches(u.action(p.actionId), reason, p.reason, u.label(p.stateId))) continue;
-            const row = u.element('div', '', 'row');
-            row.append(
-                u.element('strong', u.action(p.actionId)),
-                u.element('p', reason, 'warning'),
-                u.link('states', p.stateId)
-            );
-            for (const request of u.blocking([p.stateId], [p.actionId]))
-                row.append(u.request(request));
-            this.#panel.append(row);
+            this.detail.held(this.#panel, p);
             count++;
         }
         return count;

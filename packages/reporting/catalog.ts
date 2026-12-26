@@ -23,6 +23,8 @@ export interface Job {
     readonly note: string | null;
     readonly path: string;
     readonly where: string;
+    // Part of the menu that every screen has.
+    readonly shared: boolean;
     readonly controls: readonly JobControl[];
     // The pages among which a list lets choose.
     readonly choices: readonly string[];
@@ -232,6 +234,7 @@ class CatalogBuilder {
             const name = names.has(first.name) ? area + ' · ' + first.name : first.name;
             names.add(first.name);
             const about = this.#status(first, controls);
+            const shared = controls.length > 0 && controls.every(({ control }) => control.common);
             return [
                 {
                     id: id + ' ' + String(index + 1),
@@ -239,7 +242,8 @@ class CatalogBuilder {
                     kind: first.kind,
                     ...about,
                     path: first.path,
-                    where: this.#where(first.path, controls),
+                    where: shared ? '모든 화면의 메뉴' : this.#where(first.path, controls),
+                    shared,
                     controls: controls.map(({ control, part }) => entry(control, part)),
                     choices: (first.choices ?? []).map((screen) => screen.id),
                 },
@@ -250,8 +254,7 @@ class CatalogBuilder {
         const all = controls.map(({ control }) => control.screen);
         const pages = all.filter(({ dialog }) => !dialog);
         const screens = pages.length > 0 ? pages : all;
-        const shared = controls.length > 0 && controls.every(({ control }) => control.common);
-        return shared ? '모든 화면의 메뉴' : this.#places.where(path, screens);
+        return this.#places.where(path, screens);
     }
     #status(draft: Draft, all: Draft['controls']): Pick<Job, 'status' | 'note'> {
         if (draft.kind === 'list') return { status: 'seen', note: null };

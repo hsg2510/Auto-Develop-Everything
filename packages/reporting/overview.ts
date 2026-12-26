@@ -67,7 +67,7 @@ export class ReportOverview {
         const u = this.u;
         const box = this.#box(name, String(shown.length));
         box.dataset['id'] = id;
-        const rows = shown.map((job) => this.#row(job, term));
+        const rows = shown.map((job) => this.row(job, term));
         u.folded(box, rows, term === '' && rows.length > 10 ? 8 : rows.length, '개 더 보기');
         if (pages.length > 0 && shown.length === jobs.length) {
             const line = u.element('p', '읽는 화면 ', 'pages');
@@ -86,7 +86,8 @@ export class ReportOverview {
     #page(id: string): HTMLElement {
         return this.u.refer('flow', id, this.place(id));
     }
-    #row(job: Job, term: string): HTMLElement {
+    /** One function as a button. `screenId` limits its picture to that screen. */
+    row(job: Job, term: string, screenId?: string): HTMLElement {
         const u = this.u;
         const open = () => {
             u.navigate('jobs', job.id);
@@ -94,10 +95,23 @@ export class ReportOverview {
         const row = u.button('', open, 'job');
         const text = u.element('span');
         text.append(u.element('strong', job.name), u.element('small', this.#about(job, term)));
-        const picture = this.#picture(job);
+        const picture = this.#picture(this.#at(job, screenId));
         if (picture) row.append(picture);
         row.append(text, this.chip(job));
         return row;
+    }
+    /** The function with its controls as they are on one screen, not where they were used. */
+    #at(job: Job, screenId = ''): Job {
+        const items = new Map(
+            this.story.screen(screenId)?.items.map((item) => [item.actionId, item])
+        );
+        const controls = job.controls
+            .filter((control) => control.screenId === screenId)
+            .map((control) => ({
+                ...control,
+                item: items.get(control.item.actionId) ?? control.item,
+            }));
+        return controls.length > 0 ? { ...job, controls } : job;
     }
     chip({ status }: Job): HTMLElement {
         return this.u.element('em', this.labels[status], 'chip ' + status);

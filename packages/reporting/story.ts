@@ -175,7 +175,7 @@ export class ReportStory {
         return box;
     }
     /** A screen as a button that opens everything known about it. */
-    card(screen: FlowScreen, stateId: string): HTMLElement {
+    card(screen: FlowScreen, stateId: string, about = this.#amount(screen)): HTMLElement {
         const u = this.u;
         const open = () => {
             u.navigate('flow', screen.id);
@@ -183,10 +183,13 @@ export class ReportStory {
         const button = u.button('', open, 'screen');
         const title = u.element('strong', this.number(screen.id) + '. ' + screen.name);
         button.append(this.pictures.thumb(stateId, screen.name + ' 화면'), title);
-        if (screen.detail !== '') button.append(u.element('span', screen.detail));
-        const own = screen.items.filter(({ common }) => !common).length;
+        if (screen.detail !== '' && screen.detail !== screen.template)
+            button.append(u.element('span', screen.detail));
         const kind = screen.dialog ? '창' : screen.template;
-        button.append(u.element('small', kind + ' · 기능 ' + String(own)));
+        button.append(u.element('small', kind + (about === '' ? '' : ' · ' + about)));
         return button;
+    }
+    #amount({ items }: FlowScreen): string {
+        return '기능 ' + String(items.filter(({ common }) => !common).length);
     }
 }

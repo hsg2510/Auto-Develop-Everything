@@ -1,4 +1,5 @@
 import type { ReportView } from '@ade/contracts';
+import type { Branch } from './branches.js';
 import type { Catalog } from './catalog.js';
 import type { FlowScreen } from './flow.js';
 import type { TreeEntry } from './tree.js';
@@ -16,6 +17,7 @@ import { ReportScreen } from './screen.js';
 import { ReportStory } from './story.js';
 import { ReportOverview } from './overview.js';
 import { ReportFunction } from './function.js';
+import { ReportAtlas } from './atlas.js';
 import { escapeText, summary } from './summary.js';
 import { style } from './style.js';
 
@@ -41,8 +43,9 @@ function client(): string {
  const story=new (${ReportStory.toString()})(ui,pictures,read("flow-data"));
  const overview=new (${ReportOverview.toString()})(ui,pictures,story,read("catalog-data"));
  const screen=new (${ReportScreen.toString()})(ui,pictures,story,overview);
- const page=new (${ReportFunction.toString()})(ui,pictures,story,overview);
- new (${ReportExplorer.toString()})(ui,detail,books,read("tree-data"),{story,screen,overview,page});
+ const atlas=new (${ReportAtlas.toString()})(ui,pictures,story,overview,read("branch-data"));
+ const page=new (${ReportFunction.toString()})(ui,pictures,story,overview,atlas);
+ new (${ReportExplorer.toString()})(ui,detail,books,read("tree-data"),{story,screen,overview,page,atlas});
  document.getElementById("print").addEventListener("click",()=>window.print());`;
 }
 
@@ -50,11 +53,12 @@ export interface Projections {
     readonly tree: readonly TreeEntry[];
     readonly flow: readonly FlowScreen[];
     readonly catalog: Catalog;
+    readonly branches: readonly Branch[];
     // Base64 by the ID of the evidence.
     readonly captures: Readonly<Record<string, string>>;
 }
 export function renderHtml(view: ReportView, projections: Projections): string {
-    const { tree, flow, catalog, captures } = projections;
+    const { tree, flow, catalog, branches, captures } = projections;
     return `<!doctype html><html lang="ko"><head><meta charset="utf-8">
  <meta name="viewport" content="width=device-width,initial-scale=1">
  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' file: blob:; base-uri 'none'; form-action 'none'">
@@ -68,6 +72,7 @@ export function renderHtml(view: ReportView, projections: Projections): string {
  <script type="application/json" id="tree-data">${payload(tree)}</script>
  <script type="application/json" id="flow-data">${payload(flow)}</script>
  <script type="application/json" id="catalog-data">${payload(catalog)}</script>
+ <script type="application/json" id="branch-data">${payload(branches)}</script>
  <script type="application/json" id="capture-data">${payload(captures)}</script>
  <script>${client()}</script></body></html>`;
 }

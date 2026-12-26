@@ -208,3 +208,34 @@ export const shopView: ReportView = {
     scenarios: [],
     pending: [{ stateId: 'one', actionId: 'buy', reason: 'external-or-sensitive' }],
 };
+/** The shop after as many cups were opened. The first one is `one`. */
+export function moreCups(count: number): ReportView {
+    const goods = states.find(({ id }) => id === 'goods');
+    const one = states.find(({ id }) => id === 'one');
+    const step = transitions.find(({ to }) => to === 'one');
+    if (!goods || !one || !step) throw new Error('Incomplete shop');
+    const cups = Array.from({ length: count - 1 }, (_, index) => {
+        const id = 'cup-' + String(index + 2);
+        const path = '/goods/' + String(index + 2);
+        const name = String(index + 2) + '번 컵';
+        const observation = {
+            ...one.observation,
+            url: origin + path,
+            title: name + ' | 컵 상점',
+            headings: [name],
+        };
+        const action = link('go-' + id, name + ' 보기', path);
+        const state: UIState = { ...one, id, instances: [origin + path], observation };
+        return { action, state, step: { ...step, id: 't-' + id, to: id, actionId: action.id } };
+    });
+    const actions = [...goods.observation.actions, ...cups.map(({ action }) => action)];
+    const shelf = { ...goods, observation: { ...goods.observation, actions } };
+    return {
+        ...shopView,
+        states: [
+            ...states.map((state) => (state === goods ? shelf : state)),
+            ...cups.map(({ state }) => state),
+        ],
+        transitions: [...transitions, ...cups.map((cup) => cup.step)],
+    };
+}

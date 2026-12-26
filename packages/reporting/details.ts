@@ -1,6 +1,8 @@
 import type { SourceDigest } from './digest.js';
+import type { ReportSection, SectionSource } from './sections.js';
 import type { ReportUi } from './ui.js';
 import type {
+    Pending,
     Attempt,
     ExperimentRecord,
     FeatureRecord,
@@ -189,6 +191,41 @@ export class ReportDetails {
             more.append(row);
         }
         target.append(more);
+    }
+    /** One section of a record, with those of its items that were searched for. */
+    section(
+        target: HTMLElement,
+        book: SectionSource,
+        { section, items }: { readonly section: ReportSection; readonly items: readonly Node[] }
+    ): void {
+        const u = this.ui;
+        target.append(
+            u.element('div', book.kicker, 'kicker'),
+            u.element('h2', section.title),
+            u.element('p', section.about)
+        );
+        if (!book.collected) {
+            const reason =
+                '이 실행을 기록한 버전은 이 항목을 수집하지 않았습니다. 0건이나 성공을 뜻하지 않습니다.';
+            const box = u.element('div', '', 'facts');
+            box.append(u.element('strong', '미수집'), u.element('p', reason));
+            target.append(box);
+            return;
+        }
+        target.append(...section.intro, ...items);
+        if (section.items.length === 0) target.append(u.element('p', section.empty, 'empty'));
+    }
+    /** A control that was left alone, and what it waits for. */
+    held(target: HTMLElement, { stateId, actionId, reason }: Pending): void {
+        const u = this.ui;
+        const row = u.element('div', '', 'row');
+        row.append(
+            u.element('strong', u.action(actionId)),
+            u.element('p', u.words.reason(reason), 'warning'),
+            u.link('states', stateId)
+        );
+        for (const request of u.blocking([stateId], [actionId])) row.append(u.request(request));
+        target.append(row);
     }
     attempt(target: HTMLElement, a: Attempt): void {
         const u = this.ui;

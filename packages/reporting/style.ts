@@ -1,3 +1,4 @@
+import { atlasStyle } from './atlas-style.js';
 import { mapStyle } from './map-style.js';
 import { overviewStyle } from './overview-style.js';
 
@@ -135,6 +136,6 @@ nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 6px}.record
 .bar input,.bar select{font-size:16px;padding:8px}
 dl{grid-template-columns:68px minmax(0,1fr)}
 }
-${mapStyle}${overviewStyle}
+${mapStyle}${overviewStyle}${atlasStyle}
 @media print{header button,.bar,nav,aside{display:none}.grid{display:block}.metrics{print-color-adjust:exact}article{max-height:none}}
 `;

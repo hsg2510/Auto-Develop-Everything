@@ -487,8 +487,8 @@ it('keeps hostile text in every free text field inert', () => {
     expect(JSON.parse(json?.content ?? '')).toEqual(view);
     const page = html?.content ?? '';
     expect(page).not.toContain('<img');
-    // Five blocks of data and the code. Page text must not close any of them.
-    expect(page.match(/<\/script>/gu)).toHaveLength(6);
+    // Six blocks of data and the code. Page text must not close any of them.
+    expect(page.match(/<\/script>/gu)).toHaveLength(7);
     const data = /id="report-data">([\s\S]+?)<\/script>/u.exec(page)?.[1];
     expect(JSON.parse(data ?? '')).toEqual(view);
     expect(data).not.toContain(hostile);

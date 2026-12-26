@@ -1,5 +1,6 @@
 import { reportSchema, type ReportView, type ReportFile, type Format } from '@ade/contracts';
 import type { ReportRenderer } from '@ade/ports';
+import { projectBranches } from './branches.js';
 import { projectCatalog } from './catalog.js';
 import { projectFlow } from './flow.js';
 import { projectTree, type TreeEntry } from './tree.js';
@@ -48,12 +49,14 @@ export class ReportBundleBuilder {
             }
             case 'html': {
                 const flow = projectFlow(this.#view);
+                const catalog = projectCatalog(this.#view, flow);
                 this.#parts.set(format, {
                     name: 'index.html',
                     content: renderHtml(this.#view, {
                         tree: this.#tree,
                         flow,
-                        catalog: projectCatalog(this.#view, flow),
+                        catalog,
+                        branches: projectBranches(flow, catalog),
                         captures: embed(this.captures),
                     }),
                 });

@@ -1,3 +1,4 @@
+import type { ReportAtlas } from './atlas.js';
 import type { Job, JobControl } from './catalog.js';
 import type { ReportOverview } from './overview.js';
 import type { ReportPictures } from './pictures.js';
@@ -22,20 +23,22 @@ export class ReportFunction {
         private readonly u: ReportUi,
         private readonly pictures: ReportPictures,
         private readonly story: ReportStory,
-        private readonly overview: ReportOverview
+        private readonly overview: ReportOverview,
+        private readonly atlas: ReportAtlas
     ) {}
     render(target: HTMLElement, job: Job): void {
         const { u, overview } = this;
         const all = overview.jobs;
         const next = all[all.indexOf(job) + 1];
         const bar = u.element('div', '', 'turn');
-        const to = (label: string, id: string) => {
+        const to = (label: string, id: string, tab = 'jobs') => {
             const open = () => {
-                u.navigate('jobs', id);
+                u.navigate(tab, id);
             };
             return u.button(label, open, 'back');
         };
         bar.append(to('← 전체 기능', ''));
+        bar.append(to('지도에서 보기', this.atlas.home(job) ?? '', 'map'));
         if (next) bar.append(to('다음: ' + next.name + ' →', next.id));
         const title = u.element('h2', job.name);
         title.append(overview.chip(job));

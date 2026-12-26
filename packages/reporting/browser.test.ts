@@ -86,6 +86,7 @@ async function unfold(page: Page): Promise<void> {
 /** Every function from the first page and back again. */
 async function walkJobs(page: Page): Promise<string[]> {
     const texts: string[] = [];
+    await choose(page, 'jobs');
     await unfold(page);
     await expectNoOverflow(page, 'jobs');
     const names = await page.locator('.job strong').allTextContents();
@@ -102,7 +103,10 @@ async function walkJobs(page: Page): Promise<string[]> {
     return texts;
 }
 async function walk(page: Page, more: readonly string[] = []): Promise<string[]> {
-    const texts = await walkJobs(page);
+    await unfold(page);
+    await expectNoOverflow(page, 'map');
+    const map = await textOf(page.locator('article'));
+    const texts = [map, ...(await walkJobs(page))];
     for (const tab of [
         'flow',
         'tree',
@@ -338,8 +342,9 @@ async function openAlone(view: ReportView, width: number) {
     return { page, problems };
 }
 for (const width of widths) {
-    it(`shows on the first page what can be done at ${String(width)} px`, async () => {
+    it(`lists what can be done at ${String(width)} px`, async () => {
         const { page, problems } = await openAlone(shopView, width);
+        await choose(page, 'jobs');
         expect(await textOf(page.locator('h1'))).toBe('컵 상점');
         expect(await textOf(page.locator('.lead'))).toContain('할 수 있는 일 4가지');
         expect(await page.locator('.area h3').allTextContents()).toEqual([
@@ -365,6 +370,7 @@ for (const width of widths) {
     it(`tells one function in a few pictures at ${String(width)} px`, async () => {
         const { page, problems } = await openAlone(shopView, width);
         const panel = page.locator('article');
+        await choose(page, 'jobs');
         await page.locator('.job', { hasText: '상품 문의하기' }).click();
         expect(await panel.locator('.how strong').allTextContents()).toEqual([
             '모든 상품에서 ‘파란 컵 보기’ 클릭',
