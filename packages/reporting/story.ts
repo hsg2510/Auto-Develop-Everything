@@ -2,6 +2,11 @@ import type { FlowItem, FlowMove, FlowScreen } from './flow.js';
 import type { ReportPictures, Used } from './pictures.js';
 import type { ReportUi } from './ui.js';
 
+interface CardText {
+    readonly about: string;
+    readonly open: () => void;
+}
+
 /** The map: from which screen, by which action, to which screen. Runs under file://. */
 export class ReportStory {
     readonly #numbers = new Map<string, number>();
@@ -18,6 +23,14 @@ export class ReportStory {
     }
     screen(id: string): FlowScreen | undefined {
         return this.#screens.get(id);
+    }
+    /** The way on which the map first arrives at the screen. */
+    arrival({ id, parent }: FlowScreen): FlowMove | undefined {
+        return this.#screens.get(parent ?? '')?.moves.find(({ to }) => to === id);
+    }
+    /** Why nothing leads to the screen. */
+    start(screen: FlowScreen): string {
+        return screen === this.screens[0] ? '시작 화면' : '들어온 길이 기록되지 않음';
     }
     number(id: string): string {
         return String(this.#numbers.get(id) ?? 0);
@@ -175,11 +188,12 @@ export class ReportStory {
         return box;
     }
     /** A screen as a button that opens everything known about it. */
-    card(screen: FlowScreen, stateId: string, about = this.#amount(screen)): HTMLElement {
+    card(screen: FlowScreen, stateId: string, custom: Partial<CardText> = {}): HTMLElement {
         const u = this.u;
-        const open = () => {
+        const show = () => {
             u.navigate('flow', screen.id);
         };
+        const { about = this.#amount(screen), open = show } = custom;
         const button = u.button('', open, 'screen');
         const title = u.element('strong', this.number(screen.id) + '. ' + screen.name);
         button.append(this.pictures.thumb(stateId, screen.name + ' 화면'), title);

@@ -22,6 +22,8 @@ interface Views {
 /** How a list of everything was left, so that a person can go on there. */
 interface Left {
     readonly height: number;
+    // Moves the map and the panel beside it back to where they were.
+    readonly move: () => void;
     readonly term: string;
     readonly status: string;
     readonly content: readonly ChildNode[];
@@ -76,6 +78,7 @@ export class ReportExplorer {
             const [, tab = start, id = ''] = /^#([a-z]+)\/?(.*)$/u.exec(location.hash) ?? [];
             const known = decodeURIComponent(id);
             if (this.#opened === tab + '/' + known || !this.#tabs.has(tab)) return;
+            this.leave();
             this.show(tab, known);
             this.restore();
         });
@@ -170,6 +173,7 @@ export class ReportExplorer {
         if (this.#tab !== 'map' && (this.#tab !== 'jobs' || this.#selected !== '')) return;
         this.#left.set(this.#opened, {
             height: globalThis.scrollY,
+            move: this.u.hold(this.#panel, '.canvas, .side'),
             term: this.#search.value,
             status: this.#status,
             content: [...this.#panel.childNodes],
@@ -184,6 +188,7 @@ export class ReportExplorer {
         this.render();
         // The same elements again, since parts of them may be unfolded.
         this.#panel.replaceChildren(...left.content);
+        left.move();
         globalThis.scrollTo(0, left.height);
     }
     private show(name: string, id: string): void {
@@ -214,7 +219,8 @@ export class ReportExplorer {
         }
         target.tabIndex = -1;
         target.focus({ preventScroll: true });
-        target.scrollIntoView({ block: 'start' });
+        const inside = this.#tab === 'map' ? 'center' : 'start';
+        target.scrollIntoView({ block: inside, inline: inside });
     }
     private matches(...terms: string[]): boolean {
         return terms.join(' ').toLowerCase().includes(this.#search.value.trim().toLowerCase());
@@ -397,7 +403,10 @@ export class ReportExplorer {
     private atlas(): number {
         const term = this.#search.value.trim();
         const all = term === '' && this.#status === '';
-        return this.map.atlas.render(this.#panel, { jobs: this.found(), term, all });
+        const choice = { jobs: this.found(), term, all };
+        // What the address opened stays closed after a search.
+        if (!all) this.#selected = '';
+        return this.map.atlas.render(this.#panel, choice, this.#selected);
     }
     private jobs(): number {
         const { overview, page } = this.map;

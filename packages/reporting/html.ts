@@ -18,6 +18,8 @@ import { ReportStory } from './story.js';
 import { ReportOverview } from './overview.js';
 import { ReportFunction } from './function.js';
 import { ReportAtlas } from './atlas.js';
+import { ReportCanvas } from './canvas.js';
+import { ReportSide } from './side.js';
 import { escapeText, summary } from './summary.js';
 import { style } from './style.js';
 
@@ -43,7 +45,10 @@ function client(): string {
  const story=new (${ReportStory.toString()})(ui,pictures,read("flow-data"));
  const overview=new (${ReportOverview.toString()})(ui,pictures,story,read("catalog-data"));
  const screen=new (${ReportScreen.toString()})(ui,pictures,story,overview);
- const atlas=new (${ReportAtlas.toString()})(ui,pictures,story,overview,read("branch-data"));
+ const branches=read("branch-data");
+ const side=new (${ReportSide.toString()})(ui,pictures,story,overview,branches);
+ const canvas=new (${ReportCanvas.toString()})(ui);
+ const atlas=new (${ReportAtlas.toString()})(ui,story,overview,{side,canvas},branches);
  const page=new (${ReportFunction.toString()})(ui,pictures,story,overview,atlas);
  new (${ReportExplorer.toString()})(ui,detail,books,read("tree-data"),{story,screen,overview,page,atlas});
  document.getElementById("print").addEventListener("click",()=>window.print());`;

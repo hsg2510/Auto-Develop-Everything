@@ -31,7 +31,7 @@ test('offline HTML supports search, graph traversal, filters and local evidence 
         await page.goto(pathToFileURL(html).href);
         // The map comes first: every screen, and what was pressed to get there.
         await expect(page.locator('.node').first()).toBeVisible();
-        await expect(page.locator('.node .pressed .shot').first()).toBeVisible();
+        await expect(page.locator('.edge .pressed .shot').first()).toBeVisible();
         await page.locator('[data-tab=jobs]').click();
         // What can be done has a picture of its place.
         const job = page.locator('.job').first();

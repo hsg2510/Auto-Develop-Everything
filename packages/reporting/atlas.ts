@@ -1,8 +1,9 @@
 import type { Branch } from './branches.js';
+import type { ReportCanvas } from './canvas.js';
 import type { Job } from './catalog.js';
-import type { FlowMove, FlowScreen } from './flow.js';
+import type { FlowScreen } from './flow.js';
 import type { ReportOverview } from './overview.js';
-import type { ReportPictures, Used } from './pictures.js';
+import type { ReportSide } from './side.js';
 import type { ReportStory } from './story.js';
 import type { ReportUi } from './ui.js';
 
@@ -13,24 +14,29 @@ export interface Choice {
     // Without a choice, screens that have no function are shown as well.
     readonly all: boolean;
 }
+interface Drawing extends Choice {
+    readonly pick: (screenId: string) => void;
+}
+interface Parts {
+    readonly side: ReportSide;
+    readonly canvas: ReportCanvas;
+}
 
-/** The functions of the service on a tree of its screens. Runs under file://. */
+/** The screens from left to right, joined by what was pressed. Runs under file://. */
 export class ReportAtlas {
     readonly #jobs: ReadonlyMap<string, Job>;
-    // Functions at hand anywhere below the first screen of each tree.
-    readonly #menus: ReadonlyMap<string, ReadonlySet<Job>>;
     constructor(
         private readonly u: ReportUi,
-        private readonly pictures: ReportPictures,
         private readonly story: ReportStory,
         private readonly overview: ReportOverview,
+        private readonly parts: Parts,
         private readonly branches: readonly Branch[]
     ) {
         this.#jobs = new Map(overview.jobs.map((job) => [job.id, job]));
-        const trees = Map.groupBy(story.screens, (screen) => this.#root(screen));
-        this.#menus = new Map(
-            [...trees].map(([root, screens]) => [root.id, this.#menu(root, screens)] as const)
-        );
+        document.addEventListener('keydown', ({ key }) => {
+            const chart = document.querySelector<HTMLElement>('.chart:has(>.side)');
+            if (key === 'Escape' && chart) this.#close(chart);
+        });
     }
     /** The screen on which the map shows the function. */
     home(job: Job, branches = this.branches): string | undefined {
@@ -41,17 +47,70 @@ export class ReportAtlas {
         }
         return undefined;
     }
-    /** Returns how many screens are shown. */
-    render(target: HTMLElement, choice: Choice): number {
-        const tree = this.#tree(this.branches, choice);
+    /** Returns how many screens are shown. The chosen one is opened beside the map. */
+    render(target: HTMLElement, choice: Choice, chosen = ''): number {
+        const { u, parts } = this;
+        const chart = u.element('div', '', 'chart');
+        const pick = (id: string) => {
+            this.#pick(chart, id);
+        };
+        const tree = this.#tree(this.branches, { ...choice, pick });
         const count = tree.querySelectorAll('.node').length;
         if (count === 0) return 0;
+        const { frame, tools, start } = parts.canvas.mount(tree, '화면 흐름도');
         const guide =
-            '화살표 왼쪽의 빨간 테두리는 그 화면으로 갈 때 누른 곳입니다. 화면 옆에는 거기서 할 수 있는 일이 있고, 아래로는 더 들어간 화면이 이어집니다.';
-        target.append(this.u.element('p', guide, 'guide'), tree);
+            '왼쪽에서 오른쪽으로 이어집니다. 화살표 위의 캡처는 누른 곳이고, 화면을 누르면 자세한 내용이 열립니다.';
+        const bar = u.element('div', '', 'chart-bar');
+        bar.append(u.element('p', guide, 'guide'), tools);
+        chart.append(frame);
+        target.append(bar, chart);
+        start();
+        if (this.#node(chart, chosen)) pick(chosen);
         return count;
     }
-    #tree(branches: readonly Branch[], choice: Choice): HTMLElement {
+    #node(chart: HTMLElement, id: string): HTMLElement | undefined {
+        const nodes = chart.querySelectorAll<HTMLElement>('.node');
+        return [...nodes].find((node) => node.dataset['id'] === id);
+    }
+    #pick(chart: HTMLElement, id: string): void {
+        const screen = this.story.screen(id);
+        const node = this.#node(chart, id);
+        // A search may have left it out. Its own address shows the map with all screens.
+        if (!node || !screen) {
+            this.u.navigate('map', id);
+            return;
+        }
+        this.#clear(chart);
+        node.classList.add('chosen');
+        for (let item = node.closest('li'); item; ) {
+            item.classList.add('on');
+            const fold = item.closest('details');
+            if (fold) fold.open = true;
+            item = item.parentElement?.closest('li') ?? null;
+        }
+        const side = this.parts.side.render(screen, {
+            go: (to) => {
+                this.#pick(chart, to);
+            },
+            close: () => {
+                this.#close(chart);
+            },
+        });
+        chart.append(side);
+        side.focus({ preventScroll: true });
+        node.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    #clear(chart: HTMLElement): void {
+        chart.querySelector('.side')?.remove();
+        for (const item of chart.querySelectorAll('.on')) item.classList.remove('on');
+        chart.querySelector('.chosen')?.classList.remove('chosen');
+    }
+    #close(chart: HTMLElement): void {
+        const button = chart.querySelector<HTMLElement>('.chosen .screen');
+        this.#clear(chart);
+        button?.focus({ preventScroll: true });
+    }
+    #tree(branches: readonly Branch[], drawing: Drawing): HTMLElement {
         const list = this.u.element('ul', '', 'tree');
         const kind = ({ screenId }: Branch) => {
             const screen = this.story.screen(screenId);
@@ -59,13 +118,28 @@ export class ReportAtlas {
             return !screen || screen.dialog || screen.entry ? screenId : screen.template;
         };
         for (const group of Map.groupBy(branches, (branch) => kind(branch)).values()) {
-            const items = group.flatMap((branch) => this.#branch(branch, choice) ?? []);
+            const items = group.flatMap((branch) => this.#branch(branch, drawing) ?? []);
             // Many screens of one kind, such as products, are alike. Some of them are enough.
             const several = items.length > 4;
             list.append(...(several ? items.slice(0, 3) : items));
             if (several) list.append(this.#more(items.slice(3)));
         }
         return list;
+    }
+    /** Many screens after one would make the map far higher than wide. Then they take several lanes. */
+    #lanes(list: HTMLElement): HTMLElement {
+        const items = [...list.children];
+        if (items.length <= 6) return list;
+        const size = Math.max(6, Math.ceil(items.length / 4));
+        const lanes = this.u.element('ul', '', 'tree lanes');
+        for (let start = 0; start < items.length; start += size) {
+            const lane = this.u.element('li', '', 'lane');
+            const part = this.u.element('ul', '', 'tree');
+            part.append(...items.slice(start, start + size));
+            lane.append(part);
+            lanes.append(lane);
+        }
+        return lanes;
     }
     #more(items: readonly HTMLElement[]): HTMLElement {
         const u = this.u;
@@ -78,21 +152,20 @@ export class ReportAtlas {
         item.append(fold);
         return item;
     }
-    /** Undefined when neither the screen nor anything below it was chosen. */
-    #branch(branch: Branch, choice: Choice): HTMLElement | undefined {
+    /** Undefined when neither the screen nor anything after it was chosen. */
+    #branch(branch: Branch, drawing: Drawing): HTMLElement | undefined {
         const screen = this.story.screen(branch.screenId);
         if (!screen) return;
-        const below = this.#tree(branch.children, choice);
-        const own = this.#chosen(branch.jobs, choice);
-        const shared = this.#chosen(branch.shared, choice);
-        const empty = own.length + shared.length + below.childElementCount === 0;
-        if (empty && !choice.all && !this.#named(screen, choice)) return;
+        const after = this.#lanes(this.#tree(branch.children, drawing));
+        const own = this.#chosen(branch.jobs, drawing);
+        const shared = this.#chosen(branch.shared, drawing);
+        const empty = own.length + shared.length + after.childElementCount === 0;
+        if (empty && !drawing.all && !this.#named(screen, drawing)) return;
         const item = this.u.element('li');
-        const node = this.u.element('div', '', 'node');
-        node.dataset['id'] = screen.id;
-        node.append(...this.#way(screen), this.#leaves(screen, { own, shared }, choice));
-        item.append(node);
-        if (below.childElementCount > 0) item.append(this.#under(below));
+        const hop = this.u.element('div', '', 'hop');
+        hop.append(...this.#edge(screen), this.#card(screen, { own, shared }, drawing));
+        item.append(hop);
+        if (after.childElementCount > 0) item.append(this.#under(screen, after));
         return item;
     }
     #chosen(ids: readonly string[], { jobs }: Choice): readonly Job[] {
@@ -102,104 +175,64 @@ export class ReportAtlas {
     #named(screen: FlowScreen, { term }: Choice): boolean {
         if (term === '') return false;
         const { name, detail, template } = screen;
-        const causes = this.#arrival(screen)?.causes ?? [];
+        const causes = this.story.arrival(screen)?.causes ?? [];
         const words = [name, detail, template, ...causes.map((c) => this.u.named(c.actionId))];
         return words.join(' ').toLowerCase().includes(term.toLowerCase());
     }
-    #arrival({ id, parent }: FlowScreen): FlowMove | undefined {
-        return this.story.screen(parent ?? '')?.moves.find(({ to }) => to === id);
+    /** The arrow to the screen, with what was pressed on the one before. */
+    #edge(screen: FlowScreen): readonly HTMLElement[] {
+        if (screen.parent === null) return [];
+        const edge = this.u.element('div', '', 'edge');
+        const [cause] = this.story.arrival(screen)?.causes ?? [];
+        if (cause) {
+            const pressed = this.story.cause(cause);
+            pressed.classList.add('pressed');
+            edge.append(pressed);
+        }
+        return [edge];
     }
-    /** What was pressed on the screen before, and the screen that opened. */
-    #way(screen: FlowScreen): readonly HTMLElement[] {
-        const { u, story } = this;
-        const move = this.#arrival(screen);
-        const start = screen === story.screens[0] ? '시작 화면' : '들어온 길이 기록되지 않음';
-        const about = screen.parent === null ? start : '';
-        const card = story.card(screen, move?.result ?? screen.id, about);
-        const [cause] = move?.causes ?? [];
-        if (!cause) return [card];
-        return [this.#pressed(cause), u.element('span', '→', 'arrow'), card];
-    }
-    #pressed(cause: Used): HTMLElement {
-        const { u, pictures, story } = this;
-        const pressed = story.cause(cause);
-        pressed.classList.add('pressed');
-        const { stateId, actionId } = cause;
-        if (pictures.spot(stateId, actionId)) return pressed;
-        // Some controls, such as those of a slide that is not in view, have no place to point at.
-        pressed.prepend(pictures.thumb(stateId, '‘' + u.named(actionId) + '’ 누른 화면'));
-        if (pictures.known(stateId))
-            pressed.append(u.element('small', '캡처에 누른 위치가 보이지 않음'));
-        return pressed;
-    }
-    #leaves(
+    #card(
         screen: FlowScreen,
         { own, shared }: { readonly own: readonly Job[]; readonly shared: readonly Job[] },
-        { term, all }: Choice
+        { term, all, pick }: Drawing
     ): HTMLElement {
-        const u = this.u;
-        const box = u.element('div', '', 'leaves');
-        const groups = [
-            ['이 화면에서 할 수 있는 일', own],
-            ['모든 화면에서 쓰는 기능', shared],
-        ] as const;
-        for (const [title, jobs] of groups) {
-            if (jobs.length === 0) continue;
-            const heading = u.element('h4', title + ' ');
-            heading.append(u.element('small', String(jobs.length)));
-            const rows = jobs.map((job) => this.overview.row(job, term, screen.id));
-            const list = u.element('div', '', 'leaf-grid');
-            u.folded(list, rows, all && rows.length > 10 ? 8 : rows.length, '개 더 보기');
-            box.append(heading, list);
-        }
-        if (all) box.append(...this.#others(screen, [...own, ...shared]));
-        if (all && box.childElementCount === 0) box.append(...this.#contents(screen));
-        return box;
+        const { u, story } = this;
+        const { id, dialog, parent } = screen;
+        const open = () => {
+            pick(id);
+        };
+        const node = u.element('div', '', dialog ? 'node dialog' : 'node');
+        node.dataset['id'] = id;
+        const about = parent === null ? story.start(screen) : '';
+        node.append(story.card(screen, story.arrival(screen)?.result ?? id, { about, open }));
+        const jobs = [...own, ...shared];
+        const shown = all && jobs.length > 5 ? jobs.slice(0, 4) : jobs;
+        node.append(...shown.map((job) => this.#task(job, term)));
+        const rest = jobs.length - shown.length;
+        if (rest > 0) node.append(u.button('나머지 ' + String(rest) + '개 보기', open, 'rest'));
+        return node;
     }
-    #root(screen: FlowScreen): FlowScreen {
-        const parent = this.story.screen(screen.parent ?? '');
-        return parent ? this.#root(parent) : screen;
-    }
-    /** Functions of the first screen of a tree that more than half of its pages have too. */
-    #menu(root: FlowScreen, screens: readonly FlowScreen[]): ReadonlySet<Job> {
-        const pages = screens.filter(({ dialog }) => !dialog);
-        const jobsOf = ({ items }: FlowScreen) =>
-            new Set(items.flatMap(({ actionId }) => this.overview.serving(actionId) ?? []));
-        const lists = pages.map((page) => jobsOf(page));
-        const often = [...jobsOf(root)].filter(
-            (job) => lists.filter((jobs) => jobs.has(job)).length * 2 > pages.length
-        );
-        return new Set(often);
-    }
-    /** Functions that this screen has as well, but that the map lists on another one. */
-    #others(screen: FlowScreen, listed: readonly Job[]): readonly HTMLElement[] {
+    #task(job: Job, term: string): HTMLElement {
         const { u, overview } = this;
-        const items = screen.items.filter(({ common, outcome }) => !common || outcome !== 'move');
-        const opener = screen.dialog ? (this.#arrival(screen)?.causes ?? []) : [];
-        const serving = [...opener, ...items].map((item) => overview.serving(item.actionId));
-        const menu = this.#menus.get(this.#root(screen).id);
-        const jobs = [...new Set(serving)].filter(
-            (job) => job !== undefined && !listed.includes(job) && menu?.has(job) !== true
-        );
-        if (jobs.length === 0) return [];
-        const line = u.element('p', '', 'pages');
-        for (const job of jobs) if (job) line.append(u.refer('jobs', job.id, job.name));
-        const title = screen.dialog ? '이 창을 여는 기능' : '다른 화면과 같은 기능';
-        return [u.element('h4', title), line];
+        const open = () => {
+            u.navigate('jobs', job.id);
+        };
+        const task = u.button('', open, 'task');
+        task.title = job.name;
+        task.append(u.element('strong', job.name), overview.chip(job));
+        const found = overview.found(job, term);
+        if (found !== undefined) task.append(u.element('small', '찾은 말: ' + found));
+        return task;
     }
-    /** The headings of a screen that has no function, since they are what it is there for. */
-    #contents({ id, name }: FlowScreen): readonly HTMLElement[] {
-        const { u } = this;
-        const headings = u.states.get(id)?.observation.headings ?? [];
-        const known = new Set([name, this.overview.catalog.service]);
-        const told = [...new Set(headings)].filter((heading) => !known.has(heading)).slice(0, 4);
-        const title = u.element('h4', '읽는 화면');
-        return [title, ...told.map((heading) => u.element('p', heading, 'reading'))];
-    }
-    #under(below: HTMLElement): HTMLElement {
-        const fold = this.u.element('details', '', 'under');
+    #under({ name }: FlowScreen, after: HTMLElement): HTMLElement {
+        const u = this.u;
+        const fold = u.element('details', '', 'under');
         fold.open = true;
-        fold.append(this.u.element('summary', '여기서 들어가는 화면'), below);
+        const count = String(after.querySelectorAll('.node').length);
+        const summary = u.element('summary');
+        summary.setAttribute('aria-label', '‘' + name + '’에서 들어가는 화면 ' + count + '개');
+        summary.append(u.element('span', count));
+        fold.append(summary, after);
         return fold;
     }
 }

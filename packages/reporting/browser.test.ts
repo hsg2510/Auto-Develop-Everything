@@ -428,10 +428,10 @@ for (const width of widths) {
 }
 it('finds a function by the words on the page and leaves only one kind of them', async () => {
     const { page } = await openAlone(shopView, 1280);
-    const names = () => page.locator('.job strong').allTextContents();
+    const names = () => page.locator('.task strong').allTextContents();
     await page.getByRole('searchbox').fill('지금 상품');
     expect(await names()).toEqual(['정렬 고르기']);
-    expect(await textOf(page.locator('.job small').first())).toBe('찾은 말: 지금 상품 보기');
+    expect(await textOf(page.locator('.task small').first())).toBe('찾은 말: 지금 상품 보기');
     await page.getByRole('searchbox').fill('');
     const seen = page.locator('.chips').getByRole('button', { name: '확인함' });
     await seen.click();

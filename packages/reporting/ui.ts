@@ -119,6 +119,15 @@ export class ReportUi {
         if (badges.length > 0) this.badges(box, badges);
         return box;
     }
+    /** Remembers how far parts are scrolled. Taking them off the page would lose it. */
+    hold(root: HTMLElement, parts: string): () => void {
+        const places = [...root.querySelectorAll(parts)].map(
+            (part) => [part, part.scrollLeft, part.scrollTop] as const
+        );
+        return () => {
+            for (const [part, left, top] of places) part.scrollTo(left, top);
+        };
+    }
     /** Keeps the first entries visible and folds a long remainder. */
     folded(target: HTMLElement, items: readonly HTMLElement[], limit: number, unit: string): void {
         target.append(...items.slice(0, limit));

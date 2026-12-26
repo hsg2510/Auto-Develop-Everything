@@ -118,9 +118,8 @@ export class ReportOverview {
     }
     /** The words on the page itself. They help where the name of a function is not enough. */
     #about(job: Job, term: string): string {
-        const found =
-            term === '' ? undefined : this.words(job).find((word) => this.#has(word, term));
-        if (found !== undefined && !this.#has(job.name, term)) return '찾은 말: ' + found;
+        const found = this.found(job, term);
+        if (found !== undefined) return '찾은 말: ' + found;
         if (job.kind === 'out') return job.where + ' → ' + (job.note ?? '');
         const named = job.controls.filter(({ part }) => part !== 'press' && part !== 'inside');
         const names = [...new Set(named.map(({ name }) => name))].filter(
@@ -130,6 +129,11 @@ export class ReportOverview {
         if (all.length < 2 && job.kind !== 'form') return job.where;
         const rest = all.length > 3 ? ' 외 ' + String(all.length - 3) : '';
         return all.slice(0, 3).join(' · ') + rest;
+    }
+    /** Why a search found the function, unless its own name tells. */
+    found(job: Job, term: string): string | undefined {
+        if (term === '' || this.#has(job.name, term)) return;
+        return this.words(job).find((word) => this.#has(word, term));
     }
     #has(word: string, term: string): boolean {
         return word.toLowerCase().includes(term.toLowerCase());
