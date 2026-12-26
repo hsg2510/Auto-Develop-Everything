@@ -2,6 +2,7 @@ import type { Locator, Page } from 'playwright';
 import type { DispatchResult, Permit } from '@ade/ports';
 import { changeable, inputSchema } from '@ade/contracts';
 import type { ActionSpec, Scope, Visual } from '@ade/contracts';
+import { loginPage, samePage } from './addresses.js';
 import type { ServiceMemory } from './chromium.js';
 import type { Binding } from './controls.js';
 import type { NetworkGuard } from './network.js';
@@ -92,12 +93,22 @@ function interruption({ network }: PageSession, error: unknown): string {
     return covered ? 'target-covered' : 'dispatch-interrupted';
 }
 
+/**
+ * A link that led to another page did its work, whatever that page or a counter was refused. A
+ * login page is no such proof: the service may show it because the refused request was missing.
+ */
+function arrived({ page }: PageSession, { effect }: Permit, from: string): boolean {
+    const url = page.url();
+    return effect === 'read' && !samePage(from, url) && !loginPage(url);
+}
+
 export async function deliver(
     session: PageSession,
     binding: Binding,
     permit: Permit
 ): Promise<DispatchResult> {
     const { network, scope } = session;
+    const from = session.page.url();
     network.begin(permit.effect, {
         writes: permit.withoutWrite !== true,
         payment: permit.payment === true,
@@ -113,7 +124,7 @@ export async function deliver(
     const blocked = network.finish();
     if (network.refused) return { status: 'unknown', reason: 'rate-limited' };
     const refused = scope.liveChanges === true ? 'write-needed' : 'ownership-unconfirmed';
-    if (blocked)
+    if (blocked === 'navigation' || (blocked && !arrived(session, permit, from)))
         return permit.withoutWrite === true
             ? { status: 'rejected', reason: refused }
             : { status: 'unknown', reason: 'blocked-network' };

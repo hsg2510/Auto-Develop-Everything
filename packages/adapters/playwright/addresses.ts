@@ -53,6 +53,14 @@ function route(url: URL): string {
     const hash = url.hash.startsWith('#/') ? (url.hash.split('?')[0] ?? '') : '';
     return url.pathname + hash;
 }
+/** Whether two addresses name one page. `#reviews` is a place within a page, `#/reviews` another page. */
+export function samePage(one: string, other: string): boolean {
+    const [a, b] = [one, other].map((raw) => {
+        const { origin, pathname, search, hash } = new URL(raw);
+        return origin + pathname + search + (hash.startsWith('#/') ? hash : '');
+    });
+    return a === b;
+}
 /** A login form's address. One-time links that would change the session do not qualify. */
 export function loginPage(raw: string): boolean {
     try {

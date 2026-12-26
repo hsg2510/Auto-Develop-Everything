@@ -51,11 +51,24 @@ function mainPage(response: Response): Page | undefined {
     }
 }
 
+/** Whether the request would replace the page itself, not a frame within it. */
+function replaces(request: Request): boolean {
+    if (!request.isNavigationRequest()) return false;
+    try {
+        return request.frame().parentFrame() === null;
+    } catch {
+        // The page of a new window is not there yet.
+        return true;
+    }
+}
+
 export interface GuardOptions {
     readonly signedIn?: boolean;
     readonly reachable?: AddressCheck;
     readonly traffic?: Traffic;
 }
+/** What was refused during one action. A refused way to another page outweighs any other request. */
+export type Refusal = 'navigation' | 'request';
 /** What one action may do besides reading. */
 export interface Grant {
     readonly writes?: boolean;
@@ -75,7 +88,7 @@ export class NetworkGuard {
     #redirects = 0;
     readonly #log: Observation['network'][number][] = [];
     readonly #statuses = new WeakMap<Page, number>();
-    #blocked = false;
+    #blocked: Refusal | undefined;
     #pending = 0;
     readonly #closed = new AbortController();
     readonly #excerpts = new Map<string, number>();
@@ -129,10 +142,10 @@ export class NetworkGuard {
         this.#payment = payment;
         this.#arrived = false;
         this.#effect = effect;
-        this.#blocked = false;
+        this.#blocked = undefined;
         this.#redirects = 0;
     }
-    finish(): boolean {
+    finish(): Refusal | undefined {
         this.#permit = undefined;
         this.#effect = undefined;
         this.#payment = false;
@@ -199,8 +212,9 @@ export class NetworkGuard {
         // A signal in the background says nothing about what the control does.
         const foreign = this.#live && !within(request.url(), this.scope.origin);
         const aside = request.resourceType() === 'ping' || foreign || this.#arrived;
-        if (request.isNavigationRequest() || (request.method() !== 'GET' && !aside))
-            this.#blocked = true;
+        if (replaces(request)) this.#blocked = 'navigation';
+        else if (request.isNavigationRequest() || (request.method() !== 'GET' && !aside))
+            this.#blocked ??= 'request';
         await route.abort('blockedbyclient');
     }
     #reachable(url: string): boolean {

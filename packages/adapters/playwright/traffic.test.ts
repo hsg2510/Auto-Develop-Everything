@@ -27,6 +27,31 @@ const pages: Readonly<Record<string, () => string>> = {
 <a href="/counted">Visit</a>
 <button onclick="fetch('/left',{method:'POST'}).then(()=>{location.href='/counted'})">Leave</button>`,
     '/counted': () => `<h1>Counted</h1><script>${post('/visits')}</script>`,
+    '/pricing': () => '<h1>요금</h1>',
+    '/pricing/counted': () => `<h1>요금</h1><script>${post('/stats')}</script>`,
+    '/app': () => `<h1>홈</h1><script>
+const show = (address) => { history.pushState(null, '', address); document.querySelector('h1').textContent = '요금'; };
+const stats = () => fetch('/stats', { method: 'POST' }).catch(() => {});
+const embed = () => { const frame = document.createElement('iframe'); frame.src = '${foreign}/video'; document.body.append(frame); };
+const on = (event, ...steps) => { event.preventDefault(); for (const step of steps) step(); };
+</script>
+<a href="/pricing" onclick="on(event, () => show('/pricing'), stats)">Moved, then counted</a>
+<a href="/pricing" onclick="on(event, stats, () => show('/pricing'))">Counted, then moved</a>
+<a href="#/pricing" onclick="on(event, () => show('#/pricing'), stats)">Routed, then counted</a>
+<a href="#/pricing" onclick="on(event, stats, () => show('#/pricing'))">Counted, then routed</a>
+<a href="#/pricing?page=2" onclick="on(event, () => show('#/pricing?page=2'), stats)">Routed to a part, then counted</a>
+<a href="#/pricing?page=2" onclick="on(event, stats, () => show('#/pricing?page=2'))">Counted, then routed to a part</a>
+<a href="?page=2" onclick="on(event, () => show('?page=2'), stats)">Turned, then counted</a>
+<a href="?page=2" onclick="on(event, stats, () => show('?page=2'))">Counted, then turned</a>
+<a href="/pricing" onclick="on(event, () => show('/pricing'), embed)">Embedding</a>
+<a href="/orders" onclick="on(event, () => fetch('/refresh', { method: 'POST' }).catch(() => show('/login')))">Renew</a>
+<a href="/pricing/counted">Loaded, then counted</a>
+<a href="/pricing" onclick="stats()">Counted, then loaded</a>
+<a href="/likes" onclick="on(event, () => ${post('/likes')})">Stay</a>
+<a href="#reviews" onclick="${post('/likes')}">Reviews</a>
+<a href="/leaving" onclick="on(event, () => show('/leaving'), () => { location.href = '${foreign}/away'; }, stats)">Leave the service</a>
+<a href="/leaving" onclick="on(event, () => window.open('${foreign}/away'), () => setTimeout(stats, 100))">Open the service</a>
+<button onclick="show('/saved');${post('/items')}">Store</button>`,
     '/styled': () => `<h1>Styled</h1><link rel="stylesheet" href="${foreign}/look.css">
 <script src="${foreign}/run.js"></script><button>Below</button><div class="cover">Cover</div>`,
 };
@@ -49,7 +74,10 @@ const web = createServer((request, response) => {
         response.writeHead(200, { 'content-type': 'text/javascript' }).end('');
     else
         response
-            .writeHead(200, { 'content-type': 'text/html', 'set-cookie': 'visitor=1; Path=/' })
+            .writeHead(200, {
+                'content-type': 'text/html; charset=utf-8',
+                'set-cookie': 'visitor=1; Path=/',
+            })
             .end(pages[path]?.() ?? 'OK');
 });
 const other = createServer((request, response) => {
@@ -281,4 +309,76 @@ it('sends nothing at all without the permission to change the service', async ()
     });
     expect(await click('Like', { effect: 'update' })).toMatchObject({ status: 'rejected' });
     expect(posts()).toEqual([]);
+});
+
+const scopes: readonly Partial<Scope>[] = [{}, everything];
+const uncertain = { status: 'unknown', reason: 'blocked-network' };
+
+it.each([
+    ['Moved, then counted', '/pricing'],
+    ['Counted, then moved', '/pricing'],
+    ['Routed, then counted', '/app#/pricing'],
+    ['Counted, then routed', '/app#/pricing'],
+    ['Routed to a part, then counted', '/app#/pricing', '/app#/pricing'],
+    ['Counted, then routed to a part', '/app#/pricing', '/app#/pricing'],
+    ['Turned, then counted', '/app'],
+    ['Counted, then turned', '/app'],
+    ['Loaded, then counted', '/pricing/counted'],
+    ['Counted, then loaded', '/pricing'],
+])(
+    'PAGE-ARRIVAL-01 records the page a counted link leads to: %s',
+    async (name, address, from = '/app') => {
+        for (const patch of scopes) {
+            await browser.open(origin + from, scope(patch));
+            expect(await click(name, { effect: 'read' })).toEqual({ status: 'sent' });
+            const page = await browser.observe();
+            expect(page).toMatchObject({ url: origin + address, headings: ['요금'] });
+            expect(posts()).toEqual([]);
+        }
+    }
+);
+
+it.each(['Stay', 'Reviews'])(
+    'PAGE-ARRIVAL-02 leaves the result open when a link stays on its page: %s',
+    async (name) => {
+        for (const patch of scopes) {
+            await browser.open(origin + '/app', scope(patch));
+            expect(await click(name, { effect: 'read' })).toEqual(uncertain);
+            expect(posts()).toEqual([]);
+        }
+    }
+);
+
+it.each(['Leave the service', 'Open the service'])(
+    'PAGE-ARRIVAL-03 leaves the result open when it stops the way to another service: %s',
+    async (name) => {
+        for (const patch of scopes) {
+            await browser.open(origin + '/app', scope(patch));
+            expect(await click(name, { effect: 'read' })).toEqual(uncertain);
+            expect(outside).toEqual([]);
+        }
+    }
+);
+
+it('PAGE-ARRIVAL-04 leaves the result open when a button sends the request', async () => {
+    await browser.open(origin + '/app', scope());
+    expect(await click('Store', { effect: 'ui' })).toEqual(uncertain);
+    expect(posts()).toEqual([]);
+});
+
+it('PAGE-ARRIVAL-05 records a page whose embedded video is refused', async () => {
+    for (const patch of scopes) {
+        await browser.open(origin + '/app', scope(patch));
+        expect(await click('Embedding', { effect: 'read' })).toEqual({ status: 'sent' });
+        expect(await browser.observe()).toMatchObject({ url: origin + '/pricing' });
+        expect(outside).toEqual([]);
+    }
+});
+
+it('PAGE-ARRIVAL-06 does not take a refused renewal for the end of the session', async () => {
+    for (const patch of scopes) {
+        await browser.open(origin + '/app', scope(patch));
+        expect(await click('Renew', { effect: 'read' })).toEqual(uncertain);
+        expect(posts()).toEqual([]);
+    }
 });
