@@ -6,7 +6,7 @@ import {
     type Observation,
     type Outside,
 } from '@ade/contracts';
-import { accountAddress, loginPage, paymentAddress, safeRead } from './addresses.js';
+import { accountAddress, loginPage, pageFile, paymentAddress, safeRead } from './addresses.js';
 import { OutsideFiles } from './outside.js';
 import { safeUrl, signInAddress, within } from './privacy.js';
 import { excerpt } from './stream.js';
@@ -163,8 +163,7 @@ export class NetworkGuard {
         const method = request.method();
         if (this.#mode !== 'explore') return this.#reachable(url);
         if (!within(url, this.scope.origin)) return false;
-        if (method === 'GET' || method === 'HEAD')
-            return this.#readable(url) || this.#atWall(request);
+        if (method === 'GET' || method === 'HEAD') return this.#reads(request);
         if (!this.#permit || accountAddress(url)) return false;
         if (this.#live && !this.#payment && paymentAddress(url)) return false;
         const methods = this.#live ? liveMethods : writeMethods;
@@ -172,6 +171,11 @@ export class NetworkGuard {
         this.#left--;
         if (this.#left === 0) this.#permit = undefined;
         return true;
+    }
+    #reads(request: Request): boolean {
+        const url = request.url();
+        const file = request.method() === 'GET' && pageFile(url, request.resourceType());
+        return file || this.#readable(url) || this.#atWall(request);
     }
     #readable(url: string): boolean {
         return safeRead(url, this.#live) || (this.#payment && paymentAddress(url));
