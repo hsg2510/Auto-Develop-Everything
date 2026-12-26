@@ -14,6 +14,8 @@ import type { RunObserver } from '@ade/ports';
 import { startServer } from '@ade/server';
 import { interruptible } from './interrupt.js';
 import { afterPause, describeRun, explain, nextSteps } from './messages.js';
+import { initialize } from './init.js';
+import { InitError } from './init-files.js';
 import { addQaCommands } from './qa.js';
 
 type Agent = ReturnType<typeof createAgent>;
@@ -55,7 +57,7 @@ function show(summary: RunSummary): void {
 }
 const cli = new Command()
     .name('ade')
-    .version('0.1.0')
+    .version('0.4.0')
     .description('Discover and document a web service');
 cli.option('--data-dir <path>', 'directory for SQLite and reports', '.ade').option(
     '--progress',
@@ -299,10 +301,22 @@ serve.action(async () => {
         await server.close();
     });
 });
+cli.command('init')
+    .description('install ADE skills, quality tools, Vitest and Playwright')
+    .option(
+        '--skip-install',
+        'write settings and dependencies without installing packages or Chromium'
+    )
+    .option('--skip-browser', 'install packages without downloading Chromium')
+    .action((options: { skipInstall?: boolean; skipBrowser?: boolean }) => {
+        print(initialize(options));
+    });
 addQaCommands(cli);
 try {
     await cli.parseAsync();
 } catch (error) {
-    process.stderr.write('ade: ' + explain(error) + '\n');
+    process.stderr.write(
+        'ade: ' + (error instanceof InitError ? error.message : explain(error)) + '\n'
+    );
     process.exitCode = 1;
 }

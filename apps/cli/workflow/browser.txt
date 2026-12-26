@@ -1,0 +1,9 @@
+import { expect, test } from '@playwright/test';
+
+test('브라우저 테스트 예제 · 완료 항목을 선택한다', async ({ page }) => {
+    await page.setContent('<label><input type="checkbox"> 완료</label>');
+    const done = page.getByRole('checkbox', { name: '완료' });
+    await expect(done).not.toBeChecked();
+    await done.click();
+    await expect(done).toBeChecked();
+});

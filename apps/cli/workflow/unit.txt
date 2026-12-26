@@ -1,0 +1,6 @@
+import { expect, it } from 'vitest';
+
+it('단위 테스트 예제 · 중복된 태그를 제거하고 입력 순서를 유지한다', () => {
+    const tags = ['beta', 'alpha', 'beta'];
+    expect([...new Set(tags)]).toEqual(['beta', 'alpha']);
+});

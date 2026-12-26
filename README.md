@@ -10,6 +10,14 @@ Canvas와 WebGL 그림 속 도형, 스스로 바뀌는 영역, 여러 설정이 
 
 프로젝트 폴더를 알려 주면 코드도 읽어, 찾은 기능이 코드의 어디에 있고 코드와 어떻게 다른지 함께 보여 줍니다. 폴더를 주지 않으면 지금까지와 똑같이 브라우저만 사용합니다.
 
+## 다른 프로젝트에 설치하기
+
+아래 설치 절차로 저장소 의존성을 준비한 뒤 루트에서 `pnpm pack:ade`를 실행합니다. 생성된 `dist/auto-develop-everything-0.4.0.tgz` 하나를 대상 프로젝트로 복사하면 CLI와 관리 화면, 탐색·QA SDK를 함께 쓸 수 있습니다. 공개 레지스트리에는 올리지 않습니다.
+
+대상 프로젝트에서 설치 후 `npx ade init`을 한 번 실행하면 Codex와 Claude Code에 개발 절차와 스킬이 설치됩니다. JavaScript·TypeScript 프로젝트에는 Vitest와 Playwright, Chromium을 준비합니다. `npm run test:unit`과 `npm run test:e2e`로 각각 실행합니다. TypeScript 프로젝트에는 타입 검사, ESLint, Prettier 설정과 개발 의존성도 추가합니다. 기존 설정과 스크립트는 유지합니다. Chromium 설치만 미루려면 `--skip-browser`, 모든 설치를 미루려면 `npx ade init --skip-install`을 사용하세요.
+
+[외부 프로젝트 설치 및 사용법](docs/consumer.md)에 npm 설치, Chromium 준비, 기능 명세 연결과 SDK 예제가 있습니다. 설치한 프로젝트에서 아래 Library API 예제의 `@ade/bootstrap`은 `auto-develop-everything`으로 바꿉니다.
+
 ## 설치와 첫 실행
 
 Node.js 24.22.1, pnpm 10.33.0을 기준으로 검증했습니다. 아래 명령은 저장소 루트에서 실행합니다. `nvm`이 없다면 먼저 [Node.js](https://nodejs.org/)를 설치하세요.

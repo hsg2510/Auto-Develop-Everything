@@ -1,6 +1,6 @@
 {
     "name": "auto-develop-everything",
-    "version": "0.1.0",
+    "version": "0.4.0",
     "private": true,
     "type": "module",
     "packageManager": "pnpm@10.33.0",
@@ -11,7 +11,8 @@
         "format": "prettier --write . --ignore-unknown",
         "format:check": "prettier --check . --ignore-unknown",
         "check": "pnpm typecheck && pnpm run \"/^(?:lint|format:check|check:deps)$/\"",
-        "build": "tsc -b && pnpm --filter @ade/web build",
+        "build": "tsc -b && node scripts/workflow.ts && pnpm --filter @ade/web build",
+        "pack:ade": "pnpm build && node scripts/pack.ts",
         "ade": "node apps/cli/dist/index.js",
         "test": "pnpm build && vitest run",
         "e2e": "pnpm build && playwright test",
