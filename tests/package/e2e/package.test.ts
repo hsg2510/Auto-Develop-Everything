@@ -171,6 +171,54 @@ it('ADE-INIT-02 appends instructions once and preserves unrelated project files'
     expect(manifest).toMatchObject({ private: true });
 });
 
+const rules = '# 팀 규칙\n';
+const section = '## ADE 개발 절차';
+it.each([
+    { name: '팀 규칙', files: { 'AGENTS.md': rules }, first: '@AGENTS.md' },
+    {
+        name: '팀 규칙과 ADE 안내',
+        files: { 'AGENTS.md': rules },
+        guided: true,
+        first: '@AGENTS.md',
+    },
+    { name: 'AGENTS.md 없음', files: {}, first: section },
+    { name: '공백', files: { 'AGENTS.md': ' \n\n' }, first: section },
+    { name: 'ADE 안내만', files: {}, guided: true, first: section },
+    {
+        name: '.claude/CLAUDE.md의 지침',
+        files: { 'AGENTS.md': rules, '.claude/CLAUDE.md': '# Claude 규칙\n' },
+        first: section,
+    },
+    {
+        name: 'CLAUDE.md의 지침',
+        files: { 'AGENTS.md': rules, 'CLAUDE.md': '# Claude 규칙\n' },
+        first: '# Claude 규칙',
+    },
+])(
+    'ADE-INIT-20 keeps AGENTS.md readable from a new CLAUDE.md: $name',
+    async ({ files, guided = false, first }) => {
+        await using project = await temporaryProject();
+        const { cwd } = project;
+        const claude = path.join(cwd, 'CLAUDE.md');
+        for (const [file, text] of Object.entries(files)) {
+            await mkdir(path.dirname(path.join(cwd, file)), { recursive: true });
+            await writeFile(path.join(cwd, file), text);
+        }
+        if (guided) {
+            // An interrupted installation leaves the guide in AGENTS.md without a CLAUDE.md.
+            run(cwd, workspaceCli, 'init', '--skip-install');
+            await rm(claude);
+        }
+        run(cwd, workspaceCli, 'init', '--skip-install');
+        const second: unknown = JSON.parse(run(cwd, workspaceCli, 'init', '--skip-install'));
+        expect(second).toMatchObject({ created: [], updated: [] });
+        const body = await readFile(claude, 'utf8');
+        expect(body.split('\n')[0]).toBe(first);
+        expect(body.split('@AGENTS.md')).toHaveLength(first === '@AGENTS.md' ? 2 : 1);
+        expect(body.split(section)).toHaveLength(2);
+    }
+);
+
 it.each(['.claude/skills/ade-develop/SKILL.md', 'docs', '.agents'])(
     'ADE-INIT-03 refuses conflicting %s before writing',
     async (conflict) => {

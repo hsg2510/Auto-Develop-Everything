@@ -44,6 +44,16 @@ function plan(file: string, text: string, guide = false): Change {
     return { file, action: 'updated', text: suffix.replaceAll('\n', newline) };
 }
 
+// Claude Code ignores AGENTS.md once a CLAUDE.md exists, so a new one has to import its rules.
+function importRules(claude: Change): Change {
+    // A project with .claude/CLAUDE.md already had AGENTS.md ignored.
+    if (claude.action !== 'created' || fs.existsSync('.claude/CLAUDE.md')) return claude;
+    const [[guide, skill]] = skills;
+    const text = existing(guide)?.replaceAll('\r\n', '\n') ?? '';
+    const rules = text.replace(instructions(skill).trim(), '').trim();
+    return rules === '' ? claude : { ...claude, text: '@' + guide + '\n\n' + claude.text };
+}
+
 function changes(): Change[] {
     const files = new Map<string, string>();
     for (const file of resources) {
@@ -52,7 +62,8 @@ function changes(): Change[] {
     const result: Change[] = [];
     for (const [guide, skill] of skills) {
         for (const [file, text] of files) result.push(plan(skill + '/' + file, text));
-        result.push(plan(guide, instructions(skill), true));
+        const change = plan(guide, instructions(skill), true);
+        result.push(guide === 'CLAUDE.md' ? importRules(change) : change);
     }
     const sample = files.get(template);
     if (sample === undefined) throw new InitError('명세 템플릿이 없습니다.');

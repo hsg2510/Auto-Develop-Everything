@@ -50,6 +50,33 @@ codex login status
 
 **공개 주소는 기본적으로 정제한 UI 명칭·역할·근거 유형을 외부 모델로 보낼 수 있습니다.** 전송이 허용된 서비스에서만 사용하세요. 비공개 서비스에서는 `--no-ai`로 전송을 끌 수 있습니다. 로컬 허용 모드에서 전송하려면 `--ai`를 별도로 지정합니다. 스크린샷은 모델로 전송하지 않습니다. 표의 행이나 목록 항목에 든 사람 이름 같은 내용도 제외하지만, 제목이나 본문에 있는 이름까지 모두 가려내지는 못합니다.
 
+### Claude Code 설정
+
+Claude Code는 ADE 개발 절차를 따라 코드를 쓰는 개발 agent로 사용합니다. `ade explore`와 `ade qa run --ai`의 AI 분석은 Claude로 바꿀 수 없으며 위의 Codex 설정이 필요합니다. Codex 없이 탐색하려면 `--no-ai`를 붙이세요.
+
+macOS, Linux, WSL에서는 다음과 같이 설치하고 로그인합니다. 이미 설치·로그인했다면 건너뜁니다.
+
+```sh
+curl -fsSL https://claude.ai/install.sh | bash
+claude --version
+claude auth login
+claude auth status
+```
+
+대상 프로젝트의 루트에 [배포 파일](#다른-프로젝트에-설치하기)을 복사한 뒤 ADE를 설치하고 Claude Code를 엽니다.
+
+```sh
+npm install --save-dev ./auto-develop-everything-0.4.0.tgz
+npx ade init
+claude
+```
+
+`ade init`은 `CLAUDE.md`에 개발 절차를 추가하고 `.claude/skills/ade-develop/`에 스킬을 설치합니다. 기능 추가나 버그 수정을 요청하면 Claude가 이 절차를 따르며, `/ade-develop`으로 직접 호출할 수도 있습니다. 초기화 전에 열어 둔 세션이 있다면 새로 여세요.
+
+Claude Code는 기본적으로 `CLAUDE.md`가 있으면 `AGENTS.md`를 따로 읽지 않습니다. 그래서 프로젝트 지침이 `AGENTS.md`에만 있었다면 `ade init`이 새 `CLAUDE.md`의 첫 줄에 `@AGENTS.md`를 넣어 기존 지침을 계속 읽게 합니다. 이미 있던 `CLAUDE.md`에는 넣지 않으므로 `AGENTS.md`도 읽게 하려면 직접 추가하세요.
+
+이 저장소에서 작업할 때는 `ade init`이 필요 없습니다. 스킬이 이미 연결되어 있고, `CLAUDE.md`가 없어 Claude Code 2.1.277 이상이 `AGENTS.md`를 바로 읽습니다.
+
 ## CLI
 
 ```sh

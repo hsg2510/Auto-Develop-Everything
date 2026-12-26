@@ -16,6 +16,7 @@ code: [apps/cli, scripts/workflow.ts, scripts/pack.ts, vitest.config.ts]
 
 - 전역 설정, 인증 정보와 QA 기록은 프로젝트 초기화 대상에서 제외한다.
 - 기존 스킬을 덮어쓰는 업데이트는 사용자의 수정 내용을 보존하기 위해 제외한다.
+- 이미 있는 CLAUDE.md에 AGENTS.md를 가져오는 문구를 넣는 일은 사용자가 정한 지침 구성을 바꾸므로 제외한다.
 
 ## 인수 조건
 
@@ -155,3 +156,19 @@ code: [apps/cli, scripts/workflow.ts, scripts/pack.ts, vitest.config.ts]
 - 검증: e2e
 - 조작: 현재 프로젝트의 단위 테스트와 .claude/worktrees, .worktrees, worktrees 아래 별도 작업 사본의 실패하는 테스트를 함께 둔다.
 - 기대: ADE 저장소와 새 Vitest 설정은 루트에 있는 세 작업 사본 폴더를 제외하고 현재 프로젝트의 단위 테스트를 실행한다.
+
+### ADE-INIT-20 CLAUDE.md를 새로 만들면 기존 AGENTS.md의 지침을 가져온다
+
+- 검증: e2e
+- 조작: 아래 파일이 있는 프로젝트에서 `ade init --skip-install`을 두 번 실행한다.
+- 기대: CLAUDE.md에 ADE 안내가 한 번 있다. 두 번째 결과의 created와 updated는 빈 배열이다.
+
+| 경우                                        | 기대                                                    |
+| ------------------------------------------- | ------------------------------------------------------- |
+| AGENTS.md에 `# 팀 규칙`이 있음              | CLAUDE.md의 첫 줄이 `@AGENTS.md`다                      |
+| AGENTS.md에 `# 팀 규칙`과 ADE 안내가 있음   | CLAUDE.md의 첫 줄이 `@AGENTS.md`다                      |
+| AGENTS.md가 없음                            | CLAUDE.md에 `@AGENTS.md`가 없다                         |
+| AGENTS.md에 공백만 있음                     | CLAUDE.md에 `@AGENTS.md`가 없다                         |
+| AGENTS.md에 ADE 안내만 있음                 | CLAUDE.md에 `@AGENTS.md`가 없다                         |
+| AGENTS.md와 .claude/CLAUDE.md에 지침이 있음 | CLAUDE.md에 `@AGENTS.md`가 없다                         |
+| AGENTS.md와 CLAUDE.md에 지침이 있음         | CLAUDE.md의 기존 첫 줄이 그대로이고 `@AGENTS.md`가 없다 |
