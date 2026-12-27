@@ -41,6 +41,7 @@ afterAll(() => {
 beforeEach(async () => {
     folder = await mkdtemp(path.join(tmpdir(), 'ade-provider-'));
     env = { ...process.env, CODEX_HOME: folder, CLAUDE_CODE_OAUTH_TOKEN: '' };
+    delete env['ADE_AI_PROVIDER'];
     vi.stubEnv('CODEX_HOME', folder);
     vi.stubEnv('CLAUDE_CODE_OAUTH_TOKEN', '');
     // An agent of this process would read the token files of the repository.
@@ -281,4 +282,59 @@ it('AI-PROVIDER-12 leaves a model of the program alone', async () => {
     } finally {
         await qa.close();
     }
+});
+
+it('AI-PROVIDER-15 validates environment choices only in commands with a provider', async () => {
+    await project();
+    env['ADE_AI_PROVIDER'] = 'invalid';
+    for (const command of [
+        ['explore', url],
+        ['qa', 'run', url, '--ai'],
+    ]) {
+        const result = ade(...command);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('ADE_AI_PROVIDER');
+        expect(result.stderr).toContain('Allowed choices are claude, codex');
+    }
+    expect(ade('qa', 'check').stdout).toMatch(/^\{/u);
+});
+
+it.skipIf(process.platform !== 'darwin')(
+    'AI-PROVIDER-15 explicit CLI choice overrides even an invalid environment value',
+    async () => {
+        await project();
+        for (const command of [
+            ['explore', url, ...explore],
+            ['qa', 'run', url, '--ai'],
+        ]) {
+            env['ADE_AI_PROVIDER'] = 'codex';
+            expect(ade(...command).stderr).toContain(setup.codex);
+            env['ADE_AI_PROVIDER'] = 'invalid';
+            expect(ade(...command, '--provider', 'claude').stderr).toContain(setup.claude);
+        }
+    }
+);
+
+it('AI-PROVIDER-16 an unavailable AI leaves the skipped report but exits unsuccessfully', async () => {
+    await project();
+    const noAI = ade('qa', 'run', url);
+    expect(noAI.status, noAI.stderr).toBe(0);
+    expect(JSON.parse(noAI.stdout)).toMatchObject({ results: { skipped: 1 } });
+    // The CLI cannot be found. Never send a request or use the developer's own login.
+    env['PATH'] = folder;
+    env['CLAUDE_CODE_OAUTH_TOKEN'] = 'fake-for-offline-test';
+    const child = spawn(process.execPath, [cli, 'qa', 'run', url, '--ai'], { cwd: folder, env });
+    let output = '';
+    let diagnostics = '';
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+        output += chunk;
+    });
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+        diagnostics += chunk;
+    });
+    await once(child, 'close');
+    const summary: unknown = JSON.parse(output);
+    expect(summary).toMatchObject({ results: { skipped: 1 } });
+    expect(summary).toHaveProperty('files.length', 2);
+    expect(child.exitCode, diagnostics).toBe(1);
 });

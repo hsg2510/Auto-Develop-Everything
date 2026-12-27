@@ -2,6 +2,12 @@ import type { InterventionRecord, RunSummary } from '@ade/contracts';
 
 const errors = new Map(
     Object.entries({
+        'Map QA incomplete': 'ade qa check의 차단 항목을 먼저 해결하세요.',
+        'Map empty':
+            '준비된 명세가 없어 지도를 만들지 않았습니다. docs/specs의 ready 명세를 확인하세요.',
+        'Map conflict': '기존 docs/code-map.html을 보존했습니다. 경로를 확인하세요.',
+        'Map changed': '지도 생성 중 입력이 변경되었습니다. 다시 확인하세요.',
+        'Map input too large': '명세 제목 목록이 AI 입력 한도를 넘었습니다.',
         'Local or private target':
             '내부 주소 접근을 차단했습니다. 승인된 루프백 테스트에는 --allow-local을 사용하세요.',
         'Sensitive URL': '인증·개인정보가 포함되지 않은 시작 주소가 필요합니다.',

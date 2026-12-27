@@ -4,9 +4,10 @@
 
 ## 개발 절차
 
-코드를 쓰거나 고칠 때는 [ade-develop skill](.agents/skills/ade-develop/SKILL.md)을 따른다. 명세 → 테스트와 구현 → 품질 검사와 리팩토링 → QA → 버그의 회귀 테스트 순서로 진행한다.
+코드를 쓰거나 고칠 때는 [ade-develop skill](.agents/skills/ade-develop/SKILL.md)을 따른다. 예시 지도와 명세 → 인터페이스 설계(IOD) → 테스트와 구현 → 품질 검사와 리팩토링 → QA → 버그의 회귀 테스트 → 코드 지도 갱신 순서로 진행한다.
 
 - 기능 명세는 `docs/specs/`에 둔다. 동작을 바꾸면 명세를 먼저 고친다.
+- 구현 전에 스킬의 규모별 설계 기준을 적용한다. 전체·변경 설계는 `docs/designs/`에 기록하고 GoF 패턴 선택 근거와 구현 진입 조건을 확인한다.
 - 테스트 제목에 증명하는 인수 조건이나 버그의 ID를 적는다.
 - `docs/qa/`는 `ade qa`가 관리한다. 상태를 손으로 바꾸지 않는다.
 
@@ -17,7 +18,7 @@
 
 - 다른 패키지는 공개 진입점으로만 사용한다. 순환 참조와 내부 경로 import를 피한다.
 - Domain이 상태 변경과 불변식을 소유한다. 예를 들어 실행 예산은 `ExplorationRun.reserve()`가 검사하고 변경한다. CLI나 HTTP 핸들러가 잔여량을 직접 수정하지 않는다.
-- Application이 유스케이스와 외부 작업에 필요한 포트를 정의한다. Playwright, Codex CLI, SQLite 구현은 어댑터에 두고 `bootstrap`에서 주입한다. Domain은 외부 SDK나 시스템 시계에 직접 의존하지 않는다.
+- Application이 유스케이스와 외부 작업에 필요한 포트를 정의한다. Playwright, Claude·Codex CLI, SQLite 구현은 어댑터에 두고 `bootstrap`에서 주입한다. Domain은 외부 SDK나 시스템 시계에 직접 의존하지 않는다.
 - 공개 API에는 필요한 결과만 반환한다. 변경 가능한 내부 컬렉션이나 Playwright의 `Page`를 노출하지 않는다. [설계 22장](docs/architecture.html#ch22)
 
 ## 함수와 클래스의 크기
@@ -40,5 +41,5 @@
 
 ## 검증
 
-첫 구현 단위가 완성되면 `pnpm typecheck`와 `pnpm lint`를 실행한다. 작업을 마칠 때 `pnpm check`(typecheck, lint, format:check, check:deps)와 `pnpm build`, 변경 범위의 테스트를 실행하고 `ade qa check`로 남은 일이 없는지 확인한다.
+첫 구현 단위가 완성되면 `pnpm typecheck`와 `pnpm lint`를 실행한다. 작업을 마칠 때 `pnpm check`(typecheck, lint, format:check, check:deps)와 `pnpm build`, 변경 범위의 테스트를 실행하고 `ade qa check`로 남은 일이 없는지 확인한다. 구현을 변경한 경우 검증 후 `ade code-map`으로 코드 지도를 갱신한다.
 자동 검사 기준은 [ESLint 설정](eslint.config.mjs)과 [TypeScript 설정](tsconfig.base.json)을 따른다. 구조에 영향을 주는 기준이 바뀌면 이 문서도 함께 갱신한다.

@@ -107,8 +107,15 @@ export function addQaCommands(cli: Command): void {
         });
         await use(async (agent, signal) => {
             const receipt = await agent.run.execute(request, signal);
-            print(summary(receipt));
+            const report = summary(receipt);
+            print(report);
             advise(receipt.report.gate);
+            if (request.ai && (report.stopReason !== null || report.results.skipped > 0)) {
+                log(
+                    'ade: AI QA가 끝나지 않았습니다. 실행 보고서와 선택한 공급자의 연결 상태를 확인하세요.'
+                );
+                process.exitCode = 1;
+            }
         }, provider);
     });
     const check = qa

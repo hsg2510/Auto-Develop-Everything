@@ -137,3 +137,8 @@ export interface RunQa {
 export interface CheckQa {
     execute(project: string): Promise<QaGate>;
 }
+
+/** A map summary never receives implementation text, paths or test data. */
+export interface MapSummaryPort {
+    summarize(title: string, criteria: readonly string[], signal: AbortSignal): Promise<string>;
+}

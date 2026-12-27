@@ -3,7 +3,7 @@
 Node.js 24.22.1 이상과 npm을 준비합니다. 대상 프로젝트에 배포 파일을 복사하고 그 프로젝트의 루트에서 실행합니다. 팀이나 CI도 설치하려면 배포 파일을 같은 상대 경로에 둡니다.
 
 ```sh
-npm install --save-dev ./auto-develop-everything-0.4.0.tgz
+npm install --save-dev ./auto-develop-everything-0.5.0.tgz
 npx ade init
 npx ade qa check
 ```
@@ -21,7 +21,23 @@ npx ade qa check
 
 Claude Code는 기본적으로 `CLAUDE.md`가 있으면 `AGENTS.md`를 읽지 않습니다. 기존 지침이 `AGENTS.md`에만 있으면 새로 만드는 `CLAUDE.md`의 첫 줄에 `@AGENTS.md`를 넣어 함께 읽게 합니다. 기존 `CLAUDE.md`나 `.claude/CLAUDE.md`가 있는 프로젝트에는 넣지 않습니다. 이전 버전의 ADE로 초기화해 `CLAUDE.md`가 이미 있다면 `@AGENTS.md`를 직접 추가하세요.
 
-결과 JSON에서 생성한 파일은 `created`, 안내를 추가한 파일은 `updated`, 같은 파일은 `unchanged`로 확인합니다. 기존 스킬 또는 템플릿 내용이 다르거나 설치 경로에 심볼릭 링크가 있으면 쓰기 전에 중단합니다. 파일을 비교해 충돌을 해결한 뒤 다시 실행하세요. 쓰기 중 권한 오류가 나면 일부 파일은 남을 수 있으며 권한 복구 후 재실행하면 이어서 설치합니다.
+결과 JSON에서 생성한 파일은 `created`, 안내를 추가한 파일은 `updated`, 같은 파일은 `unchanged`로 확인합니다. 자동 갱신 대상 외의 기존 스킬 또는 템플릿 내용이 다르거나 설치 경로에 심볼릭 링크가 있으면 쓰기 전에 중단합니다. 파일을 비교해 충돌을 해결한 뒤 다시 실행하세요. 쓰기 중 권한 오류가 나면 일부 파일은 남을 수 있으며 권한 복구 후 재실행하면 이어서 설치합니다.
+
+## 개발 절차와 코드 지도
+
+1. 예시 지도로 동작을 정하고 `docs/specs/`에 인수 조건을 작성합니다.
+2. IOD로 인터페이스를 설계합니다. 새 기능은 전체 설계, 공개 계약 변경은 변경 설계, 내부 수정은 계약 유지 확인을 거칩니다. 스킬의 `assets/design-template.md`와 `references/gof.md`를 사용해 GoF 후보와 선택 근거를 기록하고 구현 진입 조건을 확인합니다.
+3. 계약을 검증하는 테스트를 먼저 작성하고 구현합니다.
+4. 품질 검사와 리팩토링 후 테스트를 실행합니다.
+5. 승인된 일회용 환경에서 QA를 진행합니다.
+6. 버그를 회귀 테스트로 남기고 재검증합니다.
+7. 검사와 테스트가 끝나면 `npx ade code-map`으로 명세, 구현 파일과 테스트를 연결하는 `docs/code-map.html`을 갱신합니다. 프로젝트에 전용 지도 생성기가 있으면 그 절차를 유지합니다.
+
+기본 지도 생성은 AI를 사용하지 않습니다. `npx ade code-map --ai`는 기능 제목과 인수 조건 제목만 선택한 공급자에 보내 설명을 추가합니다. QA 판정이 준비되지 않았거나 설명 생성이 실패하면 기존 지도를 보존합니다. 테스트 제목 대조만으로 실행 결과를 보장할 수 없으므로 프로젝트 테스트를 별도로 실행하세요.
+
+AI 공급자는 `--provider claude` 또는 `--provider codex`, 환경 변수 `ADE_AI_PROVIDER`, 기본값 Claude 순으로 정합니다. 실패하더라도 다른 공급자로 바꾸지 않습니다. AI QA 중단이나 누락이 있으면 보고서와 실패 종료 코드를 확인하세요.
+
+기존 프로젝트에서도 새 패키지를 설치하고 `npx ade init`을 실행합니다. 수정하지 않은 0.4.0 배포 스킬은 자동 갱신됩니다. 사용자 수정본과 충돌하면 파일을 비교한 후 합쳐야 합니다.
 
 ## Vitest와 Playwright
 
@@ -81,7 +97,7 @@ npx ade serve
 
 ## AI 준비
 
-`ade explore`와 `ade qa run --ai`는 기본으로 Claude Code에 묻습니다. macOS에서 [Claude Code](https://code.claude.com/docs)를 설치하고 `claude setup-token`으로 발급한 토큰을 ADE를 실행할 폴더의 `.env.local`에 적으세요.
+`ade explore`, `ade qa run --ai`, `ade code-map --ai`는 기본으로 Claude Code에 묻습니다. macOS에서 [Claude Code](https://code.claude.com/docs)를 설치하고 `claude setup-token`으로 발급한 토큰을 ADE를 실행할 폴더의 `.env.local`에 적으세요.
 
 ```sh
 CLAUDE_CODE_OAUTH_TOKEN=<발급받은 토큰>

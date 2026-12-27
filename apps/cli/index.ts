@@ -18,6 +18,7 @@ import { afterPause, describeRun, explain, nextSteps } from './messages.js';
 import { initialize } from './init.js';
 import { InitError } from './init-files.js';
 import { providerOption, type ProviderOptions } from './provider.js';
+import { addCodeMap } from './code-map.js';
 import { addQaCommands } from './qa.js';
 
 type Agent = ReturnType<typeof createAgent>;
@@ -59,7 +60,7 @@ function show(summary: RunSummary): void {
 }
 const cli = new Command()
     .name('ade')
-    .version('0.4.0')
+    .version('0.5.0')
     .description('Discover and document a web service');
 cli.option('--data-dir <path>', 'directory for SQLite and reports', '.ade').option(
     '--progress',
@@ -321,6 +322,7 @@ cli.command('init')
         print(initialize(options));
     });
 addQaCommands(cli);
+addCodeMap(cli);
 try {
     await cli.parseAsync();
 } catch (error) {

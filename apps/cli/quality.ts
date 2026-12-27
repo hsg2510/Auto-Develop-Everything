@@ -113,7 +113,10 @@ function configs(
     )
         create('.prettierrc', asset('prettier.json'));
     if (!names.includes('.prettierignore'))
-        create('.prettierignore', 'node_modules/\ndist/\nbuild/\ncoverage/\n.ade/\ndocs/qa/\n');
+        create(
+            '.prettierignore',
+            'node_modules/\ndist/\nbuild/\ncoverage/\n.ade/\ndocs/qa/\ndocs/code-map.html\n'
+        );
     return changes;
 }
 

@@ -9,6 +9,8 @@ for (const [folder, file] of [
     [portable, 'SKILL.md'],
     [portable, 'references/quality-review.md'],
     [shared, 'assets/spec-template.md'],
+    [shared, 'assets/design-template.md'],
+    [shared, 'references/gof.md'],
     [shared, 'references/example-map.md'],
     [shared, 'references/spec-format.md'],
     [shared, 'references/qa.md'],

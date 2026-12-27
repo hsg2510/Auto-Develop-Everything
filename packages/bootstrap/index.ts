@@ -125,3 +125,5 @@ export function createAgent(options: AgentOptions = {}): FeatureMapAgentFacade {
     const commands = commandsFor(shared);
     return new FeatureMapAgentFacade(start, report, store, commands, () => browsers.close());
 }
+export { summaryOf, mapSnapshot } from './map.js';
+export { saveMap } from '@ade/qa-files';

@@ -10,9 +10,25 @@ HTTP(S) 주소 하나로 Chromium을 열고 화면의 컨트롤을 찾아 기능
 
 프로젝트 폴더를 알려 주면 코드도 읽어, 찾은 기능이 코드의 어디에 있고 코드와 어떻게 다른지 함께 보여 줍니다. 폴더를 주지 않으면 지금까지와 똑같이 브라우저만 사용합니다.
 
+## 개발 절차와 코드 지도
+
+1. 예시 지도로 동작을 정하고 `docs/specs/`에 인수 조건을 작성합니다.
+2. IOD로 인터페이스를 설계합니다. 새 기능은 전체 설계, 공개 계약 변경은 변경 설계, 내부 수정은 계약 유지 확인을 거칩니다. 스킬의 `assets/design-template.md`와 `references/gof.md`를 사용해 GoF 후보와 선택 근거를 기록하고 구현 진입 조건을 확인합니다.
+3. 계약을 검증하는 테스트를 먼저 작성하고 구현합니다.
+4. 품질 검사와 리팩토링 후 테스트를 실행합니다.
+5. 승인된 일회용 환경에서 QA를 진행합니다.
+6. 버그를 회귀 테스트로 남기고 재검증합니다.
+7. 검사와 테스트가 끝나면 `npx ade code-map`으로 명세, 구현 파일과 테스트를 연결하는 `docs/code-map.html`을 갱신합니다. 프로젝트에 전용 지도 생성기가 있으면 그 절차를 유지합니다.
+
+기본 지도 생성은 AI를 사용하지 않습니다. `npx ade code-map --ai`는 기능 제목과 인수 조건 제목만 선택한 공급자에 보내 설명을 추가합니다. QA 판정이 준비되지 않았거나 설명 생성이 실패하면 기존 지도를 보존합니다. 테스트 제목 대조만으로 실행 결과를 보장할 수 없으므로 프로젝트 테스트를 별도로 실행하세요.
+
+AI 공급자는 `--provider claude` 또는 `--provider codex`, 환경 변수 `ADE_AI_PROVIDER`, 기본값 Claude 순으로 정합니다. 실패하더라도 다른 공급자로 바꾸지 않습니다. AI QA 중단이나 누락이 있으면 보고서와 실패 종료 코드를 확인하세요.
+
+기존 프로젝트에서도 새 패키지를 설치하고 `npx ade init`을 실행합니다. 수정하지 않은 0.4.0 배포 스킬은 자동 갱신됩니다. 사용자 수정본과 충돌하면 파일을 비교한 후 합쳐야 합니다.
+
 ## 다른 프로젝트에 설치하기
 
-아래 설치 절차로 저장소 의존성을 준비한 뒤 루트에서 `pnpm pack:ade`를 실행합니다. 생성된 `dist/auto-develop-everything-0.4.0.tgz` 하나를 대상 프로젝트로 복사하면 CLI와 관리 화면, 탐색·QA SDK를 함께 쓸 수 있습니다. 공개 레지스트리에는 올리지 않습니다.
+아래 설치 절차로 저장소 의존성을 준비한 뒤 루트에서 `pnpm pack:ade`를 실행합니다. 생성된 `dist/auto-develop-everything-0.5.0.tgz` 하나를 대상 프로젝트로 복사하면 CLI와 관리 화면, 탐색·QA SDK를 함께 쓸 수 있습니다. 공개 레지스트리에는 올리지 않습니다.
 
 대상 프로젝트에서 설치 후 `npx ade init`을 한 번 실행하면 Codex와 Claude Code에 개발 절차와 스킬이 설치됩니다. JavaScript·TypeScript 프로젝트에는 Vitest와 Playwright, Chromium을 준비합니다. `npm run test:unit`과 `npm run test:e2e`로 각각 실행합니다. TypeScript 프로젝트에는 타입 검사, ESLint, Prettier 설정과 개발 의존성도 추가합니다. 기존 설정과 스크립트는 유지합니다. Chromium 설치만 미루려면 `--skip-browser`, 모든 설치를 미루려면 `npx ade init --skip-install`을 사용하세요.
 
@@ -96,7 +112,7 @@ claude auth status
 대상 프로젝트의 루트에 [배포 파일](#다른-프로젝트에-설치하기)을 복사한 뒤 ADE를 설치하고 Claude Code를 엽니다.
 
 ```sh
-npm install --save-dev ./auto-develop-everything-0.4.0.tgz
+npm install --save-dev ./auto-develop-everything-0.5.0.tgz
 npx ade init
 claude
 ```

@@ -15,7 +15,7 @@ code: [apps/cli, scripts/workflow.ts, scripts/pack.ts, vitest.config.ts]
 ## 범위 밖
 
 - 전역 설정, 인증 정보와 QA 기록은 프로젝트 초기화 대상에서 제외한다.
-- 기존 스킬을 덮어쓰는 업데이트는 사용자의 수정 내용을 보존하기 위해 제외한다.
+- 사용자가 수정했거나 출처를 확인할 수 없는 스킬은 덮어쓰지 않는다.
 - 이미 있는 CLAUDE.md에 AGENTS.md를 가져오는 문구를 넣는 일은 사용자가 정한 지침 구성을 바꾸므로 제외한다.
 
 ## 인수 조건
@@ -172,3 +172,17 @@ code: [apps/cli, scripts/workflow.ts, scripts/pack.ts, vitest.config.ts]
 | AGENTS.md에 ADE 안내만 있음                 | CLAUDE.md에 `@AGENTS.md`가 없다                         |
 | AGENTS.md와 .claude/CLAUDE.md에 지침이 있음 | CLAUDE.md에 `@AGENTS.md`가 없다                         |
 | AGENTS.md와 CLAUDE.md에 지침이 있음         | CLAUDE.md의 기존 첫 줄이 그대로이고 `@AGENTS.md`가 없다 |
+
+### ADE-INIT-21 양쪽 개발 스킬에 IOD와 GoF를 설치한다
+
+- 검증: unit
+- 위험: 높음
+- 조작: 새 프로젝트에서 초기화하고 두 스킬의 절차, 템플릿과 참조 파일을 연다.
+- 기대: 예시와 명세 뒤에 규모별 IOD와 GoF 패턴 검토가 있고 진입 판정 뒤 구현한다. 일곱 번째 단계에서 코드 지도를 갱신한다. 필요한 파일이 두 경로 모두에 존재한다.
+
+### ADE-INIT-22 이전 배포본의 스킬을 안전하게 갱신한다
+
+- 검증: unit
+- 위험: 높음
+- 조작: 수정하지 않은 직전 배포본과 사용자가 편집한 배포본에 각각 다시 초기화한다.
+- 기대: 원본과 일치하는 구버전 파일과 지침만 갱신하며 반복해도 중복되지 않는다. 충돌하면 사용자 내용을 보존한다.

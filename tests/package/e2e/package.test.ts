@@ -140,7 +140,8 @@ it('ADE-INIT-01 ADE-INIT-13 installs skills, a spec template and test examples f
         expect(body).toMatch(/^---\r?\nname: ade-develop\r?\n/u);
         expect(body).toContain('ade qa check');
         expect(await read('assets/spec-template.md')).toBe(template);
-        for (const ref of ['example-map', 'spec-format', 'quality-review', 'qa']) {
+        expect(await read('assets/design-template.md')).toContain('GoF');
+        for (const ref of ['example-map', 'spec-format', 'quality-review', 'qa', 'gof']) {
             const reference = await read('references/' + ref + '.md');
             expect(reference.trim()).not.toBe('');
         }

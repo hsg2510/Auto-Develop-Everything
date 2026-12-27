@@ -21,9 +21,8 @@ export interface Change {
     text: string;
 }
 
-export function replaceManifest(text: string): void {
-    const temp = '.ade-package-' + randomUUID() + '.tmp';
-    const target = 'package.json';
+export function replaceFile(target: string, text: string): void {
+    const temp = target + '.' + randomUUID() + '.tmp';
     const mode = fs.statSync(target).mode;
     fs.writeFileSync(temp, text, { flag: 'wx', mode });
     try {
