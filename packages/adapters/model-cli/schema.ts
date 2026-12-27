@@ -1,4 +1,3 @@
-import { analysisSchema } from '@ade/contracts';
 import { z } from 'zod';
 
 /**
@@ -12,9 +11,4 @@ export function strictSchema(schema: z.ZodType): Record<string, unknown> {
             delete jsonSchema.default;
         },
     });
-}
-
-/** Contract of the analysis. An unused role is returned as an empty result. */
-export function wireSchema(): Record<string, unknown> {
-    return strictSchema(analysisSchema);
 }

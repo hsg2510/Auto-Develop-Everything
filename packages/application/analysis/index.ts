@@ -38,6 +38,9 @@ function safeInterpretation(
 
 export class ValidatedModelProvider implements ModelProviderPort {
     constructor(private readonly inner: ModelProviderPort) {}
+    async ready(): Promise<void> {
+        await this.inner.ready?.();
+    }
     async propose(input: AnalysisInput, signal?: AbortSignal): Promise<Analysis> {
         const safe = redact(input);
         const candidates = new Set(safe.candidates.map((c) => c.id));
@@ -70,6 +73,9 @@ export class TimedModelDecorator implements ModelProviderPort {
         private readonly now: () => number,
         private readonly record: (ms: number) => void
     ) {}
+    async ready(): Promise<void> {
+        await this.inner.ready?.();
+    }
     async propose(input: AnalysisInput, signal?: AbortSignal): Promise<AnalysisDraft> {
         const start = this.now();
         try {

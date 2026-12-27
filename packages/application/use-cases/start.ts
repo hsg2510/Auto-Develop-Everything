@@ -6,6 +6,7 @@ import {
     type Evidence,
     type ExploreRequest,
     type Limits,
+    type ModelSource,
     type Receipt,
     type Scope,
     type SourceCatalog,
@@ -15,6 +16,7 @@ import { ExplorationOrchestrator, RunRecord, type Plan, type Runtime } from '@ad
 import type {
     BuildReport,
     Launched,
+    ModelCatalog,
     RunObserver,
     SourceAnalyzer,
     StartExploration,
@@ -50,11 +52,15 @@ function effectsFor(request: ExploreRequest, isolated: boolean): readonly string
         throw new Error('Restricted capability');
     return allow;
 }
-function scopeFor(request: ExploreRequest, url: URL): Scope {
+/** Local data stays on this computer unless the request allows a model. */
+function modelFor({ ai, allowLocal }: ExploreRequest, preferred: ModelSource | undefined) {
+    const allowed = ai ?? allowLocal !== true;
+    return { ai: allowed, ...(allowed && preferred !== undefined && { provider: preferred }) };
+}
+function scopeFor(request: ExploreRequest, url: URL, preferred: ModelSource | undefined): Scope {
     const environment = request.environment ?? 'unknown';
     const isolated = request.isolated ?? false;
     const role = request.role ?? 'guest';
-    const local = request.allowLocal ?? false;
     if (isolated && environment !== 'sandbox') throw new Error('Expected sandbox');
     if (request.login?.role === role) throw new Error('Login role must differ');
     const key = JSON.stringify([url.href, environment, role]);
@@ -68,7 +74,7 @@ function scopeFor(request: ExploreRequest, url: URL): Scope {
         isolated,
         allow: effectsFor(request, isolated),
         policyVersion: 2,
-        ai: request.ai ?? !local,
+        ...modelFor(request, preferred),
         screenshots: request.screenshots ?? false,
         ...paceFor(request, url),
         ...(request.designHosts === undefined ? {} : { designHosts: request.designHosts }),
@@ -94,8 +100,8 @@ function limitsFor(request: ExploreRequest): Limits {
     return limits;
 }
 /** Everything a run needs besides its own identity, ownership and cancellation. */
-export type RunDependencies = Omit<Runtime, 'signal' | 'fence'> &
-    Readonly<{ analyzer: SourceAnalyzer }>;
+export type RunDependencies = Omit<Runtime, 'signal' | 'fence' | 'model'> &
+    Readonly<{ analyzer: SourceAnalyzer; models: ModelCatalog }>;
 
 export class StartExplorationHandler implements StartExploration {
     constructor(
@@ -115,8 +121,10 @@ export class StartExplorationHandler implements StartExploration {
     ): Promise<Launched> {
         const request = requestSchema.parse(input);
         const url = seed(request.url);
-        const scope = scopeFor(request, url);
+        const scope = scopeFor(request, url, this.deps.models.preferred);
         await this.guard.check(url, request.allowLocal ?? false);
+        if (scope.ai && limitsFor(request).maxAi > 0)
+            await this.deps.models.open(scope.provider).ready?.();
         // A folder that cannot be read ends the request before a run exists.
         const source = request.source ? await this.deps.analyzer.analyze(request.source) : null;
         const plan = this.#plan(request, url, { scope, source });
@@ -158,7 +166,8 @@ export class StartExplorationHandler implements StartExploration {
         const record = new RunRecord(plan, run);
         const fence = this.ownership.first();
         await this.ownership.guard({ serviceId, runId }, fence, signal, async (active) => {
-            const runtime = { ...this.deps, observers, fence, signal: active };
+            const model = this.deps.models.open(plan.scope.provider);
+            const runtime = { ...this.deps, model, observers, fence, signal: active };
             await new ExplorationOrchestrator(record, runtime).start(await this.#keep(plan));
         });
         return this.report.execute(serviceId, runId, ['html', 'json']);

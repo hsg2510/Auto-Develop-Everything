@@ -35,24 +35,54 @@ ade --help
 
 Corepack이 없는 환경에서는 `npm install --global pnpm@10.33.0`으로 준비할 수 있습니다. PATH를 바꾸지 않아도 `pnpm exec ade` 또는 `pnpm ade`로 실행할 수 있습니다. 코드를 바꾸면 `pnpm build`로 다시 빌드하세요. 관리 화면도 이 명령으로 함께 만들어집니다.
 
-### Codex 설정
+### AI 설정
 
-기본 Provider는 로컬 Codex CLI입니다. 이 버전의 실제 AI 분석은 macOS의 `/usr/bin/sandbox-exec`, 네이티브 Codex 실행 파일, 파일 기반 로그인 세 가지를 사용합니다. 전용 임시 디렉터리에서 사용자 설정과 도구를 비활성화하고 실행합니다. 확인한 버전은 0.175.0입니다.
+`ade explore`와 `ade qa run --ai`는 설치된 Claude Code나 Codex CLI에 화면 분석을 맡깁니다. 기본값은 Claude이고 `--provider codex`로 바꿀 수 있습니다. 두 CLI 모두 macOS에서만 쓸 수 있습니다. `/usr/bin/sandbox-exec`로 격리한 전용 임시 폴더에서 사용자 설정과 도구를 끄고 실행하므로, 프로젝트의 파일을 읽거나 다른 프로그램을 실행하지 못합니다.
+
+| AI                | 준비                                               | 확인한 버전 |
+| ----------------- | -------------------------------------------------- | ----------- |
+| Claude Code(기본) | 장기 토큰을 `.env.local`, `.env`, 환경 변수에 저장 | 2.1.341     |
+| Codex CLI         | `codex login`                                      | 0.175.0     |
+
+로그인이 필요하면 탐색이나 QA를 시작하지 않고 실행할 명령을 알려 줍니다. AI 없이 탐색하려면 `--no-ai`를 붙이세요. 실행 도중 AI가 응답하지 않거나 잘못된 응답을 주면 나머지는 규칙으로 탐색합니다. `ade resume`은 처음 시작한 AI를 그대로 사용합니다. 자격 증명을 URL이나 CLI 인자로 넘기지 마세요.
+
+#### Claude
+
+[Claude Code를 설치](#claude-code-설정)한 뒤 구독 계정으로 장기 토큰을 발급합니다. 토큰은 1년 동안 쓸 수 있습니다.
+
+```sh
+claude setup-token
+```
+
+나온 값을 ADE를 실행할 폴더의 `.env.local`에 적습니다.
+
+```sh
+CLAUDE_CODE_OAUTH_TOKEN=<발급받은 토큰>
+```
+
+- 환경 변수, `.env.local`, `.env` 순서로 찾습니다. 파일에서는 이 값만 읽습니다.
+- `.gitignore`에 파일 이름을 넣어 두세요. Git에서 제외되지 않은 파일에 토큰이 있으면 실행을 시작하지 않습니다.
+- Next.js나 Vite처럼 `.env.local`을 읽는 개발 서버는 이 토큰도 함께 읽습니다. 원하지 않으면 환경 변수로 설정하세요.
+- 만료된 토큰은 실행 전에 알아내지 못합니다. 이때는 AI 없이 탐색하고 보고서에 `ai-unavailable-or-invalid`를 남깁니다.
+- `ANTHROPIC_API_KEY`는 사용하지 않습니다.
+
+#### Codex
 
 ```sh
 npm install --global @openai/codex@0.175.0
-codex --version
 codex login
 codex login status
 ```
 
-이미 설치·로그인했다면 다시 설치할 필요가 없습니다. 로그인 정보는 Codex가 관리하며 ADE는 `CODEX_HOME` 또는 기본 홈의 인증 파일을 읽을 수 있도록 격리 정책을 설정합니다. 자격 증명을 URL이나 CLI 인자로 넘기지 마세요. 지원되지 않는 환경, 시간 초과, 잘못된 응답에서는 해당 실행의 나머지 탐색에 규칙을 사용합니다.
+로그인 정보는 Codex가 관리하고 ADE는 `CODEX_HOME` 또는 기본 홈의 `auth.json`을 읽기만 합니다. 키체인에 저장한 로그인은 읽지 못하므로, `auth.json`이 없다면 Codex 설정 파일에 `cli_auth_credentials_store = "file"`을 넣고 다시 로그인하세요. 격리된 Codex가 갱신한 토큰은 저장되지 않으므로, 로그인이 한 시간 안에 만료되면 시작하지 않고 `codex login`을 안내합니다.
+
+#### 외부로 보내는 정보
 
 **공개 주소는 기본적으로 정제한 UI 명칭·역할·근거 유형을 외부 모델로 보낼 수 있습니다.** 전송이 허용된 서비스에서만 사용하세요. 비공개 서비스에서는 `--no-ai`로 전송을 끌 수 있습니다. 로컬 허용 모드에서 전송하려면 `--ai`를 별도로 지정합니다. 스크린샷은 모델로 전송하지 않습니다. 표의 행이나 목록 항목에 든 사람 이름 같은 내용도 제외하지만, 제목이나 본문에 있는 이름까지 모두 가려내지는 못합니다.
 
 ### Claude Code 설정
 
-Claude Code는 ADE 개발 절차를 따라 코드를 쓰는 개발 agent로 사용합니다. `ade explore`와 `ade qa run --ai`의 AI 분석은 Claude로 바꿀 수 없으며 위의 Codex 설정이 필요합니다. Codex 없이 탐색하려면 `--no-ai`를 붙이세요.
+Claude Code는 ADE 개발 절차를 따라 코드를 쓰는 개발 agent로도 사용합니다. 이때는 일반 로그인을 쓰며, 위의 장기 토큰은 필요 없습니다.
 
 macOS, Linux, WSL에서는 다음과 같이 설치하고 로그인합니다. 이미 설치·로그인했다면 건너뜁니다.
 
@@ -339,7 +369,7 @@ ade qa run http://127.0.0.1:3000 --only BUG-3F9A1C2E
 프로젝트 폴더 밖에서 실행할 때는 `--project <폴더>`를 붙입니다. 명세는 `docs/specs/`에 [작성법](.agents/skills/ade-develop/references/spec-format.md)대로 쓰고, 테스트 제목에는 증명하는 조건의 ID를 적습니다.
 
 - **버려도 되는 데이터에서만 실행하세요.** QA는 실제로 추가하고 바꾸고 지웁니다. 이 컴퓨터의 주소는 바로 실행하고, 다른 컴퓨터의 주소는 격리된 시험 환경임을 `--isolated`로 확인해야 합니다. 화면에서 다른 서비스로 바로 보내는 변경 요청은 차단합니다. 앱이 이 컴퓨터에서 돌면 같은 컴퓨터의 다른 서버는 앱의 일부로 봅니다. 앱의 서버가 직접 보내는 메일이나 결제는 막을 수 없습니다.
-- **`--ai`를 붙이면 명세와 화면의 글자를 Codex CLI로 보냅니다.** 비밀번호와 시험용 계정은 보내지 않습니다. `--ai`가 없으면 이미 찾은 버그만 기록한 절차대로 다시 확인합니다.
+- **`--ai`를 붙이면 명세와 화면의 글자를 Claude로 보냅니다.** `--provider codex`이면 Codex로 보냅니다. 비밀번호와 시험용 계정은 보내지 않습니다. `--ai`가 없으면 이미 찾은 버그만 기록한 절차대로 다시 확인합니다.
 - AI는 조작과 판단을 제안만 합니다. 조건이 맞는지는 코드가 화면에서 확인하고, 새 브라우저에서 같은 실패가 되풀이될 때만 버그로 기록합니다.
 - 로그인이 필요하면 `ADE_LOGIN_ID_<역할>`과 `ADE_LOGIN_SECRET_<역할>` 환경 변수로 시험용 계정을 넘깁니다.
 
@@ -381,7 +411,7 @@ for (const request of summary.requests)
 const next = await agent.resume({ runId: run.runId });
 ```
 
-`explore`의 두 번째 인자로 `AbortSignal`을 전달할 수 있습니다. `createAgent({ model, observers, onModelTime })`에서 `ModelProviderPort` 구현체, 커밋 이후 이벤트 구독자, 모델 지연 시간 측정 함수를 바꿀 수 있습니다.
+`explore`의 두 번째 인자로 `AbortSignal`을 전달할 수 있습니다. `createAgent({ provider, model, observers, onModelTime })`에서 사용할 AI(`'claude'` 또는 `'codex'`), 직접 만든 `ModelProviderPort` 구현체, 커밋 이후 이벤트 구독자, 모델 지연 시간 측정 함수를 바꿀 수 있습니다. 로그인이 필요하면 `explore`와 `resume`이 `CLAUDE_TOKEN_REQUIRED`, `CLAUDE_TOKEN_EXPOSED`, `CODEX_LOGIN_REQUIRED` 중 하나를 메시지로 가진 오류를 냅니다. 직접 만든 모델에는 이 확인을 하지 않지만, 그 모델로 시작한 실행은 같은 모델을 넣어야 재개할 수 있습니다.
 
 ## 결과 읽기
 
@@ -431,7 +461,8 @@ const next = await agent.resume({ runId: run.runId });
 | `packages/contracts`, `packages/application/ports`                 | 런타임 스키마, DTO, 브라우저·저장·분석 계약                              |
 | `packages/domain/{knowledge,exploration,scenarios,insight,source}` | 기능 그래프, 정책, 예산, 시나리오, 심층 분석, 소스 연결과 단위 테스트    |
 | `packages/application/{orchestration,use-cases,analysis}`          | 상태 지문, 작업 큐, Command 실행, 실행 원장, 모델 검증                   |
-| `packages/adapters/{playwright,codex-cli,sqlite,filesystem}`       | 실제 외부 연동 및 인접 계약·통합 테스트                                  |
+| `packages/adapters/{playwright,sqlite,filesystem}`                 | 실제 외부 연동 및 인접 계약·통합 테스트                                  |
+| `packages/adapters/{model-cli,claude-cli,codex-cli}`               | AI에 묻는 방법과 격리, Claude Code와 Codex CLI 실행                      |
 | `packages/adapters/source`                                         | 프로젝트 코드를 실행하지 않고 읽는 분석기                                |
 | `packages/domain/quality`, `packages/application/qa`               | QA 계획·판정·버그 상태 규칙과 확인·재현 절차                             |
 | `packages/adapters/{qa-browser,qa-files}`                          | QA용 브라우저, 명세·테스트 제목·버그 보고서 읽기와 쓰기                  |

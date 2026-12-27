@@ -48,12 +48,12 @@ export class QaSession {
         this.#specs = new Map(desk.state.specs.map((spec) => [spec.id, spec]));
     }
     /** Fails before any work when the selection names something unknown. */
-    plan(): readonly Bug[] {
+    plan(): Readonly<{ retests: readonly Bug[]; charters: readonly Charter[] }> {
         const { desk, request, observe } = this.parts;
         const retests = planRetests(desk.state, request);
         const charters = planCharters(desk.state, request);
         observe({ kind: 'planned', charters: charters.length, retests: retests.length });
-        return retests;
+        return { retests, charters };
     }
     async run(retests: readonly Bug[], { cancel, deadline }: Interruption): Promise<StopReason> {
         const signal = cancel ? AbortSignal.any([cancel, deadline]) : deadline;

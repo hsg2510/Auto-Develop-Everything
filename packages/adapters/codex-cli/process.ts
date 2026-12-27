@@ -1,5 +1,9 @@
-import { execFile } from 'node:child_process';
-import { isolated, type Launch } from './sandbox.js';
+import path from 'node:path';
+import { homedir } from 'node:os';
+import { confinable, execute, ModelCli, type Launch, type Question } from '@ade/model-cli';
+import { ensureLogin } from './login.js';
+import { isolated } from './sandbox.js';
+import { finalAnswer } from './stream.js';
 
 const disabled = [
     'apps',
@@ -35,47 +39,35 @@ const fixed = [
     'project_doc_max_bytes=0',
 ];
 
-type Effort = 'low' | 'medium';
-export function flags(effort: Effort): string[] {
+export function flags(effort: Question['effort']): string[] {
     return [...fixed, '-c', 'model_reasoning_effort=' + effort, '-'];
 }
 
-export function execute(launch: Launch, text: string, signal: AbortSignal): Promise<string> {
-    const { cwd, env, program, args } = launch;
-    return new Promise((resolve, reject) => {
-        const child = execFile(
-            program,
-            args,
-            { cwd, env, signal, killSignal: 'SIGKILL', maxBuffer: 512 * 1024 },
-            (error, stdout) => {
-                if (error) reject(new Error('CODEX_EXIT'));
-                else resolve(stdout);
-            }
-        );
-        // The executable may exit (e.g. authentication) before reading its stdin.
-        child.stdin?.on('error', () => child.kill('SIGKILL'));
-        child.stdin?.end(text);
-    });
-}
+const MINUTE = 60_000;
+// Codex renews a token five minutes before its end, and a call may take two.
+const CALL_MARGIN = 10 * MINUTE;
+const START_MARGIN = 60 * MINUTE;
 
-export interface CodexCall {
-    readonly input: string;
-    /** Strict JSON schema of the answer. */
-    readonly schema: Record<string, unknown>;
-    readonly effort: Effort;
-    readonly timeoutMs: number;
+function loginFile(): string {
+    return path.join(process.env['CODEX_HOME'] ?? path.join(homedir(), '.codex'), 'auth.json');
 }
-export async function runCodex(call: CodexCall, cancel?: AbortSignal): Promise<string> {
-    if (cancel?.aborted === true) throw new Error('CODEX_CANCELLED');
-    const deadline = AbortSignal.timeout(call.timeoutMs);
-    const signal = cancel ? AbortSignal.any([cancel, deadline]) : deadline;
-    const run = (launch: Launch) =>
-        execute({ ...launch, args: [...launch.args, ...flags(call.effort)] }, call.input, signal);
-    try {
-        return await isolated(run, call.schema);
-    } catch {
-        if (deadline.aborted) throw new Error('CODEX_TIMEOUT');
-        if (signal.aborted) throw new Error('CODEX_CANCELLED');
-        throw new Error('CODEX_UNAVAILABLE');
+export class CodexCli extends ModelCli {
+    constructor(private readonly now: () => number = () => Date.now()) {
+        super('CODEX');
+    }
+    async ready(): Promise<void> {
+        if (confinable()) await ensureLogin(loginFile(), this.now() + START_MARGIN);
+    }
+    protected async run(question: Question, signal: AbortSignal): Promise<string> {
+        const { input, schema, effort } = question;
+        const file = loginFile();
+        // Elsewhere the isolation refuses the call, whatever login there is.
+        if (confinable()) await ensureLogin(file, this.now() + CALL_MARGIN);
+        const start = (launch: Launch) =>
+            execute({ ...launch, args: [...launch.args, ...flags(effort)] }, input, signal);
+        return isolated(start, schema, file);
+    }
+    protected answerOf(output: string): unknown {
+        return finalAnswer(output);
     }
 }

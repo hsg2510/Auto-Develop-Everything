@@ -70,6 +70,18 @@ function amendments(scope: Scope, wanted: readonly Effect[] | undefined) {
             .map((effect) => ({ effect, change: 'revoke' }) as const),
     ];
 }
+/** Whether the step may open a screen that nobody has seen yet. */
+function visits({ explore, commands = [] }: NextStep): boolean {
+    return (
+        explore ||
+        commands.some(
+            (item) => item.type === 'resolve' && !['defer', 'cancel'].includes(item.decision)
+        )
+    );
+}
+function asks({ scope, run }: ReportView): boolean {
+    return scope.ai && run.aiCalls < run.limits.maxAi;
+}
 const causes: Partial<Record<RunOverview['status'], RecoveryRecord['cause']>> = {
     Running: 'interrupted',
     Paused: 'paused',
@@ -91,6 +103,10 @@ export class RunContinuation {
                 run.status === 'Finished' ? 'Run is finished' : 'Run cannot be resumed'
             );
         const { serviceId, runId } = run;
+        const view = this.deps.store.load(serviceId, runId);
+        const model = this.deps.models.open(view.scope.provider);
+        // Nothing has changed yet, so the user can sign in and try again.
+        if (visits(step) && asks(view)) await model.ready?.();
         const fence = this.ownership.acquire(run);
         // Commands to the previous owner. Whoever sent them carries them out without it.
         this.deps.control.drain(run, fence);
@@ -100,6 +116,7 @@ export class RunContinuation {
             await this.guard.check(new URL(url), true);
             const orchestrator = new ExplorationOrchestrator(record, {
                 ...this.deps,
+                model,
                 observers: [...this.deps.observers, ...(step.observer ? [step.observer] : [])],
                 fence,
                 signal,

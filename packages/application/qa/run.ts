@@ -41,7 +41,9 @@ export class RunQaHandler implements RunQa {
         const desk = new Desk(state, place, { project, archive, clock });
         const patient = new PatientAdvisor(advisor);
         const session = new QaSession({ request, desk, advisor: patient, browser, observe });
-        const retests = session.plan();
+        const { retests, charters } = session.plan();
+        // Nothing has been opened or written yet. Even a retest may end in a question.
+        if (request.ai && retests.length + charters.length > 0) await advisor.ready?.();
         const deadline = AbortSignal.timeout(request.maxDurationMs);
         const stopReason = await session.run(retests, { cancel, deadline });
         const gate = await desk.finish();

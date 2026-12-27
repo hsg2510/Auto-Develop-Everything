@@ -32,6 +32,9 @@
             "path": "../adapters/playwright"
         },
         {
+            "path": "../adapters/claude-cli"
+        },
+        {
             "path": "../adapters/codex-cli"
         },
         {

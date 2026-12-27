@@ -61,6 +61,12 @@
             "path": "packages/adapters/filesystem"
         },
         {
+            "path": "packages/adapters/model-cli"
+        },
+        {
+            "path": "packages/adapters/claude-cli"
+        },
+        {
             "path": "packages/adapters/codex-cli"
         },
         {

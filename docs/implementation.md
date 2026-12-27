@@ -286,6 +286,7 @@ TypeScript 컴파일러의 구문 분석과 심벌 조회만 사용하고 프로
 - **Zod 4**. [Zod의 JSON Schema 변환](https://zod.dev/json-schema)으로 구조화 응답 스키마를 만들고 같은 선언에서 TypeScript 타입과 런타임 검사를 얻습니다. [Ajv의 TypeScript 지원](https://ajv.js.org/guide/typescript.html)도 검토했습니다. UI·저장 데이터와 모델 계약을 한 종류의 TypeScript 선언으로 유지하는 쪽을 택했습니다. 참조 ID와 실행 권한은 스키마 외에 별도로 검사합니다.
 - **Playwright 1.66.1**. 실제 Chromium으로 접근성 트리와 프레임, 동작 가능성, 복수 단계 리디렉션을 검증했습니다. [브라우저 요청 가로채기](https://playwright.dev/docs/api/class-browsercontext#browser-context-route)의 리디렉션 처리 특성 때문에 승인된 GET 이동은 각 목적지를 다시 검사합니다. 서비스 워커와 웹소켓을 차단하고, 응답 본문과 인증 헤더는 근거에 넣지 않습니다.
 - **React 19.3.1과 Vite 8.4.5**. 설계의 선택을 따랐습니다. 상태 관리나 그래프 라이브러리는 추가하지 않았습니다. 화면 지도의 배치는 첫 화면에서의 거리로 정하며 `layout.ts`가 계산합니다. 서버는 Node.js의 `node:http`만 사용합니다.
+- **Claude Code 2.1.341**. 기본 AI입니다. `claude --print`에 `--json-schema`를 주고 마지막 메시지의 `structured_output`만 씁니다. 모델은 `sonnet`이며 도구와 사용자 설정을 끕니다. Codex와 같은 파일·프로세스 제한에서 실행하고, 키체인을 열지 않도록 장기 토큰만 환경 변수로 넘깁니다.
 - **Codex CLI 0.175.0**. [비대화형 실행](https://developers.openai.com/codex/noninteractive)의 구조화 응답과 JSONL 진행 이벤트를 구분합니다. 읽기 전용 모드에 macOS 파일 접근·프로세스 실행 제한을 추가했습니다. 임시 경로에서 스키마와 인증 참조, 시스템 파일, 네이티브 실행 파일만 필요한 범위로 허용합니다. 사용자 설정, 셸, 앱, 플러그인, 메모리와 웹 검색은 끕니다. 파일 격리 테스트는 실제 저장소 파일 읽기가 거절되는지 확인합니다. 운영체제 전체의 네트워크 격리를 제공하지 않으므로 전송 금지 환경에서는 `--no-ai`를 사용합니다.
 
 ## 패턴이 맡는 책임
@@ -293,7 +294,7 @@ TypeScript 컴파일러의 구문 분석과 심벌 조회만 사용하고 프로
 | 패턴      | 구현과 확인 지점                                                                                                                                                                                        |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Builder   | `reporting/index.ts`의 ReportBundleBuilder가 하나의 검증된 실행에서 형식별 결과를 조립합니다.                                                                                                           |
-| Adapter   | `adapters/`의 PlaywrightAdapter, CodexCliAdapter, SQLiteRunStoreAdapter, FileSystemAdapter, SkydiveLoginAdapter, TypeScriptAnalyzer가 기술별 경계를 맡습니다.                                           |
+| Adapter   | `adapters/`의 PlaywrightAdapter, ClaudeCliAdapter, CodexCliAdapter, SQLiteRunStoreAdapter, FileSystemAdapter, SkydiveLoginAdapter, TypeScriptAnalyzer가 기술별 경계를 맡습니다.                         |
 | Composite | `reporting/tree.ts`의 FeatureGroup과 FeatureLeaf가 공유 참조를 보존하며 계층을 투영합니다.                                                                                                              |
 | Decorator | `application/analysis`의 ValidatedModelProvider와 선택적 TimedModelDecorator가 모델 교체와 별개로 제안 검증·측정을 담당합니다. `application/qa`의 PatientAdvisor는 재시도와 호출 중단을 맡습니다.       |
 | Facade    | `sdk/index.ts`의 FeatureMapAgentFacade가 explore, resume, pause, cancel, requests, resolve, list, view, compare, events, report 등을 제공합니다.                                                        |

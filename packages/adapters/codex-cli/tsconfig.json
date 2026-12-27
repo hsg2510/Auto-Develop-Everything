@@ -14,10 +14,7 @@
     "exclude": ["dist", "node_modules"],
     "references": [
         {
-            "path": "../../application/ports"
-        },
-        {
-            "path": "../../contracts"
+            "path": "../model-cli"
         }
     ]
 }

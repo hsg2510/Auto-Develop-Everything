@@ -16,6 +16,7 @@ import type {
     Lease,
     LedgerEntry,
     LoginPlan,
+    ModelSource,
     Observation,
     Picture,
     Receipt,
@@ -145,7 +146,15 @@ export interface AnalysisInput {
     readonly goal?: string;
 }
 export interface ModelProviderPort {
+    /** Rejects if the user has to do something, such as sign in, before a run can start. */
+    ready?(): Promise<void>;
     propose(input: AnalysisInput, signal?: AbortSignal): Promise<AnalysisDraft>;
+}
+/** The models that a run can ask. */
+export interface ModelCatalog {
+    /** Recorded by a new run, so that nobody else is asked when it is resumed. */
+    readonly preferred: ModelSource | undefined;
+    open(recorded: ModelSource | undefined): ModelProviderPort;
 }
 /** Proof of run ownership. A process that lost the run holds an outdated epoch. */
 export interface Fence {

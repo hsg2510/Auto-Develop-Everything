@@ -4,12 +4,14 @@ import path from 'node:path';
 import type {
     Decision,
     ExploreRequest,
+    ModelSource,
     Receipt,
     ReportView,
     ResumeRequest,
     RunSummary,
 } from '@ade/contracts';
 import { FileSystemAdapter } from '@ade/filesystem';
+import type { ModelCatalog, ModelProviderPort } from '@ade/ports';
 import type { PlaywrightRuntime } from '@ade/playwright-adapter';
 import { ReportBundleRenderer } from '@ade/reporting';
 import { FeatureMapAgentFacade } from '@ade/sdk';
@@ -33,11 +35,15 @@ type Probe = NonNullable<RunDependencies['probe']>;
 export interface ProcessOptions {
     readonly probe?: Probe;
     readonly leaseMs?: number;
-    readonly model?: RunDependencies['model'];
+    readonly model?: ModelProviderPort;
+    readonly models?: ModelCatalog;
+    /** Only recorded. The process still asks `model`. */
+    readonly provider?: ModelSource | undefined;
     readonly analyzer?: RunDependencies['analyzer'];
     /** Real browsers instead of the service in memory. */
     readonly runtime?: Pick<PlaywrightRuntime, 'browser' | 'sessions'>;
 }
+const silent: ModelProviderPort = { propose: () => Promise.reject(new Error('No model')) };
 /** One explorer process. After `kill` nothing it still does can reach the disk or the site. */
 export class FakeProcess {
     readonly store: SQLiteRunStoreAdapter;
@@ -65,7 +71,10 @@ export class FakeProcess {
             files,
             clock,
             control: store,
-            model: options.model ?? { propose: () => Promise.reject(new Error('No model')) },
+            models: options.models ?? {
+                preferred: options.provider,
+                open: () => options.model ?? silent,
+            },
             analyzer: options.analyzer ?? {
                 analyze: () => Promise.reject(new Error('No source')),
             },

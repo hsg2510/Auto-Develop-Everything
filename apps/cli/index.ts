@@ -6,6 +6,7 @@ import {
     resumeSchema,
     type Decision,
     type Format,
+    type Provider,
     type Receipt,
     type RunEvent,
     type RunSummary,
@@ -16,6 +17,7 @@ import { interruptible } from './interrupt.js';
 import { afterPause, describeRun, explain, nextSteps } from './messages.js';
 import { initialize } from './init.js';
 import { InitError } from './init-files.js';
+import { providerOption, type ProviderOptions } from './provider.js';
 import { addQaCommands } from './qa.js';
 
 type Agent = ReturnType<typeof createAgent>;
@@ -64,10 +66,14 @@ cli.option('--data-dir <path>', 'directory for SQLite and reports', '.ade').opti
     'print committed events to stderr'
 );
 /** Runs one use case. An interrupt lets it store its state before the process ends. */
-async function run(work: (client: Agent, signal: AbortSignal) => Promise<void> | void) {
+async function run(
+    work: (client: Agent, signal: AbortSignal) => Promise<void> | void,
+    provider?: Provider
+) {
     const options = cli.opts<{ dataDir: string; progress?: boolean }>();
     const client = createAgent({
         root: options.dataDir,
+        ...(provider === undefined ? {} : { provider }),
         observers: options.progress === true ? [new ProgressObserver()] : [],
     });
     try {
@@ -122,6 +128,7 @@ const explore = cli
     .option('--allow <actions>', 'sandbox capabilities (input,unknown,create,update,delete)', split)
     .option('--ai', 'allow minimized UI data to the configured provider')
     .option('--no-ai', 'disable model calls')
+    .addOption(providerOption())
     .option('--screenshots', 'show masked captures of the screens in the report', true)
     .option('--no-screenshots', 'keep no pictures of the service')
     .option('--max-actions <n>', 'cap all browser attempts including restores', Number)
@@ -176,8 +183,9 @@ explore.action(async (url: string) => {
         sourceBuild,
         designHost: designHosts,
         scriptHost: scriptHosts,
+        provider,
         ...options
-    } = explore.opts<LoginOptions & SourceOptions & HostOptions>();
+    } = explore.opts<LoginOptions & SourceOptions & HostOptions & ProviderOptions>();
     const plan = loginPlan({
         login,
         ...(loginRole === undefined ? {} : { loginRole }),
@@ -198,7 +206,7 @@ explore.action(async (url: string) => {
     });
     await run(async (client, signal) => {
         output(client, await client.explore(request, signal));
-    });
+    }, provider);
 });
 const resume = cli
     .command('resume <run-id>')
@@ -284,9 +292,10 @@ compare.action(async (serviceId: string) => {
 const serve = cli
     .command('serve')
     .description('open the management page for this computer only')
-    .option('--port <n>', 'port on 127.0.0.1 (default: a free one)', Number, 0);
+    .option('--port <n>', 'port on 127.0.0.1 (default: a free one)', Number, 0)
+    .addOption(providerOption());
 serve.action(async () => {
-    const { port } = serve.opts<{ port: number }>();
+    const { port, provider } = serve.opts<{ port: number } & ProviderOptions>();
     if (!Number.isInteger(port) || port < 0 || port > 65_535) throw new Error('Invalid port');
     await run(async (agent, signal) => {
         const server = await startServer({ agent, port, log });
@@ -299,7 +308,7 @@ serve.action(async () => {
         });
         log('ade: 진행 중인 탐색을 일시정지하고 저장합니다.');
         await server.close();
-    });
+    }, provider);
 });
 cli.command('init')
     .description('install ADE skills, quality tools, Vitest and Playwright')

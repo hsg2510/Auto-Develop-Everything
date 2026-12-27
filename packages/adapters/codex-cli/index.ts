@@ -1,17 +1,13 @@
-import type { Analysis } from '@ade/contracts';
-import type { AnalysisInput, ModelProviderPort } from '@ade/ports';
-import { prompt, parse } from './messages.js';
-import { runCodex } from './process.js';
-import { wireSchema } from './schema.js';
+import { CliAdvisor, CliAnalyst } from '@ade/model-cli';
+import { CodexCli } from './process.js';
 
-export { CodexQaAdvisor } from './qa-advisor.js';
-
-export class CodexCliAdapter implements ModelProviderPort {
-    constructor(private readonly timeoutMs = 45_000) {}
-
-    async propose(input: AnalysisInput, signal?: AbortSignal): Promise<Analysis> {
-        const { timeoutMs } = this;
-        const call = { input: prompt(input), schema: wireSchema(), effort: 'low' } as const;
-        return parse(await runCodex({ ...call, timeoutMs }, signal));
+export class CodexCliAdapter extends CliAnalyst {
+    constructor(timeoutMs = 45_000) {
+        super(new CodexCli(), timeoutMs);
+    }
+}
+export class CodexQaAdvisor extends CliAdvisor {
+    constructor(timeoutMs = 120_000) {
+        super(new CodexCli(), timeoutMs);
     }
 }

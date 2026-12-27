@@ -42,6 +42,14 @@ const errors = new Map(
             '브라우저를 시작할 수 없습니다. pnpm exec playwright install chromium을 실행했는지 확인하세요.',
         'QA needs an isolated target':
             'QA는 데이터를 실제로 바꿉니다. 이 컴퓨터가 아닌 주소는 격리된 시험 환경일 때만 --isolated와 함께 사용하세요.',
+        CLAUDE_TOKEN_REQUIRED:
+            'Claude 토큰이 없습니다. claude setup-token으로 발급해 .env.local에 CLAUDE_CODE_OAUTH_TOKEN=<토큰>으로 적거나 환경 변수로 설정하세요. 새로 시작할 때는 --provider codex로 Codex를 쓸 수 있고, ade explore는 --no-ai로 AI 없이 실행할 수 있습니다.',
+        CLAUDE_TOKEN_EXPOSED:
+            'Claude 토큰을 적은 파일이 Git에서 제외됐는지 확인할 수 없어 시작하지 않았습니다. .env.local과 .env를 .gitignore에 넣으세요. 이미 커밋한 파일이면 git rm --cached로 빼고 토큰을 새로 발급하세요.',
+        CODEX_LOGIN_REQUIRED:
+            'Codex 로그인이 없거나 한 시간 안에 만료됩니다. codex login을 실행한 뒤 다시 시도하세요. 로그인했는데도 이 안내가 나오면 Codex 설정에서 cli_auth_credentials_store를 "file"로 바꾸고 다시 로그인하세요.',
+        MODEL_REQUIRED:
+            '프로그램이 직접 넣은 모델로 시작한 실행입니다. 같은 모델을 넣은 프로그램에서 이어서 하세요.',
         'Incompatible run format': '이 버전과 기록 형식이 달라 재개할 수 없습니다.',
         'Incomplete ledger': '저장된 기록이 일부 없어 안전하게 재개할 수 없습니다.',
     })

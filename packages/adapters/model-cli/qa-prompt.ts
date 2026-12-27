@@ -1,6 +1,6 @@
 import type { QaPage, QaStep } from '@ade/contracts';
 import type { QaClaim, QaTurn } from '@ade/ports';
-import { MAX_BYTES } from './stream.js';
+import { MAX_BYTES } from './question.js';
 
 const HISTORY = 40;
 const LONG_TEXT = 200;
@@ -98,7 +98,7 @@ function assemble(instructions: readonly string[], data: object, page: QaPage): 
     if (Buffer.byteLength(full) <= MAX_BYTES) return full;
     const room = MAX_BYTES - Buffer.byteLength(write({ outline: '', whole: false }));
     // Without the document the model would have to guess what is right.
-    if (room < 0) throw new Error('CODEX_INPUT_TOO_LARGE');
+    if (room < 0) throw new Error('MODEL_INPUT_TOO_LARGE');
     return write({ outline: head(outline, room), whole: false });
 }
 

@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { z } from 'zod';
 import {
     charterSchema,
@@ -9,11 +9,10 @@ import {
     type QaStep,
 } from '@ade/contracts';
 import type { QaClaim, QaPast, QaTurn } from '@ade/ports';
-import * as sandbox from './sandbox.js';
-import { CodexQaAdvisor } from './index.js';
-import { flags } from './process.js';
+import { CliAdvisor, ModelCli } from './cli.js';
+import type { Question } from './question.js';
 import { nextPrompt, reviewPrompt } from './qa-prompt.js';
-import { moveSchema, parseMove, parseReview, reviewSchema } from './qa-wire.js';
+import { moveOf, moveSchema, reviewOf, reviewSchema } from './qa-wire.js';
 
 const noTarget = { role: null, name: null, inside: null };
 const add = { role: 'button', name: '추가', inside: null };
@@ -41,12 +40,6 @@ const conclusion = {
 };
 const act = { kind: 'act', steps: [step], conclusion: null };
 const conclude = { kind: 'conclude', steps: [], conclusion };
-const done = JSON.stringify({ type: 'turn.completed' });
-function stream(answer: unknown, extra = ''): string {
-    const item = { type: 'agent_message', text: JSON.stringify(answer) };
-    return extra + JSON.stringify({ type: 'item.completed', item }) + '\n' + done;
-}
-
 const charter = charterSchema.parse({
     id: 'TODO-ADD-01',
     kind: 'criterion',
@@ -95,10 +88,6 @@ const claim: QaClaim = {
 function sent(prompt: string): Record<string, unknown> {
     return JSON.parse(prompt.slice(prompt.lastIndexOf('\n'))) as Record<string, unknown>;
 }
-afterEach(() => {
-    vi.restoreAllMocks();
-});
-
 const target = { role: 'button', name: '추가' };
 const steps: [object, QaStep][] = [
     [
@@ -172,14 +161,14 @@ const checks: [object, QaCheck][] = [
 ];
 it.each(steps)('converts the step %j', (wire, expected) => {
     const answer = { ...act, steps: [{ ...step, ...wire }] };
-    expect(parseMove(stream(answer))).toEqual({ kind: 'act', steps: [expected] });
+    expect(moveOf(answer)).toEqual({ kind: 'act', steps: [expected] });
 });
 it.each(checks)('converts the check %j', (wire, expected) => {
     const answer = {
         ...conclude,
         conclusion: { ...conclusion, checks: [{ ...check, ...wire }] },
     };
-    expect(parseMove(stream(answer))).toEqual({
+    expect(moveOf(answer)).toEqual({
         ...conclusion,
         kind: 'conclude',
         checks: [expected],
@@ -226,22 +215,17 @@ it.each([
     { ...conclude, conclusion: { ...conclusion, title: 'x'.repeat(4097) } },
     { ...conclude, conclusion: { ...conclusion, title: 'x'.repeat(65_537) } },
     'secret',
-])('rejects an incomplete, contradictory or oversized move without its content %#', (answer) => {
-    expect(() => parseMove(stream(answer))).toThrow(/^CODEX_MALFORMED_RESPONSE$/u);
+])('rejects an incomplete, contradictory or oversized move %#', (answer) => {
+    expect(() => moveOf(answer)).toThrow();
 });
-it('rejects tool use, unfinished turns and a review outside its contract', () => {
-    const tool = '{"type":"item.completed","item":{"type":"command_execution","text":"ls"}}\n';
+it('accepts a review only within its contract', () => {
     const review = { supported: true, reason: '명세가 요구한다' };
-    expect(parseReview(stream(review))).toEqual(review);
+    expect(reviewOf(review)).toEqual(review);
     for (const bad of [
-        stream(review, tool),
-        stream(review).replace(done, ''),
-        stream(review) + '\n' + done,
-        stream({ ...review, verdict: 'PASS' }),
-        stream({ supported: 'yes', reason: '' }),
+        { ...review, verdict: 'PASS' },
+        { supported: 'yes', reason: '' },
     ])
-        expect(() => parseReview(bad)).toThrow(/^CODEX_MALFORMED_RESPONSE$/u);
-    expect(() => parseMove(stream(act, tool))).toThrow(/^CODEX_MALFORMED_RESPONSE$/u);
+        expect(() => reviewOf(bad)).toThrow();
 });
 
 it.each([
@@ -326,54 +310,11 @@ it.each([
 it('refuses a document that does not fit instead of cutting it', () => {
     const given = Array.from({ length: 20 }, () => 'x'.repeat(4000));
     expect(() => nextPrompt({ ...turn, charter: { ...charter, given } })).toThrow(
-        /^CODEX_INPUT_TOO_LARGE$/u
+        /^MODEL_INPUT_TOO_LARGE$/u
     );
 });
 
 /** Lets a small local program answer in place of the CLI. */
-function pretend(script: string) {
-    return vi.spyOn(sandbox, 'isolated').mockImplementation((run) =>
-        run({
-            cwd: process.cwd(),
-            program: process.execPath,
-            args: ['-e', script, '--'],
-            env: {},
-        })
-    );
-}
-function printing(answer: unknown): string {
-    return 'console.log(' + JSON.stringify(stream(answer)) + ')';
-}
-it('brings its own schema and effort and leaves those of the analysis alone', async () => {
-    const fake = pretend(printing(act));
-    const advisor = new CodexQaAdvisor();
-    await expect(advisor.next(turn)).resolves.toEqual({
-        kind: 'act',
-        steps: [{ kind: 'reload' }],
-    });
-    expect(fake.mock.lastCall?.[1]).toEqual(moveSchema());
-    // The program ends successfully only if it was started with the higher effort.
-    const effort = "if(!process.argv.includes('model_reasoning_effort=medium'))process.exit(1);";
-    const review = { supported: false, reason: '명세에 없다' };
-    const second = pretend(effort + printing(review));
-    await expect(advisor.review(claim)).resolves.toEqual(review);
-    expect(second.mock.lastCall?.[1]).toEqual(reviewSchema());
-    expect(flags('low')).toContain('model_reasoning_effort=low');
-    expect(flags('medium')).toHaveLength(flags('low').length);
-});
-it('reports a timeout, a cancellation and a failing CLI by a bare code', async () => {
-    pretend('setTimeout(()=>{},10000)');
-    await expect(new CodexQaAdvisor(10).next(turn)).rejects.toThrow(/^CODEX_TIMEOUT$/u);
-    await expect(new CodexQaAdvisor().review(claim, AbortSignal.abort())).rejects.toThrow(
-        /^CODEX_CANCELLED$/u
-    );
-    const controller = new AbortController();
-    const task = new CodexQaAdvisor().next(turn, controller.signal);
-    controller.abort();
-    await expect(task).rejects.toThrow(/^CODEX_CANCELLED$/u);
-    pretend('process.exit(1)');
-    await expect(new CodexQaAdvisor().next(turn)).rejects.toThrow(/^CODEX_UNAVAILABLE$/u);
-});
 it('QA-RUN-14 shows the models what was remembered', () => {
     const content = '우유 삭제 계란 삭제 '.repeat(30);
     const step: QaStep = { kind: 'remember', target: { role: 'list', name: '할 일' } };
@@ -383,4 +324,38 @@ it('QA-RUN-14 shows the models what was remembered', () => {
         remembered: content,
     });
     expect(sent(reviewPrompt(claim))).not.toHaveProperty('remembered');
+});
+
+/** Answers with a fixed value and keeps the question. */
+class ScriptedCli extends ModelCli {
+    readonly asked: Question[] = [];
+    constructor(private readonly reply: unknown) {
+        super('CLAUDE');
+    }
+    ready(): Promise<void> {
+        return Promise.resolve();
+    }
+    protected run(question: Question): Promise<string> {
+        this.asked.push(question);
+        return Promise.resolve(JSON.stringify(this.reply));
+    }
+    protected answerOf(output: string): unknown {
+        return JSON.parse(output);
+    }
+}
+it('asks with its own schema and effort and never repeats a refused answer', async () => {
+    const moves = new ScriptedCli(act);
+    await expect(new CliAdvisor(moves, 10).next(turn)).resolves.toEqual({
+        kind: 'act',
+        steps: [{ kind: 'reload' }],
+    });
+    const review = { supported: false, reason: '명세에 없다' };
+    const reviews = new ScriptedCli(review);
+    await expect(new CliAdvisor(reviews, 10).review(claim)).resolves.toEqual(review);
+    expect([...moves.asked, ...reviews.asked]).toMatchObject([
+        { schema: moveSchema(), effort: 'medium', timeoutMs: 10 },
+        { schema: reviewSchema(), effort: 'medium', timeoutMs: 10 },
+    ]);
+    const secret = new CliAdvisor(new ScriptedCli('secret'), 10);
+    await expect(secret.next(turn)).rejects.toThrow(/^CLAUDE_MALFORMED_RESPONSE$/u);
 });

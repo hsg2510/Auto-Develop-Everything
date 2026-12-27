@@ -16,6 +16,7 @@
         "@ade/sqlite": "workspace:*",
         "@ade/filesystem": "workspace:*",
         "@ade/playwright-adapter": "workspace:*",
+        "@ade/claude-cli": "workspace:*",
         "@ade/codex-cli": "workspace:*",
         "@ade/reporting": "workspace:*",
         "@ade/analysis": "workspace:*",

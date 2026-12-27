@@ -1,7 +1,5 @@
+import { MAX_BYTES } from '@ade/model-cli';
 import { z } from 'zod';
-
-/** Largest prompt that is sent and largest answer that is accepted. */
-export const MAX_BYTES = 64 * 1024;
 
 const progress = z.object({
     type: z.string(),
@@ -11,7 +9,8 @@ const progress = z.object({
         .optional(),
 });
 
-function message(stdout: string): string {
+/** Takes the final answer out of the event stream of the CLI. */
+export function finalAnswer(stdout: string): unknown {
     let answer: string | undefined;
     let completed = false;
     for (const line of stdout.trim().split('\n')) {
@@ -25,17 +24,5 @@ function message(stdout: string): string {
     }
     if (!completed || answer === undefined || Buffer.byteLength(answer) > MAX_BYTES)
         throw new Error('Bad Codex event');
-    return answer;
-}
-
-/**
- * Takes the final answer out of the event stream of the CLI. The error is always the same
- * bare code, because the reason would quote what the model wrote.
- */
-export function readAnswer<T>(stdout: string, convert: (answer: unknown) => T): T {
-    try {
-        return convert(JSON.parse(message(stdout)));
-    } catch {
-        throw new Error('CODEX_MALFORMED_RESPONSE');
-    }
+    return JSON.parse(answer);
 }

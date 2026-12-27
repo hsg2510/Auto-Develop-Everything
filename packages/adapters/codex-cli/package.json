@@ -10,8 +10,7 @@
         }
     },
     "dependencies": {
-        "@ade/ports": "workspace:*",
-        "@ade/contracts": "workspace:*",
+        "@ade/model-cli": "workspace:*",
         "zod": "4.6.7"
     }
 }

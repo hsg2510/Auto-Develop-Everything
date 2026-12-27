@@ -19,8 +19,6 @@ it.skipIf(process.platform !== 'darwin')(
                         'BIN=/bin/cat',
                         '-D',
                         'SCOPE=' + dir,
-                        '-D',
-                        'AUTH=' + path.join(dir, 'fake-auth'),
                         '-p',
                         seatbelt,
                         '/bin/cat',

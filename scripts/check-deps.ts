@@ -35,7 +35,10 @@ const rules: Record<string, string[]> = {
     ],
     qa: ['ports', 'contracts', 'quality'],
     'playwright-adapter': ['ports', 'contracts', 'playwright', 'zod'],
-    'codex-cli': ['ports', 'contracts', 'zod'],
+    // Prompts, answer contracts and isolation that every local model CLI shares.
+    'model-cli': ['ports', 'contracts', 'zod'],
+    'claude-cli': ['model-cli', 'zod'],
+    'codex-cli': ['model-cli', 'zod'],
     skydive: ['ports', 'contracts', 'zod'],
     // Reads the files of an approved project. It never runs them.
     'source-analyzer': ['ports', 'contracts', 'typescript'],
@@ -52,6 +55,7 @@ const rules: Record<string, string[]> = {
         'sdk',
         'analysis',
         'playwright-adapter',
+        'claude-cli',
         'codex-cli',
         'skydive',
         'sqlite',

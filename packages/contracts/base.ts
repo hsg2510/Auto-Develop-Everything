@@ -137,6 +137,12 @@ export const observationSchema = z
     .readonly();
 export type Observation = z.infer<typeof observationSchema>;
 export const hostSchema = z.string().regex(/^[a-z\d.-]{1,253}(?::\d{1,5})?$/);
+/** Company whose model may be asked about a service. The first one is the default. */
+export const providerSchema = z.enum(['claude', 'codex']);
+export type Provider = z.infer<typeof providerSchema>;
+/** What a run records: a provider, or a model that the program brought along. */
+export const modelSourceSchema = z.enum([...providerSchema.options, 'custom']);
+export type ModelSource = z.infer<typeof modelSourceSchema>;
 export const scopeSchema = z
     .strictObject({
         serviceId: id,
@@ -157,6 +163,8 @@ export const scopeSchema = z
         scriptHosts: z.array(hostSchema).max(20).readonly().optional(),
         // The user accepts lasting changes on the real service. Payments still need an answer.
         liveChanges: z.literal(true).optional(),
+        // Absent without AI and in runs that are older than the choice. Those asked Codex.
+        provider: modelSourceSchema.optional(),
     })
     .readonly();
 export type Scope = z.infer<typeof scopeSchema>;

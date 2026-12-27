@@ -62,6 +62,26 @@ const known = new Map<string, Known>(
             '격리된 샌드박스가 아니면 변경 권한을 줄 수 없습니다.',
         ],
         'Service origin mismatch': [409, 'origin-mismatch', '등록된 서비스의 주소와 다릅니다.'],
+        CLAUDE_TOKEN_REQUIRED: [
+            409,
+            'claude-token',
+            'Claude 토큰이 없습니다. claude setup-token으로 발급해 .env.local에 CLAUDE_CODE_OAUTH_TOKEN으로 적은 뒤 다시 시도하세요.',
+        ],
+        CLAUDE_TOKEN_EXPOSED: [
+            409,
+            'claude-token-exposed',
+            'Claude 토큰을 적은 파일이 Git에서 제외됐는지 확인할 수 없습니다. .gitignore에 넣고, 이미 커밋한 파일이면 git rm --cached로 뺀 뒤 다시 시도하세요.',
+        ],
+        CODEX_LOGIN_REQUIRED: [
+            409,
+            'codex-login',
+            'Codex 로그인이 없거나 한 시간 안에 만료됩니다. codex login을 실행한 뒤 다시 시도하세요.',
+        ],
+        MODEL_REQUIRED: [
+            409,
+            'model-required',
+            '프로그램이 직접 넣은 모델로 시작한 실행입니다. 같은 모델을 넣은 프로그램에서 이어서 하세요.',
+        ],
         'Login role must differ': [400, 'login-role', '로그인 역할은 기본 역할과 달라야 합니다.'],
     } satisfies Record<string, Known>)
 );

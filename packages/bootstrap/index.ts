@@ -4,9 +4,11 @@ import { SQLiteRunStoreAdapter } from '@ade/sqlite';
 import { FileSystemAdapter } from '@ade/filesystem';
 import { TimedModelDecorator, ValidatedModelProvider } from '@ade/analysis';
 import { ReportBundleRenderer } from '@ade/reporting';
+import type { Provider } from '@ade/contracts';
 import type {
     BuildReport,
     LoginAssistPort,
+    ModelCatalog,
     ModelProviderPort,
     RunCatalog,
     RunObserver,
@@ -29,17 +31,12 @@ import {
 } from '@ade/use-cases';
 import { EnvironmentCredentials } from './credentials.js';
 import { ProcessIdentity } from './owner.js';
+import { analystOf, DEFAULT_PROVIDER, missing } from './providers.js';
 import { NetworkTargetGuard } from './target.js';
 
+export { DEFAULT_PROVIDER } from './providers.js';
 export { createQaAgent, type QaAgent, type QaAgentOptions } from './qa.js';
 
-// No model adapter or credentials are loaded for local-only runs and report exports.
-const codex: ModelProviderPort = {
-    async propose(input, signal) {
-        const { CodexCliAdapter } = await import('@ade/codex-cli');
-        return new CodexCliAdapter().propose(input, signal);
-    },
-};
 // The compiler that reads a project is loaded only for a run that names one.
 const analyzer: SourceAnalyzer = {
     async analyze(request) {
@@ -49,6 +46,9 @@ const analyzer: SourceAnalyzer = {
 };
 export interface AgentOptions {
     readonly root?: string;
+    /** Which installed CLI new runs ask. A resumed run asks the one it started with. */
+    readonly provider?: Provider;
+    /** Used in place of the installed CLIs. */
     readonly model?: ModelProviderPort;
     readonly observers?: readonly RunObserver[];
     readonly onModelTime?: (durationMs: number) => void;
@@ -57,11 +57,17 @@ export interface AgentOptions {
     /** Called at each persistence boundary. Crash tests end the process there. */
     readonly probe?: NonNullable<RunDependencies['probe']>;
 }
-function modelFor(options: AgentOptions, now: () => number): ModelProviderPort {
-    const provider = new ValidatedModelProvider(options.model ?? codex);
-    return options.onModelTime
-        ? new TimedModelDecorator(provider, now, options.onModelTime)
-        : provider;
+function modelsFor(options: AgentOptions, now: () => number): ModelCatalog {
+    const { model, provider = DEFAULT_PROVIDER, onModelTime } = options;
+    return {
+        preferred: model ? 'custom' : provider,
+        open(recorded) {
+            // A run that recorded nothing is older than the choice between providers.
+            const analyst = recorded === 'custom' ? missing : analystOf(recorded ?? 'codex');
+            const checked = new ValidatedModelProvider(model ?? analyst);
+            return onModelTime ? new TimedModelDecorator(checked, now, onModelTime) : checked;
+        },
+    };
 }
 // The command is unofficial, so it is used only when its owner names it.
 function assistants(): readonly LoginAssistPort[] {
@@ -112,7 +118,7 @@ export function createAgent(options: AgentOptions = {}): FeatureMapAgentFacade {
         clock,
         analyzer,
         control: store,
-        model: modelFor(options, clock.now),
+        models: modelsFor(options, clock.now),
         observers: options.observers ?? [],
         sessions: browsers.sessions,
         browser: () => browsers.browser(),

@@ -77,11 +77,23 @@ npx ade serve
 1. 초기화로 만든 `docs/specs/_template.md`를 프로젝트의 `docs/specs/`에 새 파일명으로 복사합니다. 기능 ID, 코드 경로, 인수 조건을 앱에 맞게 고칩니다.
 2. JavaScript 또는 TypeScript 테스트의 `it` 또는 `test` 제목에 인수 조건 ID를 넣고 프로젝트의 테스트를 실행합니다.
 3. 명세의 상태를 `ready`로 바꾸고 `npx ade qa check`를 실행합니다. 이 명령은 테스트 제목만 확인합니다. 명세가 없거나 모두 초안이면 검사 대상이 없어도 성공할 수 있습니다.
-4. 폐기 가능한 환경에서 `npx ade qa run http://127.0.0.1:3000`으로 기존 버그를 재확인합니다. 새 시나리오 탐색은 `--ai`가 필요합니다. macOS에서 네이티브 Codex CLI와 파일 기반 로그인을 설정하고 명세와 화면 텍스트 전송을 허용한 경우에만 사용하세요. 실제로 데이터를 바꿀 수 있습니다. 결과는 `docs/qa/`와 `.ade/qa/`에 남습니다.
+4. 폐기 가능한 환경에서 `npx ade qa run http://127.0.0.1:3000`으로 기존 버그를 재확인합니다. 새 시나리오 탐색은 `--ai`가 필요합니다. macOS에서 [AI를 준비](#ai-준비)하고 명세와 화면 텍스트 전송을 허용한 경우에만 사용하세요. 실제로 데이터를 바꿀 수 있습니다. 결과는 `docs/qa/`와 `.ade/qa/`에 남습니다.
+
+## AI 준비
+
+`ade explore`와 `ade qa run --ai`는 기본으로 Claude Code에 묻습니다. macOS에서 [Claude Code](https://code.claude.com/docs)를 설치하고 `claude setup-token`으로 발급한 토큰을 ADE를 실행할 폴더의 `.env.local`에 적으세요.
+
+```sh
+CLAUDE_CODE_OAUTH_TOKEN=<발급받은 토큰>
+```
+
+`.env`나 환경 변수에 적어도 됩니다. 토큰이 커밋되지 않도록 `.gitignore`에 `.env.local`과 `.env`를 넣으세요. 제외되지 않은 파일에 토큰이 있으면 실행을 시작하지 않습니다.
+
+Codex를 쓰려면 `codex login`을 실행한 뒤 `--provider codex`를 붙입니다. ADE는 키체인이 아니라 `auth.json` 파일에 저장된 로그인만 읽습니다. 로그인이 없거나 한 시간 안에 만료되면 안내만 하고 시작하지 않습니다. 재개한 탐색은 처음 시작한 AI를 사용합니다.
 
 ## Node.js에서 호출하기
 
-ES 모듈 파일에 아래 코드를 넣고 대상 프로젝트에서 실행합니다. TypeScript에서는 패키지의 `ExploreRequest`, `AgentOptions`, `QaAgentOptions` 타입을 가져올 수 있습니다.
+ES 모듈 파일에 아래 코드를 넣고 대상 프로젝트에서 실행합니다. TypeScript에서는 패키지의 `ExploreRequest`, `AgentOptions`, `QaAgentOptions` 타입을 가져올 수 있습니다. AI는 `createAgent({ provider: 'codex' })`와 `createQaAgent({ provider: 'codex' })`처럼 고릅니다.
 
 ```js
 import { createAgent, createQaAgent } from 'auto-develop-everything';

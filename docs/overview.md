@@ -12,7 +12,7 @@
 
 세 기능은 하나의 CLI에 있지만 실행 경로는 서로 다릅니다.
 
-- **탐색과 QA는 엔진이 다릅니다.** 탐색은 모르는 서비스에서 데이터 변경을 최대한 막고, QA는 버려도 되는 환경에서 저장하고 지워 봅니다. 그래서 유스케이스와 브라우저 어댑터를 따로 둡니다. 데이터 계약과 포트, Codex CLI 어댑터, 접속 주소 검사는 함께 씁니다.
+- **탐색과 QA는 엔진이 다릅니다.** 탐색은 모르는 서비스에서 데이터 변경을 최대한 막고, QA는 버려도 되는 환경에서 저장하고 지워 봅니다. 그래서 유스케이스와 브라우저 어댑터를 따로 둡니다. 데이터 계약과 포트, Claude와 Codex 어댑터, 접속 주소 검사는 함께 씁니다.
 - **`ade init`은 엔진을 쓰지 않습니다.** `apps/cli` 안에서 파일을 만들고 패키지 관리자를 실행합니다. 브라우저로 탐색하거나 AI를 호출하지 않습니다.
 - **개발 절차가 `init`과 QA를 잇습니다.** `init`이 설치한 절차에 따라 명세와 테스트를 쓰면, `ade qa`가 그 명세와 테스트 제목을 읽어 남은 일을 판단합니다.
 
@@ -42,7 +42,7 @@ flowchart TD
         qaAdapters["adapters<br/>qa-browser · qa-files"]
     end
 
-    codex["adapters/codex-cli<br/>탐색과 QA가 함께 사용"]
+    models["adapters<br/>claude-cli · codex-cli · model-cli<br/>탐색과 QA가 함께 사용"]
     ports["ports<br/>외부 작업의 인터페이스"]
     contracts["contracts<br/>스키마와 DTO"]
 
@@ -59,7 +59,7 @@ flowchart TD
     bootstrap --> exploreAdapters
     bootstrap --> qa
     bootstrap --> qaAdapters
-    bootstrap --> codex
+    bootstrap --> models
 
     usecases --> exploreDomain
     qa --> qualityDomain
@@ -71,7 +71,7 @@ flowchart TD
     exploreAdapters --> ports
     qa --> ports
     qaAdapters --> ports
-    codex --> ports
+    models --> ports
 
     exploreDomain --> contracts
     qualityDomain --> contracts
@@ -114,7 +114,9 @@ flowchart TD
 | `packages/adapters/filesystem`       | `filesystem`         | 근거와 보고서 파일 저장                           | ports, contracts                                                         |
 | `packages/adapters/source`           | `source-analyzer`    | 프로젝트 코드를 실행하지 않고 분석                | ports, contracts                                                         |
 | `packages/adapters/skydive`          | `skydive`            | 로그인 창을 앞으로 가져오는 선택 기능             | ports                                                                    |
-| `packages/adapters/codex-cli`        | `codex-cli`          | 탐색과 QA의 모델 호출                             | ports, contracts                                                         |
+| `packages/adapters/model-cli`        | `model-cli`          | AI에 보낼 질문, 답의 형식 검사, 프로세스 격리     | ports, contracts                                                         |
+| `packages/adapters/claude-cli`       | `claude-cli`         | Claude Code 실행과 토큰 찾기                      | model-cli                                                                |
+| `packages/adapters/codex-cli`        | `codex-cli`          | Codex CLI 실행과 로그인 만료 확인                 | model-cli                                                                |
 | `packages/adapters/qa-browser`       | `qa-browser`         | QA용 Chromium 조작과 검사                         | ports, contracts                                                         |
 | `packages/adapters/qa-files`         | `qa-files`           | 명세·테스트 제목 읽기, 버그와 QA 결과 저장        | ports, contracts                                                         |
 | `packages/contracts`                 | `contracts`          | 실행 중에도 검사하는 데이터 형식                  | 없음                                                                     |

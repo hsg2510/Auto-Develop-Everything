@@ -92,6 +92,8 @@ export interface QaClaim {
 }
 /** Proposes steps and conclusions. Rejects when the provider cannot answer. */
 export interface QaAdvisorPort {
+    /** Rejects if the user has to do something, such as sign in, before a run can start. */
+    ready?(): Promise<void>;
     next(turn: QaTurn, signal?: AbortSignal): Promise<QaMove>;
     review(claim: QaClaim, signal?: AbortSignal): Promise<QaReview>;
 }

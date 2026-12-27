@@ -1,6 +1,7 @@
 import { analysisSchema, type Analysis } from '@ade/contracts';
 import type { AnalysisInput } from '@ade/ports';
-import { MAX_BYTES, readAnswer } from './stream.js';
+import { MAX_BYTES } from './question.js';
+import { strictSchema } from './schema.js';
 
 const instructions = [
     'You are a UI analyst. Answer only with the requested JSON. Never use tools.',
@@ -22,7 +23,7 @@ const instructions = [
 function shown({ id, kind, role, name, context }: AnalysisInput['candidates'][number]) {
     return { id, kind, role, name, context };
 }
-export function prompt(input: AnalysisInput): string {
+export function analysisPrompt(input: AnalysisInput): string {
     const candidates = input.candidates.map((item) => shown(item));
     const destinations = input.destinations.map((d) => ({
         via: d.via,
@@ -38,10 +39,14 @@ export function prompt(input: AnalysisInput): string {
         ...(input.goal === undefined ? {} : { goal: input.goal }),
     };
     const message = instructions.join('\n') + '\n' + JSON.stringify(data);
-    if (Buffer.byteLength(message) > MAX_BYTES) throw new Error('CODEX_INPUT_TOO_LARGE');
+    if (Buffer.byteLength(message) > MAX_BYTES) throw new Error('MODEL_INPUT_TOO_LARGE');
     return message;
 }
 
-export function parse(stdout: string): Analysis {
-    return readAnswer(stdout, (answer) => analysisSchema.parse(answer));
+/** Contract of the analysis. An unused role is returned as an empty result. */
+export function wireSchema(): Record<string, unknown> {
+    return strictSchema(analysisSchema);
+}
+export function analysisOf(answer: unknown): Analysis {
+    return analysisSchema.parse(answer);
 }

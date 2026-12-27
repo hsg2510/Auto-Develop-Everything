@@ -1,9 +1,10 @@
 import path from 'node:path';
 import type { Command } from 'commander';
 import { createQaAgent, type QaAgent } from '@ade/bootstrap';
-import { qaRequestSchema, type QaGate } from '@ade/contracts';
+import { qaRequestSchema, type Provider, type QaGate } from '@ade/contracts';
 import type { QaEvent, QaReceipt } from '@ade/ports';
 import { interruptible } from './interrupt.js';
+import { providerOption, type ProviderOptions } from './provider.js';
 
 function log(line: string): void {
     process.stderr.write(line + '\n');
@@ -69,11 +70,13 @@ function advise({ ready, blockers, warnings }: QaGate): void {
 export function addQaCommands(cli: Command): void {
     const qa = cli.command('qa').description('check a project against its feature documents');
     async function use(
-        work: (agent: QaAgent, signal: AbortSignal) => Promise<void>
+        work: (agent: QaAgent, signal: AbortSignal) => Promise<void>,
+        provider?: Provider
     ): Promise<void> {
         const { dataDir, progress } = cli.opts<{ dataDir: string; progress?: boolean }>();
         const agent = createQaAgent({
             root: dataDir,
+            ...(provider === undefined ? {} : { provider }),
             ...(progress === true ? { observe } : {}),
         });
         try {
@@ -87,6 +90,7 @@ export function addQaCommands(cli: Command): void {
         .description('use the running app and report what differs from the documents')
         .option('--project <folder>', 'folder that holds docs/specs and the tests', '.')
         .option('--ai', 'send document texts and page outlines to the configured provider')
+        .addOption(providerOption())
         .option('--isolated', 'confirm that a target on another computer is a disposable test')
         .option('--only <ids>', 'features, criteria, questions or bugs, separated by commas', split)
         .option('--all', 'also repeat what a test or an earlier run has proved')
@@ -95,7 +99,7 @@ export function addQaCommands(cli: Command): void {
         .option('--max-steps <n>', 'cap browser steps per item', Number)
         .option('--max-duration-ms <n>', 'cap the time of the run', Number);
     run.action(async (url: string) => {
-        const options = run.opts<{ project: string }>();
+        const { provider, ...options } = run.opts<{ project: string } & ProviderOptions>();
         const request = qaRequestSchema.parse({
             ...options,
             project: path.resolve(options.project),
@@ -105,7 +109,7 @@ export function addQaCommands(cli: Command): void {
             const receipt = await agent.run.execute(request, signal);
             print(summary(receipt));
             advise(receipt.report.gate);
-        });
+        }, provider);
     });
     const check = qa
         .command('check')

@@ -1,7 +1,6 @@
 import { qaMoveSchema, qaReviewSchema, type QaMove, type QaReview } from '@ade/contracts';
 import { z } from 'zod';
 import { strictSchema } from './schema.js';
-import { readAnswer } from './stream.js';
 
 // Strict structured output knows no `oneOf`, which the unions of the contract become. The model
 // therefore fills flat records, where null stands for a field that the kind does not use.
@@ -127,7 +126,7 @@ function checkOf(wire: WireCheck): unknown {
         }
     }
 }
-function moveOf(answer: unknown): QaMove {
+export function moveOf(answer: unknown): QaMove {
     const { kind, steps, conclusion } = wireMoveSchema.parse(answer);
     // A conclusion next to steps would rest on a page that nobody has seen yet.
     if ((kind === 'act') !== (conclusion === null) || (kind === 'conclude' && steps.length > 0))
@@ -139,9 +138,6 @@ function moveOf(answer: unknown): QaMove {
     );
 }
 
-export function parseMove(stdout: string): QaMove {
-    return readAnswer(stdout, moveOf);
-}
-export function parseReview(stdout: string): QaReview {
-    return readAnswer(stdout, (answer) => qaReviewSchema.parse(answer));
+export function reviewOf(answer: unknown): QaReview {
+    return qaReviewSchema.parse(answer);
 }
