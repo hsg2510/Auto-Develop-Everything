@@ -43,7 +43,10 @@ beforeEach(async () => {
     env = { ...process.env, CODEX_HOME: folder, CLAUDE_CODE_OAUTH_TOKEN: '' };
     vi.stubEnv('CODEX_HOME', folder);
     vi.stubEnv('CLAUDE_CODE_OAUTH_TOKEN', '');
+    // An agent of this process would read the token files of the repository.
+    const cwd = vi.spyOn(process, 'cwd').mockReturnValue(folder);
     return async () => {
+        cwd.mockRestore();
         vi.unstubAllEnvs();
         await rm(folder, { recursive: true, force: true });
     };
