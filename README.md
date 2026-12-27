@@ -1,12 +1,12 @@
 # Auto Develop Everything · Feature Map Agent
 
-HTTP(S) 주소 하나로 Chromium을 열고 화면의 컨트롤을 찾아 기능 지도와 탐색 경로를 만듭니다. 소스 코드, 셀렉터, 시나리오, 기능 목록을 입력할 필요가 없습니다. 실행이 끝나면 같은 리비전으로 만든 HTML과 JSON의 절대 경로가 출력됩니다.
+HTTP(S) 주소 하나로 Chromium을 열고 화면의 컨트롤을 찾아 기능 지도와 탐색 경로를 만듭니다. 소스 코드, 셀렉터, 시나리오, 기능 목록을 입력할 필요가 없습니다. 실행이 끝나면 같은 revision 으로 만든 HTML과 JSON의 절대 경로가 출력됩니다.
 
 로그인이나 권한이 필요한 화면을 만나면 요청을 남기고 나머지를 계속 탐색합니다. 실행은 일시 정지하거나 프로세스가 갑자기 종료된 뒤에도 이어갈 수 있습니다. 격리된 테스트 환경에서는 필요한 데이터를 직접 만들고, 자신이 만든 것으로 확인된 데이터만 정리합니다.
 
-`ade serve`를 실행하면 브라우저에서 탐색을 시작하고 멈추고 결과를 비교하는 관리 화면이 열립니다. 이전 실행을 기준으로 달라진 곳만 다시 탐색할 수도 있습니다.
+`ade serve`를 실행하면 브라우저에서 탐색을 시작하고, 멈추고, 결과를 비교하는 관리 화면이 열립니다. 이전 실행을 기준으로 달라진 곳만 다시 탐색할 수도 있습니다.
 
-Canvas와 WebGL 그림 속 도형, 스스로 바뀌는 영역, 여러 설정이 함께 맞아야 쓸 수 있는 컨트롤도 확인합니다. 화면의 스타일과 기능까지 가는 가장 짧은 길, 화면에서 정리한 데이터 종류도 보고서에 담습니다.
+화면의 스타일과 기능까지 가는 가장 짧은 길, 화면에서 정리한 데이터 종류도 보고서에 담습니다.
 
 프로젝트 폴더를 알려 주면 코드도 읽어, 찾은 기능이 코드의 어디에 있고 코드와 어떻게 다른지 함께 보여 줍니다. 폴더를 주지 않으면 지금까지와 똑같이 브라우저만 사용합니다.
 
@@ -16,7 +16,7 @@ Canvas와 WebGL 그림 속 도형, 스스로 바뀌는 영역, 여러 설정이 
 
 대상 프로젝트에서 설치 후 `npx ade init`을 한 번 실행하면 Codex와 Claude Code에 개발 절차와 스킬이 설치됩니다. JavaScript·TypeScript 프로젝트에는 Vitest와 Playwright, Chromium을 준비합니다. `npm run test:unit`과 `npm run test:e2e`로 각각 실행합니다. TypeScript 프로젝트에는 타입 검사, ESLint, Prettier 설정과 개발 의존성도 추가합니다. 기존 설정과 스크립트는 유지합니다. Chromium 설치만 미루려면 `--skip-browser`, 모든 설치를 미루려면 `npx ade init --skip-install`을 사용하세요.
 
-[외부 프로젝트 설치 및 사용법](docs/consumer.md)에 npm 설치, Chromium 준비, 기능 명세 연결과 SDK 예제가 있습니다. 설치한 프로젝트에서 아래 Library API 예제의 `@ade/bootstrap`은 `auto-develop-everything`으로 바꿉니다.
+[외부 프로젝트 설치 및 사용법](docs/consumer.md)에 npm 설치, Chromium 준비, 기능 명세 연결과 SDK 예제가 있습니다. 설치한 프로젝트의 코드에서 ADE를 불러올 때는 패키지 이름으로 `auto-develop-everything`을 씁니다. 아래 [Library API](#library-api) 예제는 이 저장소 안에서 쓰는 이름인 `@ade/bootstrap`으로 되어 있으니, `import` 줄의 이름만 바꾸세요.
 
 ## 설치와 첫 실행
 
@@ -453,6 +453,6 @@ pnpm benchmark
 
 `pnpm test`는 Vitest로 단위·통합 테스트를 실행합니다. 기본 테스트는 실제 모델 비용을 발생시키지 않습니다. `pnpm e2e`는 게스트가 접근할 수 있는 85개 기능과 다섯 경로를 검사하고 `.ade/benchmark/<serviceId>/<runId>/benchmark.json`에 점수를 남깁니다. 직원 전용 15개는 접근 차이를 별도 확인합니다. 복구 시나리오 11개는 CLI 프로세스를 실제로 강제 종료하거나 저장을 실패시켜 확인하고 `.ade/benchmark/recovery.json`에 기록합니다. `pnpm benchmark`는 회원 포털에서 직렬·병렬 실행과 회원·직원 로그인 결과를 채점하고, 별도의 전시 준비실 서비스에서 심층 분석(그림 속 도형, 실시간 영역, 복합 조건, 디자인, 최단 경로)을 채점합니다. 소스 코드가 함께 있는 공방 서비스에서는 소스 분석을 채점하고, 같은 서비스를 코드 없이 탐색해 비교합니다. 모두 약 12분이 걸리며 보고서는 `.ade/benchmark/`의 `portal/`, `studio/`, `source/`에 남습니다. 실제 AI를 작게 점검하려면 `ade explore https://example.com --profile test --max-ai 1 --max-actions 2` 실행 후 `run.aiCalls`, `diagnostics`와 `origin: "inference"`인 주장을 함께 확인하세요.
 
-설계 기준과 확장 계획은 [아키텍처 원본](docs/architecture.html), 기술 선택과 9개 패턴, 지원 범위 차이는 [구현 기록](docs/implementation.md)에 정리했습니다.
+기능별 실행 흐름과 패키지 의존 관계는 [현재 구조](docs/overview.md)에 그림으로 정리했습니다. 설계 기준과 확장 계획은 [아키텍처 원본](docs/architecture.html), 기술 선택과 9개 패턴, 지원 범위 차이는 [구현 기록](docs/implementation.md)에 정리했습니다.
 
 실제 측정값, 실패 원인과 재실행 ID는 [검증 기록](docs/verification.md)에서 확인할 수 있습니다.
