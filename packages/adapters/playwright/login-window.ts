@@ -1,8 +1,7 @@
-import { randomInt } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { Browser, Page } from 'playwright';
+import type { Browser } from 'playwright';
 import type { InterventionKind, SessionRecord } from '@ade/contracts';
-import type { LoginAssistPort, SessionRequest } from '@ade/ports';
+import type { SessionRequest } from '@ade/ports';
 import { signIn, type Credentials } from './account-login.js';
 import { guarded, quit, type GuardedContext, type Launch } from './chromium.js';
 import { lockDesktop } from './desktop-lock.js';
@@ -13,7 +12,6 @@ import { captureState, type StoredState } from './vault.js';
 import { verifySession } from './verification.js';
 
 const pollMs = 250;
-const assistMs = 60_000;
 // Launch, a last verification and shutdown happen outside the time given to the user.
 const lockMarginMs = 120_000;
 
@@ -31,31 +29,9 @@ export type LoginResult =
     | { readonly status: 'unavailable'; readonly reason: string };
 export interface WindowOptions {
     readonly launch: Launch;
-    readonly assistants: readonly LoginAssistPort[];
     readonly timeoutMs: number;
     readonly lockFile: string;
     readonly reachable?: AddressCheck;
-}
-
-// Serialized by Playwright. Keep it free of host captures.
-function markTitle(marker: string) {
-    if (globalThis.top !== globalThis.self) return;
-    const apply = () => {
-        if (!document.title.startsWith(marker)) document.title = marker + ' ' + document.title;
-    };
-    document.addEventListener('DOMContentLoaded', () => {
-        apply();
-        new MutationObserver(apply).observe(document.head, {
-            subtree: true,
-            childList: true,
-            characterData: true,
-        });
-    });
-}
-function windowTitle(): string {
-    const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    const code = Array.from({ length: 6 }, () => letters[randomInt(letters.length)]).join('');
-    return `[ADE-${code}]`;
 }
 
 function ignore(): void {
@@ -84,63 +60,6 @@ class Handover {
                 if (window.context.pages().length === 0) this.#gone.abort();
             });
         });
-    }
-
-    // The answer is not evidence. It only shows that the hand-over has ended.
-    async assist(assistants: readonly LoginAssistPort[], title: string): Promise<boolean> {
-        const time = Math.max(1, Math.min(assistMs, this.#deadline - Date.now()));
-        const signal = AbortSignal.any([this.signal, this.#gone.signal, AbortSignal.timeout(time)]);
-        const interrupted = new Promise<'failed'>((resolve) => {
-            signal.addEventListener('abort', () => {
-                resolve('failed');
-            });
-        });
-        const { origin } = this.request.scope;
-        const window = { title, origin, purpose: 'The user signs in to the service in person.' };
-        try {
-            for (const assistant of assistants) {
-                if (
-                    !(await Promise.race([
-                        assistant.available(signal),
-                        interrupted.then(() => false),
-                    ]))
-                )
-                    continue;
-                const answer = await Promise.race([assistant.assist(window, signal), interrupted]);
-                return answer === 'returned';
-            }
-        } catch {
-            // A broken assistant never blocks the user.
-        }
-        return false;
-    }
-
-    /** The assistant may look at the screen, so an empty page hides the login until it is done. */
-    async covered(
-        login: Page,
-        title: string,
-        assistants: readonly LoginAssistPort[]
-    ): Promise<boolean> {
-        if (assistants.length === 0) {
-            await login.bringToFront().catch(ignore);
-            return false;
-        }
-        const cover = await this.window.context.newPage();
-        const uncover = () => {
-            cover.close().catch(ignore);
-        };
-        login.once('close', uncover);
-        try {
-            await cover.setContent(`<title>${title}</title><p>로그인 창을 준비하고 있습니다.</p>`);
-            await cover.bringToFront();
-            return await this.assist(assistants, title);
-        } catch {
-            return false;
-        } finally {
-            login.off('close', uncover);
-            await cover.close().catch(ignore);
-            await login.bringToFront().catch(ignore);
-        }
     }
 
     async wait(method: SessionRecord['method']): Promise<LoginResult> {
@@ -231,12 +150,10 @@ export class LoginWindowHost {
         credentials: Credentials | undefined
     ): Promise<LoginResult> {
         const { scope, loginUrl } = request;
-        const { assistants, timeoutMs, reachable } = this.options;
+        const { timeoutMs, reachable } = this.options;
         const window = await guarded(browser, scope, { headed: true }, reachable);
         // A test account is typed in only where nothing can leave the service.
         window.network.switchTo(credentials ? 'handoff' : 'attended');
-        const title = windowTitle();
-        await window.context.addInitScript(markTitle, title);
         const handover = new Handover(browser, window, request, signal, timeoutMs);
         const page = await window.context.newPage();
         try {
@@ -251,7 +168,7 @@ export class LoginWindowHost {
             credentials && (await signIn(page, window.network, scope.origin, credentials));
         if (attempt === 'accepted') return handover.wait('test-account');
         window.network.switchTo('attended');
-        const assisted = await handover.covered(page, title, assistants);
-        return handover.wait(assisted ? 'skydive' : 'user');
+        await page.bringToFront().catch(ignore);
+        return handover.wait('user');
     }
 }

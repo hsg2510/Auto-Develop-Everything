@@ -44,9 +44,6 @@
             "path": "../application/analysis"
         },
         {
-            "path": "../adapters/skydive"
-        },
-        {
             "path": "../contracts"
         },
         {

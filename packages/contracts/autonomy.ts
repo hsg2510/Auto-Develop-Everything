@@ -180,6 +180,7 @@ export const sessionSchema = z
         role: id,
         account: id,
         status: z.enum(['Valid', 'Expired', 'Rejected']),
+        // `skydive` appears only in records of earlier versions.
         method: z.enum(['saved', 'test-account', 'skydive', 'user']),
         // Names of the independent signals that Playwright confirmed.
         signals: lines,

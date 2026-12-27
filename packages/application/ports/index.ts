@@ -104,23 +104,10 @@ export type SessionOutcome =
       }
     | { readonly status: 'unavailable'; readonly reason: string };
 export interface SessionPort {
-    // Tries a stored session first, then the permitted assisted methods.
+    // Tries a stored session first, then a test account or the user.
     ensure(request: SessionRequest, signal: AbortSignal): Promise<SessionOutcome>;
     // Forgets a session that the service no longer accepts.
     discard(session: SessionRef, scope: Scope): Promise<void>;
-}
-/** Where an operator should act. Carries no credentials and no browser handle. */
-export interface LoginWindow {
-    readonly title: string;
-    readonly origin: string;
-    readonly purpose: string;
-}
-/** An operator that can act in the dedicated window, such as a desktop assistant. */
-export interface LoginAssistPort {
-    readonly name: 'skydive';
-    available(signal: AbortSignal): Promise<boolean>;
-    // The answer only ends the hand-over. It is never proof that the login succeeded.
-    assist(window: LoginWindow, signal: AbortSignal): Promise<'returned' | 'declined' | 'failed'>;
 }
 /** Test account for an isolated sandbox. Values stay inside the browser adapter. */
 export interface CredentialSource {

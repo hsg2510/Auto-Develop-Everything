@@ -1,5 +1,4 @@
 import { PlaywrightRuntime } from '@ade/playwright-adapter';
-import { SkydiveLoginAdapter } from '@ade/skydive';
 import { SQLiteRunStoreAdapter } from '@ade/sqlite';
 import { FileSystemAdapter } from '@ade/filesystem';
 import { TimedModelDecorator, ValidatedModelProvider } from '@ade/analysis';
@@ -7,7 +6,6 @@ import { ReportBundleRenderer } from '@ade/reporting';
 import type { Provider } from '@ade/contracts';
 import type {
     BuildReport,
-    LoginAssistPort,
     ModelCatalog,
     ModelProviderPort,
     RunCatalog,
@@ -69,15 +67,9 @@ function modelsFor(options: AgentOptions, now: () => number): ModelCatalog {
         },
     };
 }
-// The command is unofficial, so it is used only when its owner names it.
-function assistants(): readonly LoginAssistPort[] {
-    const executable = process.env['ADE_SKYDIVE_CLI'] ?? '';
-    return executable === '' ? [] : [new SkydiveLoginAdapter({ executable })];
-}
 function browsersFor(root: string, guard: TargetGuard): PlaywrightRuntime {
     return new PlaywrightRuntime({
         root,
-        assistants: assistants(),
         credentials: new EnvironmentCredentials(),
         // Loopback was accepted explicitly when the run was started.
         reachable: (url) => guard.check(url, true),

@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import {
     UNLIMITED,
     reportSchema,
+    sessionSchema,
     type AutonomyView,
     type FeatureRecord,
     type ReportView,
@@ -520,4 +521,10 @@ it('names a missing limit instead of printing the number that stands for it', ()
     const shown = (page?.content ?? '').replaceAll(/<script[\s\S]*?<\/script>/gu, '');
     expect(shown).toContain('한도 없음');
     expect(shown).not.toContain(String(UNLIMITED));
+});
+
+it('LOGIN-WINDOW-04 still reads a login that an earlier version made with Skydive', () => {
+    const [current] = sampleView.autonomy?.sessions ?? [];
+    const session = sessionSchema.parse({ ...current, method: 'skydive' });
+    expect(new ReportLabels().methods[session.method]).toBe('Skydive 로그인 지원');
 });

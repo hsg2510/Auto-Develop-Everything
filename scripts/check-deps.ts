@@ -39,7 +39,6 @@ const rules: Record<string, string[]> = {
     'model-cli': ['ports', 'contracts', 'zod'],
     'claude-cli': ['model-cli', 'zod'],
     'codex-cli': ['model-cli', 'zod'],
-    skydive: ['ports', 'contracts', 'zod'],
     // Reads the files of an approved project. It never runs them.
     'source-analyzer': ['ports', 'contracts', 'typescript'],
     'qa-browser': ['ports', 'contracts', 'playwright', 'zod'],
@@ -57,7 +56,6 @@ const rules: Record<string, string[]> = {
         'playwright-adapter',
         'claude-cli',
         'codex-cli',
-        'skydive',
         'sqlite',
         'filesystem',
         'source-analyzer',

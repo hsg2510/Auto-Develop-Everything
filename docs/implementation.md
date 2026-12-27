@@ -42,7 +42,7 @@
 
 `resolve --login`은 화면이 있는 전용 Chromium 창을 열어 사용자가 직접 로그인하게 합니다. 이 창의 네트워크 검사는 `attended` 모드로 동작합니다. 카카오 같은 로그인 제공자로 이동할 수 있도록 다른 출처의 HTTPS 요청을 허용하고, 사설망과 사용자 컴퓨터(루프백)로 가는 요청은 막습니다. 테스트 계정의 자동 로그인은 서비스 출처만 허용하는 `handoff` 모드를 그대로 씁니다. `captureState`는 서비스 도메인의 쿠키와 저장소만 저장합니다.
 
-**Skydive는 선택 사항이며 실제 앱으로는 검증하지 않았습니다.** 확인한 범위에서 Skydive는 ChatGPT 데스크톱 앱의 기능이고, 공식 CLI나 API 문서는 찾지 못했습니다. 비공식 npm 패키지는 설치하지 않았습니다. `SkydiveLoginAdapter`는 `ADE_SKYDIVE_CLI`에 실행 파일 경로를 지정했을 때만 로그인 창을 앞으로 가져오도록 요청합니다.
+Skydive 연동은 제거했습니다. 로그인 창은 Playwright가 앞으로 가져오고 로그인은 사용자가 직접 합니다. 예전 실행 기록의 `skydive` 로그인 방식은 계속 읽습니다. 동작은 [로그인 창 명세](specs/login-window.md)에 있습니다.
 
 ## 테스트 데이터
 
@@ -294,7 +294,7 @@ TypeScript 컴파일러의 구문 분석과 심벌 조회만 사용하고 프로
 | 패턴      | 구현과 확인 지점                                                                                                                                                                                        |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Builder   | `reporting/index.ts`의 ReportBundleBuilder가 하나의 검증된 실행에서 형식별 결과를 조립합니다.                                                                                                           |
-| Adapter   | `adapters/`의 PlaywrightAdapter, ClaudeCliAdapter, CodexCliAdapter, SQLiteRunStoreAdapter, FileSystemAdapter, SkydiveLoginAdapter, TypeScriptAnalyzer가 기술별 경계를 맡습니다.                         |
+| Adapter   | `adapters/`의 PlaywrightAdapter, ClaudeCliAdapter, CodexCliAdapter, SQLiteRunStoreAdapter, FileSystemAdapter, TypeScriptAnalyzer가 기술별 경계를 맡습니다.                                              |
 | Composite | `reporting/tree.ts`의 FeatureGroup과 FeatureLeaf가 공유 참조를 보존하며 계층을 투영합니다.                                                                                                              |
 | Decorator | `application/analysis`의 ValidatedModelProvider와 선택적 TimedModelDecorator가 모델 교체와 별개로 제안 검증·측정을 담당합니다. `application/qa`의 PatientAdvisor는 재시도와 호출 중단을 맡습니다.       |
 | Facade    | `sdk/index.ts`의 FeatureMapAgentFacade가 explore, resume, pause, cancel, requests, resolve, list, view, compare, events, report 등을 제공합니다.                                                        |

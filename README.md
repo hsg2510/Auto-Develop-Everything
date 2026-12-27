@@ -466,7 +466,6 @@ const next = await agent.resume({ runId: run.runId });
 | `packages/adapters/source`                                         | 프로젝트 코드를 실행하지 않고 읽는 분석기                                |
 | `packages/domain/quality`, `packages/application/qa`               | QA 계획·판정·버그 상태 규칙과 확인·재현 절차                             |
 | `packages/adapters/{qa-browser,qa-files}`                          | QA용 브라우저, 명세·테스트 제목·버그 보고서 읽기와 쓰기                  |
-| `packages/adapters/skydive`                                        | 로그인 창을 앞으로 가져오는 선택적 보조 도구                             |
 | `packages/reporting`                                               | 오프라인 HTML, JSON, 트리와 그래프                                       |
 | `packages/sdk`, `packages/bootstrap`, `apps/cli`                   | 공개 API, 의존성 주입, Commander 진입점                                  |
 | `apps/server`, `apps/web`                                          | 이 컴퓨터 전용 HTTP API와 React 관리 화면                                |

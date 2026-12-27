@@ -268,15 +268,6 @@ importers:
         specifier: workspace:*
         version: link:../../application/ports
 
-  packages/adapters/skydive:
-    dependencies:
-      '@ade/ports':
-        specifier: workspace:*
-        version: link:../../application/ports
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
-
   packages/adapters/source:
     dependencies:
       '@ade/contracts':
@@ -417,9 +408,6 @@ importers:
       '@ade/sdk':
         specifier: workspace:*
         version: link:../sdk
-      '@ade/skydive':
-        specifier: workspace:*
-        version: link:../adapters/skydive
       '@ade/source-analyzer':
         specifier: workspace:*
         version: link:../adapters/source

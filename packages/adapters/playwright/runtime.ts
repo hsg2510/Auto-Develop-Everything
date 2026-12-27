@@ -1,4 +1,4 @@
-import type { BrowserPort, CredentialSource, LoginAssistPort, SessionPort } from '@ade/ports';
+import type { BrowserPort, CredentialSource, SessionPort } from '@ade/ports';
 import { PlaywrightAdapter } from './adapter.js';
 import { ChromiumProcess, launchHeaded, type Launch } from './chromium.js';
 import type { AddressCheck } from './network.js';
@@ -10,7 +10,6 @@ import { SessionVault } from './vault.js';
 export interface PlaywrightRuntimeOptions {
     /** Data directory. Sessions are kept in its private `sessions` folder. */
     readonly root: string;
-    readonly assistants?: readonly LoginAssistPort[];
     /** Test accounts, consulted only for an isolated sandbox. */
     readonly credentials?: CredentialSource;
     readonly loginTimeoutMs?: number;
@@ -34,7 +33,6 @@ export class PlaywrightRuntime {
         this.#vault = new SessionVault(options.root);
         const window = new LoginWindowHost({
             launch: options.launchWindow ?? launchHeaded,
-            assistants: options.assistants ?? [],
             timeoutMs: options.loginTimeoutMs ?? 5 * 60_000,
             lockFile: options.lockFile ?? desktopLockFile,
             ...(reachable === undefined ? {} : { reachable }),

@@ -33,7 +33,7 @@ flowchart TD
         usecases["use-cases · orchestration"]
         analysis["analysis<br/>모델 제안 검증"]
         exploreDomain["domain<br/>exploration · knowledge<br/>scenarios · insight · source"]
-        exploreAdapters["adapters<br/>playwright · source<br/>sqlite · filesystem · skydive"]
+        exploreAdapters["adapters<br/>playwright · source<br/>sqlite · filesystem"]
     end
 
     subgraph quality["QA"]
@@ -113,7 +113,6 @@ flowchart TD
 | `packages/adapters/sqlite`           | `sqlite`             | 실행 기록과 명령 저장                             | ports, contracts                                                         |
 | `packages/adapters/filesystem`       | `filesystem`         | 근거와 보고서 파일 저장                           | ports, contracts                                                         |
 | `packages/adapters/source`           | `source-analyzer`    | 프로젝트 코드를 실행하지 않고 분석                | ports, contracts                                                         |
-| `packages/adapters/skydive`          | `skydive`            | 로그인 창을 앞으로 가져오는 선택 기능             | ports                                                                    |
 | `packages/adapters/model-cli`        | `model-cli`          | AI에 보낼 질문, 답의 형식 검사, 프로세스 격리     | ports, contracts                                                         |
 | `packages/adapters/claude-cli`       | `claude-cli`         | Claude Code 실행과 토큰 찾기                      | model-cli                                                                |
 | `packages/adapters/codex-cli`        | `codex-cli`          | Codex CLI 실행과 로그인 만료 확인                 | model-cli                                                                |

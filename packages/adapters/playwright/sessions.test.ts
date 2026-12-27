@@ -9,7 +9,7 @@ import path from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { sessionSchema, type LoginPlan, type Scope } from '@ade/contracts';
-import type { CredentialSource, LoginAssistPort, LoginWindow, SessionRequest } from '@ade/ports';
+import type { CredentialSource, SessionRequest } from '@ade/ports';
 import { quit } from './chromium.js';
 import { PlaywrightRuntime, type PlaywrightRuntimeOptions } from './index.js';
 import { signInAddress } from './privacy.js';
@@ -421,24 +421,29 @@ it('refuses requests that cannot be checked', async () => {
     });
 });
 
-it('stops at a one-time code without a user and lets the user finish it in the same window', async () => {
+it('LOGIN-WINDOW-02 stops at a one-time code without a user and lets the user finish it in the same window', async () => {
     const { launchWindow, user } = await operated();
-    // Asked only after the test account has reached the code page.
-    const assist = vi.fn(() => Promise.resolve('declined' as const));
-    const assistant = { name: 'skydive', available: () => Promise.resolve(true), assist } as const;
-    const credentials = account('carol');
-    const client = runtime({ credentials, launchWindow, assistants: [assistant] });
+    let shown = vi.fn();
+    const watched = async () => {
+        const browser = await launchWindow();
+        const context = await browser.newContext();
+        const pages = Object.getPrototypeOf(await context.newPage()) as Page;
+        shown = vi.spyOn(pages, 'bringToFront');
+        await context.close();
+        return browser;
+    };
+    const client = runtime({ credentials: account('carol'), launchWindow: watched });
     expect(await client.sessions.ensure(request(), never())).toEqual({
         status: 'needs-user',
         kind: 'MfaRequired',
         reason: 'mfa',
     });
-    expect(assist).not.toHaveBeenCalled();
     posts.length = 0;
     const waiting = client.sessions.ensure(request({ attended: true }), never());
     const page = await user('/code');
+    // The window is handed over only after the test account has reached the code page.
     await vi.waitFor(() => {
-        expect(assist).toHaveBeenCalledOnce();
+        expect(shown).toHaveBeenCalled();
     }, 5000);
     await page.getByLabel('One-time code').fill('424242');
     await page.getByRole('button').click();
@@ -459,92 +464,28 @@ it('asks again before every request whether the address is still public', async 
     await browser.close();
 });
 
-it('hides the login page while an assistant works', async () => {
+it('LOGIN-WINDOW-01 lets the user sign in through the dedicated window', async () => {
     const { launchWindow, user, window } = await operated();
-    const answer = Promise.withResolvers<'returned'>();
-    const skydive: LoginAssistPort = {
-        name: 'skydive',
-        available: () => Promise.resolve(true),
-        assist: () => answer.promise,
-    };
-    const client = runtime({ launchWindow, assistants: [skydive] });
-    const waiting = client.sessions.ensure(request({ attended: true }), never());
-    await user();
-    await vi.waitFor(async () => {
-        const [context] = window()?.contexts() ?? [];
-        const last = context?.pages().at(-1);
-        expect(last?.url()).toBe('about:blank');
-        expect(await last?.title()).toMatch(/^\[ADE-[A-Z\d]{6}\]/u);
-    });
-    answer.resolve('returned');
-    await vi.waitFor(() => {
-        expect(window()?.contexts()[0]?.pages()).toHaveLength(1);
-    });
-    await type(await user(), 'alice');
-    expect(await waiting).toMatchObject({ status: 'valid', session: { method: 'skydive' } });
-});
-
-it('lets the user sign in through the dedicated window and asks an assistant only once', async () => {
-    const { launchWindow, user, window } = await operated();
-    const seen: LoginWindow[] = [];
-    const skydive: LoginAssistPort = {
-        name: 'skydive',
-        available: () => Promise.resolve(true),
-        assist: (target) => {
-            seen.push(target);
-            return Promise.resolve('returned');
-        },
-    };
-    const client = runtime({ launchWindow, assistants: [skydive, skydive] });
+    const client = runtime({ launchWindow });
     const waiting = client.sessions.ensure(request({ attended: true }), never());
     const page = await user();
-    await vi.waitFor(() => {
-        expect(seen).toHaveLength(1);
-    });
-    expect(seen[0]).toMatchObject({ origin });
-    expect(await page.title()).toContain(seen[0]?.title ?? 'missing');
-    // The assistant's answer alone proves nothing.
     expect(existsSync(path.join(root, 'sessions'))).toBe(false);
     await type(page, 'alice');
-    expect(await waiting).toMatchObject({ status: 'valid', session: { method: 'skydive' } });
-    expect(seen).toHaveLength(1);
+    expect(await waiting).toMatchObject({ status: 'valid', session: { method: 'user' } });
     expect(window()?.isConnected()).toBe(false);
     expect(existsSync(path.join(root, 'window.lock'))).toBe(false);
 });
 
-it('continues without a broken assistant and is not held up by a hanging one', async () => {
-    const { launchWindow, user } = await operated();
-    const broken: LoginAssistPort = {
-        name: 'skydive',
-        available: () => Promise.reject(new Error('missing')),
-        assist: () => Promise.resolve('failed'),
-    };
-    const client = runtime({ launchWindow, assistants: [broken] });
+it('LOGIN-WINDOW-03 shows only the login page under its own title', async () => {
+    const { launchWindow, user, window } = await operated();
+    const client = runtime({ launchWindow });
     const waiting = client.sessions.ensure(request({ attended: true }), never());
-    await type(await user(), 'alice');
-    expect(await waiting).toMatchObject({ status: 'valid', session: { method: 'user' } });
-
-    sessions.clear();
-    const next = await operated();
-    const assist = vi.fn(
-        () =>
-            new Promise<never>(() => {
-                /* Never answers. */
-            })
-    );
-    const hanging: LoginAssistPort = {
-        name: 'skydive',
-        available: () => Promise.resolve(true),
-        assist,
-    };
-    const second = runtime({ launchWindow: next.launchWindow, assistants: [hanging] });
-    const held = second.sessions.ensure(request({ attended: true }), never());
-    const page = await next.user();
-    await vi.waitFor(() => {
-        expect(assist).toHaveBeenCalledOnce();
-    });
+    const page = await user();
+    await page.waitForLoadState();
+    expect(await page.title()).toBe('Sign in');
+    expect(window()?.contexts()[0]?.pages()).toHaveLength(1);
     await page.close();
-    expect(await held).toMatchObject({ status: 'needs-user', reason: 'window-closed' });
+    expect(await waiting).toMatchObject({ status: 'needs-user', reason: 'window-closed' });
 });
 
 it('BUSY-COMPUTER-01 returns the login although the process of its window never ends', async () => {
