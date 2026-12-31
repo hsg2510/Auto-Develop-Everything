@@ -64,3 +64,9 @@ describe('a failure', () => {
         expect(problemOf(known)).toBe(known);
     });
 });
+
+it('AI-PROVIDER-18 explains the missing Linux sandbox without asking for credentials', () => {
+    const problem = problemOf(new Error('MODEL_SANDBOX_UNAVAILABLE'));
+    expect(problem).toMatchObject({ status: 409, code: 'model-sandbox-unavailable' });
+    expect(problem.message).toContain('/usr/bin/bwrap');
+});

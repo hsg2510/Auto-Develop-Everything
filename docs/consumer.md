@@ -2,11 +2,22 @@
 
 Node.js 24.22.1 이상, npm, Git과 사내망 연결이 필요합니다. 팀에서는 버전을 Git에 고정해 쓰는 방법을 권장합니다. 배포 파일을 사람끼리 주고받지 않으며 로그인도 필요 없습니다.
 
+## Linux 준비와 실행
+
+전용 QA와 내장 AI는 0.9.0부터 Linux x64와 arm64용 격리 환경을 사용합니다. 사내 registry에 해당 버전이 없다면 아래 [배포 파일 도입 절차](#도입)를 사용하세요.
+
+- Ubuntu에서는 `bubblewrap` 패키지가 제공하는 `/usr/bin/bwrap`과 사용자 네임스페이스가 필요합니다. 네임스페이스를 만들 수 없는 서버나 컨테이너에서는 격리 실행이 거부됩니다. 관리자가 승인한 실행 환경에서 다시 시도하세요. 일반 탐색과 명세 검사는 각각 `--no-ai`와 `qa check`로 사용할 수 있습니다.
+- `node .ade/ade.mjs project browser`는 Chromium을 준비합니다. 시스템 라이브러리도 필요하면 `node .ade/ade.mjs project browser --with-deps`를 실행하세요. 이 옵션은 Playwright가 운영체제 패키지를 설치하므로 관리자 권한을 요청할 수 있습니다. 브라우저 경로를 바꾸면 설치와 실행에서 같은 절대 경로를 `PLAYWRIGHT_BROWSERS_PATH`에 지정하세요.
+- 탐색과 전용 검사는 화면 없이 실행합니다. 직접 로그인이 필요하면 데스크톱이나 X11 화면 전달을 지원하는 터미널에서 `DISPLAY` 연결을 확인하고 같은 실행 데이터 경로로 `ade resolve <요청 ID> --login`을 실행하세요. 화면을 연결할 수 없으면 `--defer`로 보류할 수 있습니다. 시험용 가상 화면만으로는 사람이 입력할 수 없습니다.
+- 전용 검사는 네트워크가 차단된 환경에서 동작합니다. 모델은 공급자 통신에 네트워크가 필요합니다. Claude Code 또는 Codex의 Linux 네이티브 실행 파일과 [AI 인증](#ai-준비)을 별도로 준비하세요. 격리를 만들 수 없으면 인증 정보를 추가해도 해결되지 않습니다.
+
+## 프로젝트에 설치하기
+
 **프로젝트에 처음 도입하는 사람** — 한 번만 실행하고 커밋합니다.
 
 ```sh
 R=https://artifactory.navercorp.com/artifactory/api/npm/npm-naver/
-VERSION=0.8.0                         # 게시된 정확한 버전
+VERSION=0.9.0                         # 사내 registry에 게시된 뒤 사용
 npm exec --yes --registry="$R" --package="auto-develop-everything@$VERSION" -- \
     ade project init --project . --registry-version "$VERSION"
 git add .ade && git commit -m "ADE 버전 고정"
@@ -34,7 +45,7 @@ node .ade/ade.mjs project qa <폐기용 앱의 주소>  # QA 검사 등록과 �
 
 ```sh
 R=https://artifactory.navercorp.com/artifactory/api/npm/npm-naver/
-VERSION=0.8.0
+VERSION=0.9.0
 npm exec --yes --registry="$R" --package="auto-develop-everything@$VERSION" -- \
     ade project init --project . --registry-version "$VERSION"
 node .ade/ade.mjs project browser     # 이 버전에 맞는 Chromium 설치
@@ -47,7 +58,7 @@ git add .ade && git commit            # 팀과 공유
 게시되지 않은 버전만 배포 파일로 도입하세요. 이때는 각 컴퓨터에 배포 파일이 있어야 합니다.
 
 ```sh
-TGZ=/절대/경로/auto-develop-everything-0.8.0.tgz
+TGZ=/절대/경로/auto-develop-everything-0.9.0.tgz
 npm exec --yes --package="$TGZ" -- ade project init --project . --archive "$TGZ"
 ```
 
@@ -260,11 +271,11 @@ npx ade serve
 1. 초기화로 만든 `docs/specs/_template.md`를 프로젝트의 `docs/specs/`에 새 파일명으로 복사합니다. 기능 ID, 코드 경로, 인수 조건을 앱에 맞게 고칩니다.
 2. JavaScript 또는 TypeScript 테스트의 `it` 또는 `test` 제목에 인수 조건 ID를 넣고 프로젝트의 테스트를 실행합니다.
 3. 명세의 상태를 `ready`로 바꾸고 `npx ade qa check`를 실행합니다. 이 명령은 테스트 제목만 확인합니다. 명세가 없거나 모두 초안이면 검사 대상이 없어도 성공할 수 있습니다.
-4. 폐기 가능한 환경에서 `npx ade qa run http://127.0.0.1:3000`으로 기존 버그를 재확인합니다. 새 시나리오 탐색은 `--ai`가 필요합니다. macOS에서 [AI를 준비](#ai-준비)하고 명세와 화면 텍스트 전송을 허용한 경우에만 사용하세요. 실제로 데이터를 바꿀 수 있습니다. 결과는 `docs/qa/`와 `.ade/qa/`에 남습니다.
+4. 폐기 가능한 환경에서 `npx ade qa run http://127.0.0.1:3000`으로 기존 버그를 재확인합니다. 새 시나리오 탐색은 `--ai`가 필요합니다. [AI를 준비](#ai-준비)하고 명세와 화면 텍스트 전송을 허용한 경우에만 사용하세요. 실제로 데이터를 바꿀 수 있습니다. 결과는 `docs/qa/`와 `.ade/qa/`에 남습니다.
 
 ## 프로젝트 전용 QA agent
 
-프로젝트의 명세, 코드, 위험, 기존 테스트를 읽고 **그 프로젝트에만 맞는 검사 코드**를 만들어 관리합니다. 화면의 실제 상태(입력값, 비활성 버튼, 조합된 문장)와 앱의 API 데이터를 명세와 비교합니다. 작성은 AI가 하고, 등록한 뒤에는 AI 없이 실행합니다. macOS에서만 실행합니다.
+프로젝트의 명세, 코드, 위험, 기존 테스트를 읽고 **그 프로젝트에만 맞는 검사 코드**를 만들어 관리합니다. 화면의 실제 상태(입력값, 비활성 버튼, 조합된 문장)와 앱의 API 데이터를 명세와 비교합니다. 작성은 AI가 하고, 등록한 뒤에는 AI 없이 실행합니다. macOS 또는 격리를 지원하는 Linux에서 실행합니다.
 
 `docs/specs/`에 `status: ready`이고 `route`가 있는 명세가 필요합니다. 앱은 버려도 되는 데이터로 띄우세요. 검사가 실제로 화면을 조작합니다.
 
@@ -330,7 +341,7 @@ npx ade qa sync --project . http://127.0.0.1:3000 --ai  # 명세가 바뀐 검�
 
 ## AI 준비
 
-`ade explore`, `ade qa run --ai`, `ade qa setup --ai`, `ade qa sync --ai`, `ade code-map --ai`는 기본으로 Claude Code에 묻습니다. macOS에서 [Claude Code](https://code.claude.com/docs)를 설치하고 `claude setup-token`으로 발급한 토큰을 ADE를 실행할 폴더의 `.env.local`에 적으세요.
+`ade explore`, `ade qa run --ai`, `ade qa setup --ai`, `ade qa sync --ai`, `ade code-map --ai`는 기본으로 Claude Code에 묻습니다. macOS 또는 Linux에서 [Claude Code](https://code.claude.com/docs)를 설치하고 `claude setup-token`으로 발급한 토큰을 ADE를 실행할 폴더의 `.env.local`에 적으세요.
 
 ```sh
 CLAUDE_CODE_OAUTH_TOKEN=<발급받은 토큰>

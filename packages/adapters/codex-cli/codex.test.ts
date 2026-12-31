@@ -41,6 +41,8 @@ beforeEach(async () => {
     home = await mkdtemp(path.join(tmpdir(), 'ade-codex-test-'));
     await writeFile(path.join(home, 'auth.json'), '{"OPENAI_API_KEY":"key"}');
     vi.stubEnv('CODEX_HOME', home);
+    // The pretended CLI needs no isolation, so these tests run without bwrap as well.
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
 });
 afterEach(async () => {
     vi.restoreAllMocks();
@@ -74,6 +76,24 @@ it('keeps an answer that arrived after a reconnect, but no other error', async (
     const notice = '{"type":"item.completed","item":{"type":"error","message":"disabled"}}\n';
     for (const stream of [failed + answer + done, notice + answer + done, retry, answer + retry])
         await expect(parse(stream)).rejects.toThrow(/^CODEX_MALFORMED_RESPONSE$/u);
+});
+function problem(message: string): string {
+    return JSON.stringify({ type: 'item.completed', item: { type: 'error', message } }) + '\n';
+}
+it('AI-PROVIDER-20 ignores that Codex misses bwrap inside of the isolation', async () => {
+    const missing = 'Codex could not find bubblewrap on PATH. Install bubblewrap with your OS';
+    await expect(parse(problem(missing) + answer + done)).resolves.toEqual(wanted);
+    const others = [
+        'disabled',
+        'Error: ' + missing,
+        'Codex could not find bubblewrap on PATHS',
+        'Codex could not find system bubblewrap on PATH.',
+        'Codex could not find bubblewrap in the package.',
+    ];
+    for (const message of others)
+        await expect(parse(problem(message) + answer + done)).rejects.toThrow(
+            /^CODEX_MALFORMED_RESPONSE$/u
+        );
 });
 it('passes the effort and the switches that disable its tools, but not the question', async () => {
     const args = flags('low');

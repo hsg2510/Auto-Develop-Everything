@@ -96,3 +96,10 @@ Git: .ade/config.json · ade.mjs · ade.lock.json · qa/{agent.json, checks, lib
 | 계약 선언 검사             | `packages/contracts/project.ts`, `packages/application/ports/project.ts`를 `tsc -b`로 확인 |
 
 - 미결정 사항과 해결 방법 — 명세의 ‘결정되지 않은 것’에 고른 값을 적었다.
+
+## 0.9.0 Linux 브라우저와 로그인
+
+- ADE-PROJECT-27은 기존 Adapter를 유지한다. CLI가 명시한 옵션만 ProjectDesk.installBrowser로 전달하고 installChromium이 현재 Playwright의 CLI를 직접 실행한다. 기본값은 시스템 변경 없음이다. Linux 이외의 명시 요청은 실행 전 거부한다. 하위 명령이 실패하면 호출자가 원인을 확인하고 다시 시도한다. ADE는 시스템 패키지의 부분 설치를 취소하거나 관리자 권한을 임의로 얻지 않는다. 설치 어댑터 단위 시험에서 자식 프로세스를 대체한다.
+- ADE-PROJECT-28은 QA 회귀 시험이 연 Playwright에 브라우저 위치만 넘긴다. 상위 실행기의 작업자 정보는 넘기지 않는다. QA-RUN-09의 결함 발생과 수정 결과로 확인한다.
+- LOGIN-WINDOW-05는 CLI의 수동 로그인 결정에서만 화면 부재를 안내한다. 사용자가 볼 수 없는 창을 자동으로 생성하지 않는다. Linux에서는 X11 또는 XWayland 화면을 연결하고 같은 요청을 재시도한다. 요청과 세션은 기존 소유자가 보존한다. login.spec.ts에서 창 없이 보류와 재개를 확인한다.
+- 의존 방향과 세션 소유권을 유지한다. 운영체제와 옵션 두 값으로 명령을 고를 수 있어 별도 팩토리는 두지 않는다.

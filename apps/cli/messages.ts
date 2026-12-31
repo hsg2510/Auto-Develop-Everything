@@ -46,7 +46,7 @@ const errors = new Map(
         'Unknown QA subject': '--only에 지정한 ID를 명세와 버그 보고서에서 찾을 수 없습니다.',
         'Project folder not found': '--project에 지정한 폴더를 찾을 수 없습니다.',
         'browser-unavailable':
-            '브라우저를 시작할 수 없습니다. ade project browser로 Chromium을 설치했는지 확인하세요.',
+            '브라우저를 시작할 수 없습니다. ade project browser로 Chromium을 설치했는지 확인하세요. Linux 시스템 라이브러리는 project browser --with-deps로 설치합니다.',
         'QA needs an isolated target':
             'QA는 데이터를 실제로 바꿉니다. 이 컴퓨터가 아닌 주소는 격리된 시험 환경일 때만 --isolated와 함께 사용하세요.',
         'No screens to check':
@@ -71,7 +71,7 @@ const errors = new Map(
             '--agent는 등록된 검사를 AI 없이 실행합니다. --ai를 빼거나, 검사를 다시 쓰려면 ade qa sync <주소> --ai를 사용하세요.',
         'Agent option missing': '--agent-home과 --agent-name은 --agent와 함께 사용하세요.',
         'sandbox-unavailable':
-            '생성된 검사를 격리할 수 없어 실행하지 않았습니다. 전용 검사는 macOS에서만 실행합니다.',
+            '생성된 검사를 격리할 수 없어 실행하지 않았습니다. Linux에서는 /usr/bin/bwrap과 사용자 네임스페이스를, macOS에서는 sandbox-exec를 확인하세요.',
         'ADE archive missing':
             '고정할 버전이 필요합니다. --registry-version <버전>으로 사내 registry의 버전을, --archive <auto-develop-everything-버전.tgz>로 배포 파일을 지정하세요.',
         'ADE source ambiguous': '--archive와 --registry-version 중 하나만 지정하세요.',
@@ -121,9 +121,16 @@ const errors = new Map(
             '같은 이름의 파일이 .ade/qa에 있지만 Git에서 제외돼 있어 덮어쓰지 않았습니다. 그 파일을 확인하세요.',
         'QA registration not saved':
             '등록한 검사가 .ade/qa에 저장되지 않아 실행하지 않았습니다. ade project save로 저장하거나, 원본으로 되돌리려면 ade project restore --discard-draft 후 ade qa validate <주소>를 실행하세요.',
-        'Browser installation failed': 'Chromium을 설치하지 못했습니다. 네트워크를 확인하세요.',
+        'Browser installation failed':
+            'Chromium 설치에 실패했습니다. 네트워크와 설치 로그를 확인하세요.',
+        'Login display missing':
+            '로그인 창에 사용할 DISPLAY가 없습니다. X11 화면을 연결한 터미널에서 같은 명령을 다시 실행하거나 --defer로 보류하세요.',
+        'Linux dependencies only':
+            '--with-deps는 Linux에서만 지원합니다. 다른 운영체제에서는 project browser를 실행하세요.',
         MODEL_INPUT_TOO_LARGE:
             '명세가 AI 입력 한도를 넘었습니다. 명세를 나누거나 코딩 에이전트로 직접 작성하세요.',
+        MODEL_SANDBOX_UNAVAILABLE:
+            'Linux에서 AI 실행 환경을 격리할 수 없습니다. /usr/bin/bwrap 설치와 사용자 네임스페이스 허용 여부를 확인하세요.',
         CLAUDE_TOKEN_REQUIRED:
             'Claude 토큰이 없습니다. claude setup-token으로 발급해 .env.local에 CLAUDE_CODE_OAUTH_TOKEN=<토큰>으로 적거나 환경 변수로 설정하세요. 새로 시작할 때는 --provider codex로 Codex를 쓸 수 있고, ade explore는 --no-ai로 AI 없이 실행할 수 있습니다.',
         CLAUDE_TOKEN_EXPOSED:

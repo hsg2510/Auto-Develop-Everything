@@ -1,7 +1,8 @@
-import { DatabaseSync } from 'node:sqlite';
+import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
-import { describe, expect, it, vi } from 'vitest';
+import { DatabaseSync } from 'node:sqlite';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Attempt, Receipt, ReportView, RunSummary } from '@ade/contracts';
 import { Lab, type FakeProcess } from './support/lab.js';
 
@@ -263,40 +264,36 @@ describe('requests to the user', () => {
             expect(view.attempts.every(({ role }) => role === undefined)).toBe(true);
         });
     });
-    it('signs in again when the session ends while a record is looked up', async () => {
-        const moments = Array.from({ length: 8 }, (_, index) => index + 1);
-        const results = await Promise.all(
-            moments.map(async (moment) => {
-                await using lab = await Lab.create();
-                lab.site.privateItems = true;
-                let lookups = 0;
-                const process = lab.process({
-                    probe: (point, attempt) => {
-                        if (point !== 'reserved' || attempt?.role !== 'member') return;
-                        if (attempt.kind === 'reconcile' && ++lookups === moment)
-                            lab.site.sessions.clear();
-                    },
-                });
-                const view = process.view(await process.explore());
-                const { sessions = [], resources = [] } = view.autonomy ?? {};
-                return {
-                    expired: lookups < moment || sessions.some((s) => s.status === 'Expired'),
-                    logins: lab.site.logins - (lookups < moment ? 0 : 1),
-                    cleaned: resources.map(({ cleanup }) => cleanup.status),
-                    left: lab.site.remaining,
-                    created: lab.site.created.length,
-                };
-            })
-        );
-        for (const result of results)
-            expect(result).toEqual({
-                expired: true,
-                logins: 1,
-                cleaned: ['Cleaned'],
-                left: [],
-                created: 1,
+    // An undisturbed run looks its record up ten times, the last three after deleting it. Every
+    // moment is a run of its own, so a slow disk never has to store all of them in one test.
+    it.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])(
+        'BUSY-COMPUTER-03 signs in again when the session ends at lookup %i of a record',
+        async (moment) => {
+            await using lab = await Lab.create();
+            lab.site.privateItems = true;
+            let lookups = 0;
+            const ended: string[] = [];
+            const process = lab.process({
+                probe: (point, attempt) => {
+                    if (point !== 'reserved' || attempt?.role !== 'member') return;
+                    if (attempt.kind !== 'reconcile' || ++lookups !== moment) return;
+                    ended.push(...lab.site.sessions.keys());
+                    lab.site.sessions.clear();
+                },
             });
-    });
+            const view = process.view(await process.explore());
+            const { sessions = [], resources = [] } = view.autonomy ?? {};
+            expect(ended).toHaveLength(1);
+            expect(sessions).toMatchObject([
+                { id: ended[0], status: 'Expired' },
+                { status: 'Valid' },
+            ]);
+            expect(lab.site.logins).toBe(2);
+            expect(resources.map(({ cleanup }) => cleanup.status)).toEqual(['Cleaned']);
+            expect(lab.site.remaining).toEqual([]);
+            expect(lab.site.created).toHaveLength(1);
+        }
+    );
     it.each(['the service', 'this computer'])(
         'signs in again when %s loses the session',
         async (who) => {
@@ -456,6 +453,96 @@ describe('returning to a screen', () => {
     });
 });
 
+/** Until when each worker holds its task. */
+function claims(lab: Lab): ReadonlyMap<string, number> {
+    const db = new DatabaseSync(path.join(lab.root, 'ade.sqlite'), { readOnly: true });
+    try {
+        const rows = db.prepare('SELECT worker_id, lease_until FROM work_lease').all();
+        return new Map(rows.map((row) => [String(row['worker_id']), Number(row['lease_until'])]));
+    } finally {
+        db.close();
+    }
+}
+/**
+ * The worker that creates the item stops answering until its claim has lapsed and another worker
+ * looks the item up. That lookup ends only after the late result was refused. Every step waits for
+ * the one before it, so the order is the same however long a commit takes.
+ */
+function lateCreator(lab: Lab) {
+    const leaseMs = 60_000;
+    const lookup = Promise.withResolvers<null>();
+    const refused = Promise.withResolvers<null>();
+    let creator: string | undefined;
+    let held = false;
+    let lapsed = false;
+    let late: string | undefined;
+    let returned: number | undefined;
+    const process = lab.process({
+        leaseMs,
+        probe: (point, attempt) => {
+            if (point === 'dispatching' && attempt?.effect === 'create')
+                creator ??= attempt.workerId;
+            if (point !== 'committed' || !held || lapsed) return;
+            const all = claims(lab);
+            const until = all.get(creator ?? '') ?? Infinity;
+            // Only a claim that was renewed after the clock moved lasts that much longer.
+            const safe = until + leaseMs / 2;
+            if (![...all].every(([id, other]) => id === creator || other >= safe)) return;
+            lapsed = true;
+            lab.skip(until - lab.now());
+        },
+    });
+    const browser = lab.site.browser.bind(lab.site);
+    lab.site.browser = () => {
+        const page = browser();
+        const dispatch = page.dispatch.bind(page);
+        const observe = page.observe.bind(page);
+        const locate = page.locate.bind(page);
+        let creating = false;
+        page.dispatch = async (spec, permit) => {
+            const result = await dispatch(spec, permit);
+            if (spec.name !== 'Create item' || held) return result;
+            held = true;
+            creating = true;
+            // The others renew their claims at every step, so theirs will outlast this one.
+            lab.skip(leaseMs / 2);
+            await lookup.promise;
+            return result;
+        };
+        page.observe = async () => {
+            const observation = await observe();
+            if (creating) late ??= observation.revision;
+            return observation;
+        };
+        page.locate = async (marker) => {
+            if (held && returned === undefined) {
+                lookup.resolve(null);
+                await refused.promise;
+                returned = lab.now();
+            }
+            return locate(marker);
+        };
+        return page;
+    };
+    const save = process.files.save.bind(process.files);
+    vi.spyOn(process.files, 'save').mockImplementation(async (input) => {
+        const saved = await save(input);
+        // Storing what it saw is the last thing the late worker waits for before it is refused.
+        if (late !== undefined && new TextDecoder().decode(input.data).includes(late))
+            setImmediate(() => {
+                refused.resolve(null);
+            });
+        return saved;
+    });
+    return {
+        process,
+        returned: () => {
+            if (returned === undefined) throw new Error('Nobody looked the change up');
+            return returned;
+        },
+    };
+}
+
 describe('parallel workers', () => {
     it('share one budget, never overlap changes and divide the work', async () => {
         await using lab = await Lab.create();
@@ -578,34 +665,20 @@ describe('parallel workers', () => {
         expect(view.run.used).toBe(view.attempts.length);
         expect(lab.site.created).toHaveLength(1);
     });
-    it('let a worker return while another one still looks its change up', async () => {
+    it('BUSY-COMPUTER-04 let a worker return while another one still looks its change up', async () => {
         await using lab = await Lab.create();
-        let returned = 0;
-        const browser = lab.site.browser.bind(lab.site);
-        lab.site.browser = () => {
-            const page = browser();
-            const dispatch = page.dispatch.bind(page);
-            page.dispatch = async (spec, permit) => {
-                const result = await dispatch(spec, permit);
-                if (spec.name !== 'Create item' || returned > 0) return result;
-                // The lookup by another worker starts after 150 ms and takes longer than this.
-                lab.site.lookupMs = 600;
-                await delay(250);
-                lab.site.lookupMs = 0;
-                returned = Date.now();
-                return result;
-            };
-            return page;
-        };
-        lab.site.latencyMs = 25;
-        lab.site.topics = 20;
-        const process = lab.process({ leaseMs: 150 });
+        lab.site.latencyMs = 3;
+        lab.site.topics = 8;
+        const { process, returned } = lateCreator(lab);
         const view = process.view(await process.explore({ workers: 3 }));
         expect(view.autonomy?.status).toBe('Finished');
         const creation = view.attempts.find(({ effect }) => effect === 'create');
         expect(creation).toMatchObject({ status: 'Observed', reason: 'reconciled' });
+        const stale = view.autonomy?.workers.filter((worker) => worker.stale > 0);
+        expect(stale).toMatchObject([{ id: creation?.workerId, stale: 1 }]);
+        const back = returned();
         const again = view.attempts.filter(
-            ({ workerId, startedAt }) => workerId === creation?.workerId && startedAt > returned
+            ({ workerId, startedAt }) => workerId === creation?.workerId && startedAt > back
         );
         expect(again.length).toBeGreaterThan(0);
         expect(lab.site.created).toHaveLength(1);
@@ -656,22 +729,35 @@ describe('a page that cannot be read for a moment', () => {
     });
 });
 
+async function spend(maxActions: number, workers: number) {
+    await using lab = await Lab.create();
+    const process = lab.process();
+    const view = process.view(await process.explore({ maxActions, workers }));
+    const { created, remaining } = lab.site;
+    return { used: view.run.used, created: created.length, remaining };
+}
 describe('a budget that ends soon after a change', () => {
-    it.each([1, 4])('never leaves a record behind with %i workers', async (workers) => {
-        const budgets = Array.from({ length: 56 }, (_, index) => 8 + index);
-        const results = await Promise.all(
-            budgets.map(async (maxActions) => {
-                await using lab = await Lab.create();
-                const process = lab.process();
-                const view = process.view(await process.explore({ maxActions, workers }));
-                const { created, remaining } = lab.site;
-                return { maxActions, used: view.run.used, created: created.length, remaining };
-            })
+    // Every budget is a run of its own, so a slow disk never has to store all of them in one test.
+    const budgets = Array.from({ length: 56 }, (_, index) => 8 + index);
+    describe.each([1, 4])('with %i workers', (workers) => {
+        it.each(budgets)(
+            'BUSY-COMPUTER-03 never leaves a record behind after %i actions',
+            async (maxActions) => {
+                const { used, created, remaining } = await spend(maxActions, workers);
+                expect(remaining).toEqual([]);
+                expect(used).toBeLessThanOrEqual(maxActions);
+                expect(created).toBeLessThanOrEqual(1);
+            }
         );
-        expect(results.filter(({ remaining }) => remaining.length > 0)).toEqual([]);
-        expect(results.filter(({ used, maxActions }) => used > maxActions)).toEqual([]);
-        // The smallest budgets leave no room for a record, the largest ones do.
-        expect(new Set(results.map(({ created }) => created))).toEqual(new Set([0, 1]));
+        it.each([
+            [8, 0],
+            [63, 1],
+        ])(
+            'BUSY-COMPUTER-03 has room for a record only in a large budget: %i actions, %i records',
+            async (maxActions, records) => {
+                expect(await spend(maxActions, workers)).toMatchObject({ created: records });
+            }
+        );
     });
 });
 
@@ -753,4 +839,52 @@ describe('a record with a page of its own', () => {
         expect(lab.site.remaining).toEqual([]);
         expect(lab.site.human).toHaveLength(2);
     });
+});
+
+describe('where the tests keep their data', () => {
+    afterEach(() => {
+        vi.unstubAllEnvs();
+    });
+    it.each([
+        ['no folder', undefined],
+        ['an empty name', ''],
+    ])('BUSY-COMPUTER-05 is the temporary folder of the system for %s', async (_, value) => {
+        vi.stubEnv('ADE_TEST_DATA_DIR', value);
+        await using lab = await Lab.create();
+        expect(path.dirname(lab.root)).toBe(path.resolve(tmpdir()));
+    });
+    it('BUSY-COMPUTER-05 is the chosen folder, which stays when the data is removed', async () => {
+        await using outer = await Lab.create();
+        vi.stubEnv('ADE_TEST_DATA_DIR', outer.root);
+        let root = '';
+        {
+            await using lab = await Lab.create();
+            root = lab.root;
+            expect(path.dirname(root)).toBe(outer.root);
+            await lab.process().explore({ maxActions: 5 });
+            expect(existsSync(path.join(root, 'ade.sqlite'))).toBe(true);
+        }
+        expect(existsSync(root)).toBe(false);
+        expect(existsSync(outer.root)).toBe(true);
+    });
+    it('BUSY-COMPUTER-05 is never another folder when the chosen one is missing', async () => {
+        await using outer = await Lab.create();
+        vi.stubEnv('ADE_TEST_DATA_DIR', path.join(outer.root, 'missing'));
+        await expect(Lab.create()).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+    it.each(['the system', 'the user'])(
+        'BUSY-COMPUTER-06 every commit is synced in a folder chosen by %s',
+        async (who) => {
+            await using outer = await Lab.create();
+            vi.stubEnv('ADE_TEST_DATA_DIR', who === 'the user' ? outer.root : undefined);
+            await using lab = await Lab.create();
+            const exec = vi.spyOn(DatabaseSync.prototype, 'exec');
+            lab.process();
+            const [db] = exec.mock.contexts;
+            exec.mockRestore();
+            if (!(db instanceof DatabaseSync)) throw new Error('No database');
+            expect(db.prepare('PRAGMA journal_mode').get()).toEqual({ journal_mode: 'wal' });
+            expect(db.prepare('PRAGMA synchronous').get()).toEqual({ synchronous: 2 });
+        }
+    );
 });

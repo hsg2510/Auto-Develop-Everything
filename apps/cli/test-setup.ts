@@ -51,6 +51,7 @@ export function installChromium(): void {
     try {
         const cli = project.resolve('@playwright/test/cli');
         const result = spawnSync(process.execPath, [cli, 'install', 'chromium'], {
+            env: { ...process.env, PLAYWRIGHT_SKIP_BROWSER_GC: '1' },
             stdio: ['ignore', 2, 2],
         });
         if (result.status === 0) return;

@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AuthorTask } from '@ade/ports';
 import { authorPrompt, CliAuthor } from './author.js';
 import { ModelCli } from './cli.js';
@@ -9,12 +9,19 @@ const answer = {
     excluded: [{ id: 'TODO-02', reason: '브라우저로 볼 수 없다' }],
     defects: [],
 };
+// The scripted CLI needs no isolation, so these tests run without bwrap as well.
+beforeEach(() => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
+});
+afterEach(() => {
+    vi.restoreAllMocks();
+});
 class ScriptedCli extends ModelCli {
     readonly questions: Question[] = [];
     constructor(private readonly printed: unknown) {
         super('CLAUDE');
     }
-    ready(): Promise<void> {
+    protected signedIn(): Promise<void> {
         return Promise.resolve();
     }
     protected run(question: Question): Promise<string> {

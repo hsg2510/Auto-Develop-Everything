@@ -15,6 +15,7 @@ import {
     type Provider,
 } from '@ade/contracts';
 import type { ModelProviderPort } from '@ade/ports';
+import { hostForProviders } from '../packages/adapters/qa-sandbox/testing/host.js';
 import { defaults, Lab, type ProcessOptions } from './support/lab.js';
 
 const cli = path.resolve('apps/cli/dist/index.js');
@@ -84,8 +85,9 @@ async function project(): Promise<void> {
 }
 const explore = ['--allow-local', '--ai', '--max-actions', '1'];
 
-// Only macOS can isolate the providers, so only there a login is worth asking for.
-describe.skipIf(process.platform !== 'darwin')('without any login', () => {
+// Only where the providers can be isolated a login is worth asking for.
+const usable = hostForProviders() === 'works';
+describe.skipIf(!usable)('without any login', () => {
     it.each<[string[], Provider]>([
         [[], 'claude'],
         [['--provider', 'claude'], 'claude'],
@@ -299,7 +301,7 @@ it('AI-PROVIDER-15 validates environment choices only in commands with a provide
     expect(ade('qa', 'check').stdout).toMatch(/^\{/u);
 });
 
-it.skipIf(process.platform !== 'darwin')(
+it.skipIf(!usable)(
     'AI-PROVIDER-15 explicit CLI choice overrides even an invalid environment value',
     async () => {
         await project();
@@ -315,26 +317,46 @@ it.skipIf(process.platform !== 'darwin')(
     }
 );
 
-it('AI-PROVIDER-16 an unavailable AI leaves the skipped report but exits unsuccessfully', async () => {
+const blocked = process.platform === 'linux' && !usable;
+it.skipIf(!blocked)('AI-PROVIDER-18 starts no run on a Linux that cannot isolate', async () => {
     await project();
-    const noAI = ade('qa', 'run', url);
-    expect(noAI.status, noAI.stderr).toBe(0);
-    expect(JSON.parse(noAI.stdout)).toMatchObject({ results: { skipped: 1 } });
-    // The CLI cannot be found. Never send a request or use the developer's own login.
-    env['PATH'] = folder;
-    env['CLAUDE_CODE_OAUTH_TOKEN'] = 'fake-for-offline-test';
-    const child = spawn(process.execPath, [cli, 'qa', 'run', url, '--ai'], { cwd: folder, env });
-    let output = '';
-    let diagnostics = '';
-    child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
-        output += chunk;
-    });
-    child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
-        diagnostics += chunk;
-    });
-    await once(child, 'close');
-    const summary: unknown = JSON.parse(output);
-    expect(summary).toMatchObject({ results: { skipped: 1 } });
-    expect(summary).toHaveProperty('files.length', 2);
-    expect(child.exitCode, diagnostics).toBe(1);
+    for (const command of [
+        ['explore', url, ...explore],
+        ['qa', 'run', url, '--ai'],
+    ]) {
+        const { status, stdout, stderr } = ade(...command);
+        expect([status, stdout]).toEqual([1, '']);
+        expect(stderr).toContain('/usr/bin/bwrap');
+        expect(stderr).not.toContain(setup.claude);
+    }
+    expect(JSON.parse(ade('runs').stdout)).toEqual([]);
 });
+it.skipIf(blocked)(
+    'AI-PROVIDER-16 an unavailable AI leaves the skipped report but exits unsuccessfully',
+    async () => {
+        await project();
+        const noAI = ade('qa', 'run', url);
+        expect(noAI.status, noAI.stderr).toBe(0);
+        expect(JSON.parse(noAI.stdout)).toMatchObject({ results: { skipped: 1 } });
+        // The CLI cannot be found. Never send a request or use the developer's own login.
+        env['PATH'] = folder;
+        env['CLAUDE_CODE_OAUTH_TOKEN'] = 'fake-for-offline-test';
+        const child = spawn(process.execPath, [cli, 'qa', 'run', url, '--ai'], {
+            cwd: folder,
+            env,
+        });
+        let output = '';
+        let diagnostics = '';
+        child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+            output += chunk;
+        });
+        child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+            diagnostics += chunk;
+        });
+        await once(child, 'close');
+        const summary: unknown = JSON.parse(output);
+        expect(summary).toMatchObject({ results: { skipped: 1 } });
+        expect(summary).toHaveProperty('files.length', 2);
+        expect(child.exitCode, diagnostics).toBe(1);
+    }
+);

@@ -12,7 +12,7 @@ interface Answer {
     readonly status: string;
 }
 
-test('tells the user how to sign in when a website only offers a login', async () => {
+test('LOGIN-WINDOW-05 tells the user how to sign in when a website only offers a login', async () => {
     const school = await startSchool();
     const root = await mkdtemp(path.join(tmpdir(), 'ade-login-'));
     const run = async (...args: readonly string[]) => {
@@ -32,6 +32,14 @@ test('tells the user how to sign in when a website only offers a login', async (
         expect(requestId).not.toBe('');
         expect(first.said).toContain('ade resume ' + runId);
         expect(first.said).toContain('--defer');
+
+        if (process.platform === 'linux') {
+            const command = [entry, 'resolve', requestId, '--login', '--data-dir', root];
+            const env = { ...process.env, DISPLAY: '' };
+            await expect(
+                promisify(execFile)(process.execPath, command, { cwd: root, env })
+            ).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining('DISPLAY') });
+        }
 
         // Putting the login off is an answer as well, and nobody is asked twice.
         await run('resolve', requestId, '--defer');

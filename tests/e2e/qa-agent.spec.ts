@@ -4,6 +4,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
+import {
+    hostForChecks,
+    hostForProviders,
+} from '../../packages/adapters/qa-sandbox/testing/host.js';
 import { startFlow, type FlowApp } from '../support/flow.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -118,7 +122,8 @@ class Consumer {
 const read = (ended: Ended): Record<string, unknown> =>
     JSON.parse(ended.stdout) as Record<string, unknown>;
 
-test.skip(process.platform !== 'darwin', 'Generated code can only be confined on macOS');
+// What happens on such a computer instead is in qa-sandbox.spec.ts.
+test.skip(hostForChecks() !== 'works', 'This computer cannot confine generated code');
 let app: FlowApp;
 let folder: string;
 test.beforeEach(async () => {
@@ -254,6 +259,7 @@ async function texts() {
 }
 test.describe('with a stand-in for the provider', () => {
     test.skip(!compiler, 'The stand-in has to be a program of its own');
+    test.skip(hostForProviders() !== 'works', 'This computer cannot confine a provider');
     const nothing = { excluded: [], defects: [] };
 
     test('QA-AGENT-19 corrects a refused check and registers it', async () => {

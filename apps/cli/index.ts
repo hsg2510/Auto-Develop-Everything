@@ -62,7 +62,7 @@ function show(summary: RunSummary): void {
 }
 const cli = new Command()
     .name('ade')
-    .version('0.8.0')
+    .version('0.9.0')
     .description('Discover and document a web service');
 cli.option('--data-dir <path>', 'directory for SQLite and reports', '.ade').option(
     '--progress',
@@ -259,6 +259,12 @@ function decision(options: Readonly<Record<string, unknown>>): Decision {
 }
 resolve.action(async (requestId: string) => {
     const chosen = decision(resolve.opts());
+    if (
+        chosen === 'login' &&
+        process.platform === 'linux' &&
+        (process.env['DISPLAY'] ?? '').trim() === ''
+    )
+        throw new Error('Login display missing');
     await run(async (client, signal) => {
         show(await client.resolve(requestId, chosen, signal));
     });

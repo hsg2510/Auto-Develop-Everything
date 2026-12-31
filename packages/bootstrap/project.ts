@@ -44,7 +44,7 @@ export interface ProjectStatus {
 export interface ProjectDesk extends ProjectAdoption {
     /** Writes nothing. */
     status(place: AgentPlace): Promise<ProjectStatus>;
-    installBrowser(): void;
+    installBrowser(withDeps?: boolean): void;
     close(): Promise<void>;
 }
 async function statusOf(parts: WorkshopParts, place: AgentPlace): Promise<ProjectStatus> {

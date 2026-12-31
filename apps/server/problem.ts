@@ -62,6 +62,11 @@ const known = new Map<string, Known>(
             '격리된 샌드박스가 아니면 변경 권한을 줄 수 없습니다.',
         ],
         'Service origin mismatch': [409, 'origin-mismatch', '등록된 서비스의 주소와 다릅니다.'],
+        MODEL_SANDBOX_UNAVAILABLE: [
+            409,
+            'model-sandbox-unavailable',
+            'Linux에서 AI 실행 환경을 격리할 수 없습니다. /usr/bin/bwrap 설치와 사용자 네임스페이스 허용 여부를 확인하세요.',
+        ],
         CLAUDE_TOKEN_REQUIRED: [
             409,
             'claude-token',

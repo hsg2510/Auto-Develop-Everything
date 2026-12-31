@@ -3,6 +3,10 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from
 import os from 'node:os';
 import path from 'node:path';
 import { expect, it } from 'vitest';
+import {
+    hostForChecks,
+    withBrokenBubblewrap,
+} from '../../../packages/adapters/qa-sandbox/testing/host.js';
 
 function run(cwd: string, ...args: string[]): string {
     return execFileSync(process.execPath, args, { cwd, encoding: 'utf8' }).trim();
@@ -46,6 +50,10 @@ it('ADE-PACK-01 ships the management app, CLI and SDK declarations without works
     expect(files.join('\n')).not.toMatch(
         /(?:^|\/)(?:\.ade|tests|docs\/qa|node_modules)\b|\.(?:test|spec)\.|\.tsbuildinfo/mu
     );
+    const guide = await readFile(path.join(project.folder, 'README.md'), 'utf8');
+    for (const term of ['Linux', '/usr/bin/bwrap', '--with-deps', 'DISPLAY'])
+        expect(guide).toContain(term);
+    expect(guide).not.toContain('macOS에서만');
     const manifest = await readFile(path.join(project.folder, 'package.json'), 'utf8');
     expect(manifest).not.toMatch(/workspace:|@ade\//u);
     const packageInfo: unknown = JSON.parse(manifest);
@@ -99,7 +107,7 @@ it('ADE-PACK-02 uses the standalone CLI and SDK from the same consumer', async (
     expect(result).toEqual({ runs: [], gate });
 });
 
-it('ADE-PACK-04 prepares a QA agent of a project from the archive alone', async () => {
+it('ADE-PACK-04 QA-AGENT-25 prepares a QA agent of a project from the archive alone', async () => {
     await using project = await consumer();
     const { cwd, modules, folder } = project;
     await connectRuntime(modules);
@@ -123,14 +131,22 @@ it('ADE-PACK-04 prepares a QA agent of a project from the archive alone', async 
     // The check is broken on purpose: only a sandbox that works can tell why.
     const check = path.join(home, 'app/draft/checks/broken.mjs');
     await writeFile(check, "import 'node:fs';\nexport default {};\n");
-    const refused = spawnSync(process.execPath, [cli, 'qa', 'validate', ...place], {
+    const validate = [cli, 'qa', 'validate', ...place];
+    const checked = spawnSync(process.execPath, validate, { cwd, encoding: 'utf8' });
+    expect(checked.status).toBe(1);
+    expect(checked.stderr).toContain(
+        hostForChecks() === 'works' ? 'import refused: node:fs' : '격리할 수 없어'
+    );
+    const { program, args, env } = withBrokenBubblewrap(cwd, validate);
+    const options = {
         cwd,
         encoding: 'utf8',
-    });
+        env: { ...process.env, ADE_HOME: path.join(cwd, 'home'), ...env },
+    } as const;
+    const refused = spawnSync(program, args, options);
     expect(refused.status).toBe(1);
-    expect(refused.stderr).toMatch(
-        process.platform === 'darwin' ? /import refused: node:fs/u : /macOS/u
-    );
+    expect(refused.stderr).toContain('격리할 수 없어');
+    expect(refused.stderr).not.toContain('import refused');
 });
 
 it('ADE-PACK-05 brings the launcher and the pinned dependencies of its version', async () => {

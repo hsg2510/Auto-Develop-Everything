@@ -9,6 +9,8 @@ code:
         packages/adapters/playwright/runtime.ts,
         packages/contracts/autonomy.ts,
         packages/reporting/labels.ts,
+        apps/cli/index.ts,
+        apps/cli/messages.ts,
     ]
 ---
 
@@ -60,3 +62,10 @@ code:
 - 조작: 기록을 읽어 보고서의 문구를 만든다.
 - 기대: 기록을 오류 없이 읽는다.
 - 기대: 로그인 방식을 ‘Skydive 로그인 지원’으로 표시한다.
+
+### LOGIN-WINDOW-05 화면 없는 Linux에서 창을 요청하면 연결 방법을 안내한다
+
+- 검증: e2e
+- 위험: 보통
+- 조작: Linux에서 DISPLAY 없이 `resolve --login`을 실행한다.
+- 기대: 화면 연결과 재시도 방법을 알린다. 요청은 대기 중이고 `--defer` 후 재개할 수 있다. 창이 필요 없는 탐색은 계속 지원한다.

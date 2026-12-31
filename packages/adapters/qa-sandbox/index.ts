@@ -1,4 +1,5 @@
-import { readdir } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
     checkCallSchema,
@@ -37,8 +38,10 @@ export class SandboxedChecks implements CheckHostPort {
     constructor(limits: Partial<SandboxLimits> = {}) {
         this.#limits = { ...usual, ...limits };
     }
-    ready(): Promise<void> {
-        return confinable() ? Promise.resolve() : Promise.reject(new Error('sandbox-unavailable'));
+    async ready(): Promise<void> {
+        // Linux may have the program and still refuse what it needs.
+        const able = confinable() && (process.platform !== 'linux' || (await this.#answers()));
+        if (!able) throw new Error('sandbox-unavailable');
     }
     async describe(folder: string): ReturnType<CheckHostPort['describe']> {
         const names = await readdir(path.join(folder, 'checks')).catch(() => []);
@@ -88,6 +91,22 @@ export class SandboxedChecks implements CheckHostPort {
             : { status: 'failed', reason: issue(parsed.error) };
     }
 
+    /** Runs a check of our own that does nothing, the way every other check is run. */
+    async #answers(): Promise<boolean> {
+        const folder = await mkdtemp(path.join(tmpdir(), 'ade-sandbox-'));
+        try {
+            await writeFile(
+                path.join(folder, 'empty.mjs'),
+                'export default { observe() {}, judge() {} };'
+            );
+            const order = { mode: 'describe', file: 'empty.mjs' } as const;
+            const limitMs = this.#limits.judgeMs;
+            const answer = await inSandbox({ folder, order, limitMs, respond: nobody });
+            return answer.status === 'done';
+        } finally {
+            await rm(folder, { recursive: true, force: true });
+        }
+    }
     async #card(folder: string, check: string): Promise<CheckCard | CheckProblem> {
         const order = { mode: 'describe', file: fileOf(check) } as const;
         const limitMs = this.#limits.judgeMs;

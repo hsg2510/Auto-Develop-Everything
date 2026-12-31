@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
+import { hostForChecks } from '../../packages/adapters/qa-sandbox/testing/host.js';
 import { startFlow, type FlowApp } from '../support/flow.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -41,7 +42,8 @@ code: [web/flow.ts]
 - 조작: \`/flow\`를 열고 아무것도 바꾸지 않는다.
 - 기대: ‘저장’ 버튼을 누를 수 없다.
 `;
-test.skip(process.platform !== 'darwin', 'Generated code can only be confined on macOS');
+// What happens on such a computer instead is in qa-sandbox.spec.ts.
+test.skip(hostForChecks() !== 'works', 'This computer cannot confine generated code');
 let app: FlowApp;
 let base: string;
 let printed = '';

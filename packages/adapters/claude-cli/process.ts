@@ -1,4 +1,4 @@
-import { confinable, execute, MAX_BYTES, ModelCli, type Question } from '@ade/model-cli';
+import { execute, MAX_BYTES, ModelCli, type Question } from '@ade/model-cli';
 import { z } from 'zod';
 import { isolated } from './sandbox.js';
 import { findToken } from './token.js';
@@ -35,12 +35,11 @@ export class ClaudeCli extends ModelCli {
     constructor(private readonly folder: string) {
         super('CLAUDE');
     }
-    async ready(): Promise<void> {
-        if (confinable()) await findToken(this.folder);
+    protected async signedIn(): Promise<void> {
+        await findToken(this.folder);
     }
     protected async run(question: Question, signal: AbortSignal): Promise<string> {
-        // Elsewhere the isolation refuses the call, whatever token there is.
-        const token = confinable() ? await findToken(this.folder) : '';
+        const token = await findToken(this.folder);
         return isolated((launch) => {
             const args = [...launch.args, ...flags(question)];
             return execute({ ...launch, args }, question.input, signal);

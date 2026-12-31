@@ -25,3 +25,21 @@ it('ADE-PROJECT-20 tells that the installation has failed', () => {
         installChromium();
     }).toThrow('Browser installation failed');
 });
+
+it('ADE-PROJECT-27 only installs system libraries on explicit Linux requests', () => {
+    const platform = vi.spyOn(process, 'platform', 'get');
+    try {
+        platform.mockReturnValue('linux');
+        run.mockReturnValue(ended(0));
+        installChromium(true);
+        expect(run.mock.calls[0]?.[1]?.slice(1)).toEqual(['install', '--with-deps', 'chromium']);
+        expect(run.mock.calls[0]?.[2]?.env).toMatchObject({ PLAYWRIGHT_SKIP_BROWSER_GC: '1' });
+        platform.mockReturnValue('darwin');
+        expect(() => {
+            installChromium(true);
+        }).toThrow('Linux dependencies only');
+        expect(run).toHaveBeenCalledTimes(1);
+    } finally {
+        platform.mockRestore();
+    }
+});

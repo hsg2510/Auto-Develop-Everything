@@ -1,7 +1,16 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import {
+    copyFile,
+    mkdir,
+    mkdtemp,
+    realpath,
+    rename,
+    rm,
+    symlink,
+    writeFile,
+} from 'node:fs/promises';
+import { arch, homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { execute } from '@ade/model-cli';
@@ -11,7 +20,19 @@ import * as sandbox from './sandbox.js';
 import { findToken } from './token.js';
 
 const NAME = 'CLAUDE_CODE_OAUTH_TOKEN';
-const mac = process.platform === 'darwin';
+// Asks bwrap without the help of ADE, so a mistake of ADE cannot skip the tests that would find it.
+const usable =
+    process.platform === 'darwin' ||
+    spawnSync('/usr/bin/bwrap', [
+        '--unshare-user',
+        '--unshare-pid',
+        '--ro-bind',
+        '/',
+        '/',
+        '--proc',
+        '/proc',
+        '/bin/true',
+    ]).status === 0;
 let folder = '';
 beforeEach(async () => {
     folder = await mkdtemp(path.join(tmpdir(), 'ade-claude-test-'));
@@ -98,8 +119,8 @@ async function confined(program: string, ...args: string[]): Promise<string> {
         'token-value'
     );
 }
-it.skipIf(!mac)(
-    'AI-PROVIDER-10 keeps Claude away from files and programs and gives it one secret',
+it.skipIf(!usable)(
+    'AI-PROVIDER-10 AI-PROVIDER-17 keeps Claude away from files and programs and gives it one secret',
     async () => {
         vi.stubEnv('ANTHROPIC_API_KEY', 'api-key-value');
         const source = path.join(import.meta.dirname, 'index.ts');
@@ -113,9 +134,33 @@ it.skipIf(!mac)(
         expect(env).toContain(NAME + '=token-value');
         expect(env).not.toContain('api-key-value');
         const home = /^HOME=(.+)$/mu.exec(env)?.[1] ?? '';
-        expect(home).toMatch(/^\/private\/tmp\/ade-model-/u);
+        expect(home).toMatch(/^(?:\/private)?\/tmp\/ade-model-/u);
         // What Claude writes there disappears with the call.
         expect(existsSync(home)).toBe(false);
+    }
+);
+
+it.skipIf(!usable)(
+    'AI-PROVIDER-17 starts no program that was written into the folder of the call',
+    async () => {
+        await symlink('/usr/bin/env', path.join(folder, 'claude'));
+        vi.stubEnv('PATH', folder);
+        const signal = AbortSignal.timeout(5000);
+        // On Linux the loader is a program as well and could start a file that may not start itself.
+        const loader = ['/lib64/ld-linux-x86-64.so.2', '/lib/ld-linux-aarch64.so.1'].filter(
+            (file) => existsSync(file)
+        );
+        await sandbox.isolated(async (launch) => {
+            const written = path.join(launch.cwd, 'written');
+            await copyFile('/usr/bin/true', written);
+            const start = (...args: string[]) =>
+                execute({ ...launch, args: [...launch.args, ...args] }, '', signal);
+            // The CLI itself may start again, so it is not the start that fails.
+            await expect(start(launch.args.at(-1) ?? '')).resolves.toContain('HOME=');
+            await expect(start(written)).rejects.toThrow('MODEL_EXIT');
+            for (const file of loader)
+                await expect(start(file, written)).rejects.toThrow('MODEL_EXIT');
+        }, 'token-value');
     }
 );
 
@@ -132,6 +177,8 @@ function wantsList(value: unknown): unknown {
     return value;
 }
 function pretend(script: string) {
+    // The pretended CLI needs no isolation, so these tests run without bwrap as well.
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
     return vi.spyOn(sandbox, 'isolated').mockImplementation((run) =>
         run({
             cwd: folder,
@@ -181,11 +228,27 @@ it('AI-PROVIDER-14 needs a token only where Claude can be isolated', async () =>
     await expect(cli.ask({ ...question, timeoutMs: 5000 }, identity)).rejects.toThrow(
         /^CLAUDE_TOKEN_REQUIRED$/u
     );
-    vi.spyOn(process, 'platform', 'get').mockReturnValue('linux');
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
     await expect(cli.ready()).resolves.toBeUndefined();
     await expect(cli.ask({ ...question, timeoutMs: 5000 }, identity)).rejects.toThrow(
         /^CLAUDE_UNAVAILABLE$/u
     );
+});
+it('AI-PROVIDER-19 prefers the program for this Linux over the command of the npm package', async () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('linux');
+    const root = await realpath(folder);
+    const owner = path.join(root, 'lib/node_modules/@anthropic-ai/claude-code');
+    const command = path.join(owner, 'bin/claude.exe');
+    await mkdir(path.dirname(command), { recursive: true });
+    await mkdir(path.join(root, 'bin'));
+    await writeFile(command, '');
+    await symlink(command, path.join(root, 'bin/claude'));
+    vi.stubEnv('PATH', path.join(root, 'bin'));
+    expect(sandbox.nativeClaude()).toBe(command);
+    const platform = path.join(owner, 'node_modules/@anthropic-ai/claude-code-linux-' + arch());
+    await mkdir(platform, { recursive: true });
+    await writeFile(path.join(platform, 'claude'), '');
+    expect(sandbox.nativeClaude()).toBe(path.join(platform, 'claude'));
 });
 
 const page = {

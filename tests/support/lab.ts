@@ -47,6 +47,7 @@ const silent: ModelProviderPort = { propose: () => Promise.reject(new Error('No 
 /** One explorer process. After `kill` nothing it still does can reach the disk or the site. */
 export class FakeProcess {
     readonly store: SQLiteRunStoreAdapter;
+    readonly files: FileSystemAdapter;
     readonly #start: StartExplorationHandler;
     readonly #resume: ResumeExplorationHandler;
     readonly #stop: StopExplorationHandler;
@@ -65,6 +66,7 @@ export class FakeProcess {
         this.store = new SQLiteRunStoreAdapter(lab.root);
         const store = this.#mortal(this.store);
         const files = new FileSystemAdapter(lab.root);
+        this.files = files;
         const clock = { now: () => lab.now() };
         const deps: RunDependencies = {
             store,
@@ -168,7 +170,10 @@ export class Lab {
         readonly site: FakeSite
     ) {}
     static async create(): Promise<Lab> {
-        return new Lab(await mkdtemp(path.join(tmpdir(), 'ade-lab-')), new FakeSite());
+        // Every commit waits for the disk. On a slow one, a folder in memory saves most of that time.
+        const chosen = process.env['ADE_TEST_DATA_DIR'] ?? '';
+        const parent = chosen === '' ? tmpdir() : path.resolve(chosen);
+        return new Lab(await mkdtemp(path.join(parent, 'ade-lab-')), new FakeSite());
     }
     process(options: ProcessOptions = {}): FakeProcess {
         const item = new FakeProcess('p' + String(this.#processes.length + 1), this, options);

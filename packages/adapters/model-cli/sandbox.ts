@@ -1,7 +1,9 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
-import type { Launch } from './process.js';
+import { BWRAP, bubblewrap } from './bubblewrap.js';
+import { execute, type Launch } from './process.js';
+import { SetupRequired } from './trouble.js';
 
 // A read-only CLI sandbox still lets the model read files outside its cwd.
 // Limit the entire process to its own work directory, CLI and OS files.
@@ -27,41 +29,60 @@ export interface Confinement {
     /** One more file that the CLI may read. */
     readonly readable?: string;
 }
-/** Starts the CLI so that it reaches nothing but its folder, itself and the network. */
-export function confine({ cwd, bin, env, readable }: Confinement): Launch {
+function seatbelted({ cwd, bin, readable }: Confinement): string[] {
     const more = '(allow file-read-data (literal (param "FILE")))\n';
     const file = readable === undefined ? [] : ['-D', 'FILE=' + readable];
     const profile = readable === undefined ? seatbelt : seatbelt + more;
+    return ['-D', 'BIN=' + bin, '-D', 'SCOPE=' + cwd, ...file, '-p', profile];
+}
+/** Starts the CLI so that it reaches nothing but its folder, itself and the network. */
+export function confine(confinement: Confinement): Launch {
+    const { cwd, bin, env, readable } = confinement;
+    const linux = process.platform === 'linux';
+    const files = readable === undefined ? [bin] : [bin, readable];
+    const rules = linux ? bubblewrap(cwd, files) : seatbelted(confinement);
     return {
         cwd,
-        program: '/usr/bin/sandbox-exec',
-        args: ['-D', 'BIN=' + bin, '-D', 'SCOPE=' + cwd, ...file, '-p', profile, bin],
+        program: linux ? BWRAP : '/usr/bin/sandbox-exec',
+        args: [...rules, bin],
         env: { PATH: '/usr/bin:/bin', HOME: cwd, TMPDIR: cwd, ...env },
     };
 }
-/** Only macOS has the program that the confinement needs. */
+/** Whether ADE knows how to confine a CLI on this system. */
 export function confinable(): boolean {
-    return process.platform === 'darwin';
+    return process.platform === 'darwin' || process.platform === 'linux';
+}
+/**
+ * Runs a harmless program like a CLI. Many computers have bwrap but forbid what it does. If the
+ * caller gave up meanwhile, that says nothing about the computer.
+ */
+export async function probe(signal?: AbortSignal, program = BWRAP): Promise<void> {
+    const limit = AbortSignal.timeout(5000);
+    const either = signal ? AbortSignal.any([signal, limit]) : limit;
+    try {
+        const bin = realpathSync(existsSync('/usr/bin/true') ? '/usr/bin/true' : '/bin/true');
+        await inFolder((cwd) =>
+            execute({ ...confine({ cwd, bin, env: {} }), program }, '', either)
+        );
+    } catch (error) {
+        if (signal?.aborted === true) throw error;
+        throw new SetupRequired('MODEL_SANDBOX_UNAVAILABLE');
+    }
+}
+/** Rejects if nothing can be confined now. There is no other way to start a CLI. */
+export async function ensureConfinement(signal?: AbortSignal): Promise<void> {
+    if (!confinable()) throw new Error('No isolation on this system');
+    // macOS brings its program along and allows everybody to use it.
+    if (process.platform === 'linux') await probe(signal);
 }
 
 export async function inFolder<T>(work: (cwd: string) => Promise<T>): Promise<T> {
-    const cwd = await mkdtemp('/private/tmp/ade-model-');
+    // TMPDIR may point into a project. The sandboxes compare real paths, and /tmp is a link on macOS.
+    const cwd = await mkdtemp(path.join(realpathSync('/tmp'), 'ade-model-'));
     try {
         return await work(cwd);
     } finally {
-        await rm(cwd, { recursive: true, force: true });
+        // A CLI that was just killed may still be writing.
+        await rm(cwd, { recursive: true, force: true, maxRetries: 5 });
     }
-}
-
-/** The installed command itself. A copy that a project brings along is never started. */
-export function installed(command: string): string | undefined {
-    const folder = (process.env['PATH'] ?? '')
-        .split(path.delimiter)
-        .find(
-            (p) =>
-                path.isAbsolute(p) &&
-                !p.includes('/node_modules/') &&
-                existsSync(path.join(p, command))
-        );
-    return folder === undefined ? undefined : realpathSync(path.join(folder, command));
 }

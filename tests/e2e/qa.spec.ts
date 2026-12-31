@@ -26,7 +26,7 @@ interface Ended {
 function node(args: readonly string[], cwd: string): Promise<Ended> {
     // The inner test runner must not take itself for a worker of this one.
     const own = Object.entries(process.env).filter(
-        ([name]) => !/^(?:PW|TEST_|PLAYWRIGHT_)/u.test(name)
+        ([name]) => name === 'PLAYWRIGHT_BROWSERS_PATH' || !/^(?:PW|TEST_|PLAYWRIGHT_)/u.test(name)
     );
     return new Promise((resolve) => {
         const child = execFile(
@@ -144,7 +144,7 @@ async function adoptDrafts(folder: string, bugFiles: readonly string[]): Promise
     }
 }
 
-test('QA-RUN-09 QA-CHECK-04 a bug that QA finds becomes a failing test, gets fixed, and closes', async ({}, info) => {
+test('ADE-PROJECT-28 QA-RUN-09 QA-CHECK-04 a bug that QA finds becomes a failing test, gets fixed, and closes', async ({}, info) => {
     const folder = info.outputPath('project');
     await using app = await disposable({ forgets: true, repeats: true, reorders: true });
     await createProject(folder, app.url);

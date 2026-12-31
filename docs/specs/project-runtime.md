@@ -11,6 +11,7 @@ code:
         packages/application/adoption,
         packages/application/qa-agent,
         packages/adapters/runtime,
+        packages/adapters/qa-browser/install.ts,
         packages/adapters/qa-agent-files,
         packages/bootstrap/project.ts,
         packages/bootstrap/qa-agent.ts,
@@ -372,6 +373,21 @@ code:
 | registry로 고정한 뒤 `update --archive <tgz>`            | 내용이 같은 파일이어도 `registry`와 `integrity`를 지우고 `file`을 그 파일로 바꾼다 |
 | 배포 파일로 고정한 뒤 같은 내용의 `--registry-version`   | `registry`와 `integrity`를 더하고 `file`과 나머지 값을 유지한다                    |
 | registry로 고정한 뒤 `update`를 인자 없이 실행           | 고정한 버전과 `registry`를 유지한다                                                |
+
+### ADE-PROJECT-27 Linux에서 요청한 경우에만 Chromium 시스템 의존성을 설치한다
+
+- 검증: unit
+- 위험: 높음
+- 조작: 프로젝트의 `project browser` 명령을 실행한다.
+- 기대: 기본 실행은 Chromium만 설치한다. Linux에서 `--with-deps`를 붙이면 같은 Playwright가 시스템 의존성도 설치한다.
+- 기대: Linux 이외의 환경에선 해당 옵션을 거부한다. 설치 실패 시 성공으로 표시하지 않는다. 다른 버전의 브라우저는 보존한다.
+
+### ADE-PROJECT-28 브라우저를 지정한 위치에서 찾는다
+
+- 검증: e2e
+- 위험: 보통
+- 조작: `PLAYWRIGHT_BROWSERS_PATH`에 설치한 Chromium으로 QA가 만든 회귀 시험을 실행한다.
+- 기대: 하위 실행기에서도 같은 위치의 Chromium으로 결함을 확인하고 수정된 시나리오를 통과한다.
 
 ## 결정되지 않은 것
 

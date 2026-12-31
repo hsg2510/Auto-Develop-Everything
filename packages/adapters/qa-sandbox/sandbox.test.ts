@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
@@ -7,7 +8,12 @@ import type { CheckCall, Json } from '@ade/contracts';
 import type { CheckHands } from '@ade/ports';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SandboxedChecks } from './index.js';
+import { confined, started } from './launch.js';
+import { hostForChecks } from './testing/host.js';
 
+const linux = process.platform === 'linux';
+const computer = hostForChecks();
+const sandbox = computer === 'works';
 let folder = '';
 beforeEach(async () => {
     folder = await realpath(await mkdtemp(path.join(tmpdir(), 'ade-sandbox-')));
@@ -42,7 +48,10 @@ function check(observe: string, judge = 'return [];', head = ''): Promise<void> 
 }
 const observe = () => host.observe(folder, 'one', hands, new AbortController().signal);
 
-describe.skipIf(process.platform !== 'darwin')('on a computer with a sandbox', () => {
+describe.skipIf(!sandbox)('on a computer with a sandbox', () => {
+    it('QA-AGENT-14 is ready', async () => {
+        await expect(host.ready()).resolves.toBeUndefined();
+    });
     it('QA-AGENT-14 lets a check ask, and gives its answer to a judge that knows nothing else', async () => {
         await put(
             'lib/names.mjs',
@@ -125,12 +134,33 @@ describe.skipIf(process.platform !== 'darwin')('on a computer with a sandbox', (
     });
 });
 
+/** Every attempt that macOS stops looks the same. Linux has less that could be reached at all. */
+const refusals = linux
+    ? {
+          read: 'ENOENT',
+          write: expect.stringMatching(/^(?:ENOENT|EROFS)$/u) as string,
+          own: 'EROFS',
+          root: 'EROFS',
+          run: 'EPERM',
+          again: 'EPERM',
+          // The address belongs to the empty network of the sandbox, where nobody listens.
+          net: 'ECONNREFUSED',
+      }
+    : {
+          read: 'EPERM',
+          write: 'EPERM',
+          own: 'EPERM',
+          root: 'EPERM',
+          run: 'EPERM',
+          again: 'EPERM',
+          net: 'EPERM',
+      };
 /** What is left if generated code gets around everything that JavaScript can refuse. */
-describe.skipIf(process.platform !== 'darwin')('below the language', () => {
+describe.skipIf(!sandbox)('below the language', () => {
     it('QA-AGENT-14 is stopped by the operating system alone', async () => {
-        const { confined } = await import('./launch.js');
-        const { execFile } = await import('node:child_process');
+        const reached = vi.fn();
         const server = createServer((_request, response) => response.end('reached'));
+        server.on('connection', reached);
         await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
         const { port } = server.address() as AddressInfo;
         const outside = path.join(homedir(), '.ade-sandbox-' + path.basename(folder));
@@ -142,39 +172,64 @@ describe.skipIf(process.platform !== 'darwin')('below the language', () => {
                 read: attempt(() => fs.readFileSync(${JSON.stringify(import.meta.filename)})),
                 write: attempt(() => fs.writeFileSync(${JSON.stringify(outside)}, 'x')),
                 own: attempt(() => fs.writeFileSync('x', 'x')),
+                root: attempt(() => fs.writeFileSync('/ade-sandbox-x', 'x')),
                 run: run.spawnSync('/bin/echo', ['x']).error?.code ?? 'done',
-                env: Object.keys(process.env).filter((name) => !name.startsWith('__CF')),
+                again: run.spawnSync(process.execPath, ['--version']).error?.code ?? 'done',
+                // Bubblewrap names the current folder, which the check knows anyway.
+                env: Object.keys(process.env).filter((name) => name !== 'PWD' && !name.startsWith('__CF')),
             };
             const socket = net.connect(${String(port)}, '127.0.0.1');
             socket.on('connect', () => { console.log(JSON.stringify({ ...out, net: 'done' })); process.exit(); });
             socket.on('error', (error) => { console.log(JSON.stringify({ ...out, net: error.code })); });`;
-        const { program, args, cwd } = confined(folder);
-        const own = args.filter((arg) => !/^--(?:permission|allow|disallow)/u.test(arg));
-        const at = own.indexOf('--eval');
-        const stdout = await new Promise<string>((resolve) => {
-            const all = [...own.slice(0, at + 1), script];
-            execFile(program, all, { cwd, env: {} }, (_error, text) => {
-                resolve(text);
-            });
+        const launch = confined(folder);
+        const own = launch.args.filter((arg) => !/^--(?:permission|allow|disallow)/u.test(arg));
+        const args = [...own.slice(0, own.indexOf('--eval') + 1), script];
+        const child = started({ ...launch, args });
+        let stdout = '';
+        child.stdout?.on('data', (chunk) => {
+            stdout += String(chunk);
         });
-        server.close();
-        expect(JSON.parse(stdout)).toEqual({
-            read: 'EPERM',
-            write: 'EPERM',
-            own: 'EPERM',
-            run: 'EPERM',
-            net: 'EPERM',
-            env: [],
-        });
+        await new Promise((resolve) => child.on('close', resolve));
+        await new Promise((resolve) => server.close(resolve));
+        expect(JSON.parse(stdout)).toEqual({ ...refusals, env: [] });
+        expect(reached).not.toHaveBeenCalled();
+        expect(existsSync(outside)).toBe(false);
     });
 });
-it('QA-AGENT-14 refuses to run anything on a computer without a sandbox', async () => {
-    const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('linux');
-    try {
-        await expect(host.ready()).rejects.toThrow(/^sandbox-unavailable$/u);
-        await check('return 1;');
-        await expect(observe()).rejects.toThrow(/^sandbox-unavailable$/u);
-    } finally {
-        platform.mockRestore();
-    }
+async function refuses(): Promise<void> {
+    await check('return 1;');
+    await expect(host.ready()).rejects.toThrow(/^sandbox-unavailable$/u);
+    await expect(observe()).rejects.toThrow(/^sandbox-unavailable$/u);
+    await expect(host.judge(folder, 'one', 1)).rejects.toThrow(/^sandbox-unavailable$/u);
+    await expect(host.describe(folder)).rejects.toThrow(/^sandbox-unavailable$/u);
+}
+describe('on a computer without a sandbox', () => {
+    it.runIf(computer === 'blocked')(
+        'QA-AGENT-25 refuses to run anything where this Linux forbids namespaces',
+        async () => {
+            await check('await qa.page(); return 1;');
+            calls.length = 0;
+            await expect(host.ready()).rejects.toThrow(/^sandbox-unavailable$/u);
+            expect(await observe()).toMatchObject({ status: 'failed' });
+            expect(calls).toEqual([]);
+        }
+    );
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+    it.each([
+        ['Windows', 'win32', 'x64'],
+        ['Linux on another machine', 'linux', 'ia32'],
+    ] as const)('QA-AGENT-25 refuses to run anything on %s', async (_name, platform, arch) => {
+        vi.spyOn(process, 'platform', 'get').mockReturnValue(platform);
+        vi.spyOn(process, 'arch', 'get').mockReturnValue(arch);
+        await refuses();
+    });
+    it.skipIf(existsSync('/usr/bin/bwrap'))(
+        'QA-AGENT-25 refuses to run anything on Linux without Bubblewrap',
+        async () => {
+            vi.spyOn(process, 'platform', 'get').mockReturnValue('linux');
+            await refuses();
+        }
+    );
 });

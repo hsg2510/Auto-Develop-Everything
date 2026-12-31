@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AgentFiles } from '@ade/qa-agent-files';
 import { projectKey } from '@ade/runtime';
 import { lockOf, release, type Release } from '../packages/adapters/runtime/testing/release.js';
+import releaseInfo from '../package.json' with { type: 'json' };
 
 const cli = path.resolve('apps/cli/dist/index.js');
 const manifest = JSON.stringify({ version: 1, excluded: [], defects: [] }, null, 4) + '\n';
@@ -409,7 +410,7 @@ describe('data of a project', () => {
         expect(status).toBe(0);
         const root = path.join(home, 'projects', projectKey(app));
         expect(value).toMatchObject({
-            version: '0.8.0',
+            version: releaseInfo.version,
             project: app,
             pinned: { version: '0.7.0', state: 'ready', sha256: old.sha256 },
             checks: { checks: [], registered: 'none' },

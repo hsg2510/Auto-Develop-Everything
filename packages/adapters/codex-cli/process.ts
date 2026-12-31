@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { homedir } from 'node:os';
-import { confinable, execute, ModelCli, type Launch, type Question } from '@ade/model-cli';
+import { execute, ModelCli, type Launch, type Question } from '@ade/model-cli';
 import { ensureLogin } from './login.js';
 import { isolated } from './sandbox.js';
 import { finalAnswer } from './stream.js';
@@ -55,14 +55,13 @@ export class CodexCli extends ModelCli {
     constructor(private readonly now: () => number = () => Date.now()) {
         super('CODEX');
     }
-    async ready(): Promise<void> {
-        if (confinable()) await ensureLogin(loginFile(), this.now() + START_MARGIN);
+    protected async signedIn(): Promise<void> {
+        await ensureLogin(loginFile(), this.now() + START_MARGIN);
     }
     protected async run(question: Question, signal: AbortSignal): Promise<string> {
         const { input, schema, effort } = question;
         const file = loginFile();
-        // Elsewhere the isolation refuses the call, whatever login there is.
-        if (confinable()) await ensureLogin(file, this.now() + CALL_MARGIN);
+        await ensureLogin(file, this.now() + CALL_MARGIN);
         const start = (launch: Launch) =>
             execute({ ...launch, args: [...launch.args, ...flags(effort)] }, input, signal);
         return isolated(start, schema, file);

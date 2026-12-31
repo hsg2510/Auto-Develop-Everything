@@ -1,8 +1,8 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import type { CheckAnswer } from '@ade/ports';
 import { z } from 'zod';
 import type { Order } from './guest.js';
-import { confined } from './launch.js';
+import { confined, started } from './launch.js';
 
 const MOST = 4 * 1024 * 1024;
 const messageSchema = z.union([
@@ -95,7 +95,5 @@ function parsed(line: string): Message | undefined {
 }
 
 export function inSandbox(work: Work): Promise<Ended> {
-    const { cwd, program, args } = confined(work.folder);
-    const child = spawn(program, args, { cwd, env: {}, stdio: ['pipe', 'pipe', 'ignore'] });
-    return new Session(child, work).run();
+    return new Session(started(confined(work.folder)), work).run();
 }

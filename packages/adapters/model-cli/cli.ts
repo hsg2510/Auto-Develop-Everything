@@ -4,15 +4,22 @@ import { analysisOf, analysisPrompt, wireSchema } from './analysis.js';
 import { nextPrompt, reviewPrompt } from './qa-prompt.js';
 import { moveOf, moveSchema, reviewOf, reviewSchema } from './qa-wire.js';
 import type { Question } from './question.js';
-
-/** The user has to do something before the provider can answer. The code says what. */
-export class LoginRequired extends Error {}
+import { confinable, ensureConfinement } from './sandbox.js';
+import { SetupRequired } from './trouble.js';
 
 /** One local model CLI. Every failure is reported by a bare code without any content. */
 export abstract class ModelCli {
     protected constructor(private readonly code: 'CLAUDE' | 'CODEX') {}
-    /** Rejects with `LoginRequired` if a run that starts now could not use the provider. */
-    abstract ready(): Promise<void>;
+    /** Rejects with `SetupRequired` if a run that starts now could not use the provider. */
+    async ready(): Promise<void> {
+        // Elsewhere each call fails, and the run goes on without a model.
+        if (!confinable()) return;
+        await ensureConfinement();
+        await this.signedIn();
+    }
+    /** Rejects with `LoginRequired` if the login does not last for a run that starts now. */
+    protected abstract signedIn(): Promise<void>;
+    /** Asks the CLI. The caller has checked that it can be confined, but not the login. */
     protected abstract run(question: Question, signal: AbortSignal): Promise<string>;
     protected abstract answerOf(output: string): unknown;
 
@@ -34,9 +41,11 @@ export abstract class ModelCli {
         const deadline = AbortSignal.timeout(question.timeoutMs);
         const signal = cancel ? AbortSignal.any([cancel, deadline]) : deadline;
         try {
+            // A login is of no use where nothing can be confined, so nobody is asked for one.
+            await ensureConfinement(signal);
             return await this.run(question, signal);
         } catch (error) {
-            if (error instanceof LoginRequired) throw error;
+            if (error instanceof SetupRequired) throw error;
             if (deadline.aborted) throw new Error(this.code + '_TIMEOUT');
             if (signal.aborted) throw new Error(this.code + '_CANCELLED');
             throw new Error(this.code + '_UNAVAILABLE');

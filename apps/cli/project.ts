@@ -198,9 +198,13 @@ export function addProjectCommands(cli: Command): void {
     project
         .command('browser')
         .description('download the Chromium that this version uses')
-        .action(async () => {
+        .option(
+            '--with-deps',
+            'also install Linux system libraries (may request administrator access)'
+        )
+        .action(async ({ withDeps }: { withDeps?: boolean }) => {
             await use(cli, { project: '.' }, (desk) => {
-                desk.installBrowser();
+                desk.installBrowser(withDeps);
                 log('ade: Chromium을 사용할 수 있습니다.');
             });
         });

@@ -28,6 +28,7 @@ code: [scripts/pack.ts, package.json, packages/adapters/runtime/ade.lock.json]
 - 검증: e2e
 - 조작: `pnpm pack:ade`로 만든 파일을 공백이 있는 임시 경로에 푼다.
 - 기대: 관리 화면과 CLI, SDK 타입, 사용 안내와 명세 템플릿이 있으며 workspace 의존성, 테스트, 실행 기록은 없다.
+- 기대: 배포 README에는 Linux의 격리 조건, 시스템 의존성 설치 옵션과 수동 로그인에 필요한 화면 연결이 적혀 있다.
 - 기대: 이전 빌드가 남긴 개발 절차 파일은 새 빌드의 배포 파일에 들어가지 않는다.
 
 ### ADE-PACK-02 별도 프로젝트에서 CLI와 SDK를 독립적으로 쓴다

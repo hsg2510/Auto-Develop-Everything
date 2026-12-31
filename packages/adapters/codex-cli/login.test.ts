@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -81,9 +81,19 @@ it('AI-PROVIDER-05 checks the login again before each question', async () => {
     await expect(ask()).rejects.toThrow(/^CODEX_MALFORMED_RESPONSE$/u);
     expect(isolated).toHaveBeenCalledOnce();
 });
+const plain = { input: '', schema: {}, effort: 'low', timeoutMs: 5000 } as const;
 it('AI-PROVIDER-14 needs no login where Codex cannot be isolated', async () => {
-    vi.spyOn(process, 'platform', 'get').mockReturnValue('linux');
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
     await expect(cli().ready()).resolves.toBeUndefined();
-    const question = { input: '', schema: {}, effort: 'low', timeoutMs: 5000 } as const;
-    await expect(cli().ask(question, (answer) => answer)).rejects.toThrow(/^CODEX_UNAVAILABLE$/u);
+    await expect(cli().ask(plain, (answer) => answer)).rejects.toThrow(/^CODEX_UNAVAILABLE$/u);
+});
+it('AI-PROVIDER-19 cannot ask Codex if npm added no program for this computer', async () => {
+    await login({ OPENAI_API_KEY: 'key' });
+    const command = path.join(home, 'lib/node_modules/@openai/codex/bin/codex.js');
+    await mkdir(path.dirname(command), { recursive: true });
+    await writeFile(command, '');
+    await mkdir(path.join(home, 'bin'));
+    await symlink(command, path.join(home, 'bin/codex'));
+    vi.stubEnv('PATH', path.join(home, 'bin'));
+    await expect(cli().ask(plain, (answer) => answer)).rejects.toThrow(/^CODEX_UNAVAILABLE$/u);
 });

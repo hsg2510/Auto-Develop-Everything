@@ -12,11 +12,13 @@ HTTP(S) 주소 하나로 Chromium을 열고 화면의 컨트롤을 찾아 기능
 
 ## 다른 프로젝트에 설치하기
 
+Linux에서 전용 QA와 내장 AI를 쓰려면 ADE 0.9.0, Bubblewrap, 사용자 네임스페이스가 필요합니다. [Linux 준비와 실행](docs/consumer.md#linux-준비와-실행)을 먼저 확인하세요. 게시 전에는 로컬 배포 파일로 시험하세요.
+
 팀에서는 사내 npm registry의 버전을 Git에 고정해 씁니다. 처음 한 사람이 도입하고 커밋합니다.
 
 ```sh
 R=https://artifactory.navercorp.com/artifactory/api/npm/npm-naver/
-VERSION=0.8.0                         # 게시된 정확한 버전
+VERSION=0.9.0                         # 사내 registry에 게시된 뒤 사용
 npm exec --yes --registry="$R" --package="auto-develop-everything@$VERSION" -- \
     ade project init --project . --registry-version "$VERSION"
 git add .ade && git commit -m "ADE 버전 고정"
@@ -35,7 +37,7 @@ node .ade/ade.mjs project qa <폐기용 앱의 주소>  # QA 검사 등록과 �
 다른 방법도 있습니다.
 
 - **직접 설치** — `npm install --save-dev`로 설치하고 `npx ade init`을 실행하면 Codex와 Claude Code의 개발 절차와 스킬, JavaScript·TypeScript 프로젝트의 Vitest와 Playwright, TypeScript 품질 설정까지 넣습니다. 기존 설정과 스크립트는 유지합니다. [직접 설치하기](docs/consumer.md#직접-설치하기-선택)를 참고하세요.
-- **배포 파일** — 게시하지 않은 버전은 이 저장소에서 `pnpm pack:ade`로 만든 `dist/auto-develop-everything-0.8.0.tgz`를 복사해 씁니다.
+- **배포 파일** — 게시하지 않은 버전은 이 저장소에서 `pnpm pack:ade`로 만든 `dist/auto-develop-everything-0.9.0.tgz`를 복사해 씁니다.
 
 설치한 프로젝트의 코드에서 ADE를 불러올 때는 패키지 이름으로 `auto-develop-everything`을 씁니다. 아래 [Library API](#library-api) 예제는 이 저장소 안에서 쓰는 이름인 `@ade/bootstrap`으로 되어 있으니, `import` 줄의 이름만 바꾸세요.
 
@@ -78,7 +80,7 @@ Corepack이 없는 환경에서는 `npm install --global pnpm@10.33.0`으로 준
 
 ### AI 설정
 
-`ade explore`와 `ade qa run --ai`는 설치된 Claude Code나 Codex CLI에 화면 분석을 맡깁니다. 기본값은 Claude이고 `--provider codex`로 바꿀 수 있습니다. 두 CLI 모두 macOS에서만 쓸 수 있습니다. `/usr/bin/sandbox-exec`로 격리한 전용 임시 폴더에서 사용자 설정과 도구를 끄고 실행하므로, 프로젝트의 파일을 읽거나 다른 프로그램을 실행하지 못합니다.
+`ade explore`와 `ade qa run --ai`는 설치된 Claude Code나 Codex CLI에 화면 분석을 맡깁니다. 기본값은 Claude이고 `--provider codex`로 바꿀 수 있습니다. macOS는 sandbox-exec, Linux는 Bubblewrap으로 실행 환경을 격리합니다. 두 CLI 모두 프로젝트와 사용자 홈을 직접 읽을 수 없습니다. 선택한 공급자에게 보낼 입력과 인증 자료만 전달합니다.
 
 | AI                | 준비                                               | 확인한 버전 |
 | ----------------- | -------------------------------------------------- | ----------- |
@@ -137,7 +139,7 @@ claude auth status
 개발 절차까지 넣으려면 대상 프로젝트의 루트에서 ADE를 [직접 설치](docs/consumer.md#직접-설치하기-선택)하고 Claude Code를 엽니다. 게시하지 않은 버전은 패키지 이름 대신 `.tgz` 경로를 적습니다.
 
 ```sh
-npm install --save-dev --save-exact --registry=https://artifactory.navercorp.com/artifactory/api/npm/npm-naver/ auto-develop-everything@0.8.0
+npm install --save-dev --save-exact --registry=https://artifactory.navercorp.com/artifactory/api/npm/npm-naver/ auto-develop-everything@0.9.0
 npx ade init
 claude
 ```
@@ -500,6 +502,8 @@ const next = await agent.resume({ runId: run.runId });
 `Inferred`는 가설, `Discovered`는 UI 발견, `Executed`는 조작 전달, `Observed`는 전후 변화, `Reproduced`는 복원 후 재관찰입니다. `Verified`에는 관찰과 버전이 있는 판정 기준의 PASS가 필요합니다. 기본 탐색은 임의의 서비스에 올바른 동작 기준을 가정하지 않습니다.
 
 ## 코드와 검증
+
+Linux 서버에서 실제 창을 여는 로그인 시험에는 X 서버가 필요합니다. 화면이 없는 Ubuntu 개발 환경에서는 `xvfb`와 `xauth`를 설치한 뒤 `xvfb-run -a pnpm test`로 시험하세요. 느린 저장 장치에서는 `ADE_TEST_DATA_DIR=/dev/shm xvfb-run -a pnpm test`로 시험용 SQLite 파일만 메모리에 둘 수 있습니다. 임시 폴더의 여유 공간을 먼저 확인하세요. 실제 실행 이력의 저장 위치나 SQLite의 내구성 설정은 바뀌지 않습니다. `pnpm e2e`는 Chromium을 창 없이 실행합니다.
 
 | 경로                                                                     | 구현 및 테스트                                                           |
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
