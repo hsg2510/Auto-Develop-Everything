@@ -9,6 +9,7 @@ docs/architecture.html
 test-results/
 playwright-report/
 coverage/
+artifacts/
 dist/
 
 # Written by `ade qa`, also into projects with other formatting rules.

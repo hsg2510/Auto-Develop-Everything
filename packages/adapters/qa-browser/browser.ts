@@ -1,9 +1,18 @@
-import type { QaCheck, QaPage, QaStep } from '@ade/contracts';
-import type { QaAccounts, QaBrowserPort, QaStepResult, QaVisit } from '@ade/ports';
+import type {
+    AppData,
+    CheckFault,
+    QaCheck,
+    QaPage,
+    QaStep,
+    SeenElement,
+    SeeQuery,
+} from '@ade/contracts';
+import type { InspectingBrowserPort, QaAccounts, QaStepResult, QaVisit } from '@ade/ports';
 import type { Browser } from 'playwright';
 import { homeOf, tokensOf } from './addresses.js';
 import { holds } from './checks.js';
 import type { Reachable } from './guard.js';
+import { data, see } from './inspection.js';
 import { Placeholders } from './placeholders.js';
 import { capture, read } from './reading.js';
 import { perform } from './steps.js';
@@ -13,6 +22,13 @@ import { VisitSession } from './visit.js';
 // Upper bounds for a page that no longer answers. Ordinary work ends long before.
 const LONGEST_STEP = 90_000;
 const LONGEST_LOOK = 15_000;
+/** Mistakes of whoever asked. The page itself is well. */
+const explained: ReadonlySet<string> = new Set([
+    'invalid-selector',
+    'foreign-address',
+    'data-unavailable',
+    'data-too-large',
+]);
 const failed: QaStepResult = { status: 'failed', reason: 'failed' };
 
 export interface QaBrowserParts {
@@ -22,12 +38,12 @@ export interface QaBrowserParts {
 }
 
 /** Errors carry fixed words only. Those of Playwright would quote the page and its address. */
-export class QaBrowser implements QaBrowserPort {
+export class QaBrowser implements InspectingBrowserPort {
     #visit: VisitSession | undefined;
     #starting: Promise<VisitSession> | undefined;
     constructor(private readonly parts: QaBrowserParts) {}
 
-    async open(visit: QaVisit): Promise<QaStepResult> {
+    async open(visit: QaVisit, fault?: CheckFault): Promise<QaStepResult> {
         await this.close();
         const words = new Placeholders({
             unique: visit.unique,
@@ -35,7 +51,7 @@ export class QaBrowser implements QaBrowserPort {
             tokens: tokensOf(visit.entry),
         });
         const path = words.fill(visit.path, encodeURIComponent);
-        const session = await this.#start(visit, words);
+        const session = await this.#start(visit, words, fault);
         if (path === undefined) return { status: 'failed', reason: 'account-missing' };
         return this.#step(session, () => session.enter(visit, path));
     }
@@ -45,7 +61,21 @@ export class QaBrowser implements QaBrowserPort {
     }
     async read(): Promise<QaPage> {
         const session = this.#current();
-        return this.#look(session, () => read(session));
+        return this.#look(session, async () => {
+            await session.disturbance.touch(session.page);
+            return read(session);
+        });
+    }
+    async see(query: SeeQuery): Promise<readonly SeenElement[]> {
+        const session = this.#current();
+        return this.#look(session, () => see(session, query));
+    }
+    async data(path: string): Promise<AppData> {
+        const session = this.#current();
+        return this.#look(session, () => data(session, path, this.parts.reachable));
+    }
+    get disturbed(): number {
+        return this.#visit?.disturbance.count ?? 0;
     }
     async holds(check: QaCheck): Promise<boolean> {
         const session = this.#current();
@@ -67,10 +97,14 @@ export class QaBrowser implements QaBrowserPort {
         });
     }
 
-    async #start({ entry }: QaVisit, words: Placeholders): Promise<VisitSession> {
+    async #start(
+        { entry }: QaVisit,
+        words: Placeholders,
+        fault: CheckFault | undefined
+    ): Promise<VisitSession> {
         const { reachable, running } = this.parts;
         const start = async () =>
-            VisitSession.start(await running(), { home: homeOf(entry), words, reachable });
+            VisitSession.start(await running(), { home: homeOf(entry), words, reachable, fault });
         // The shared process may end between the two calls. It is started again once.
         const starting = start().catch(start);
         this.#starting = starting;
@@ -98,7 +132,9 @@ export class QaBrowser implements QaBrowserPort {
     async #look<T>(session: VisitSession, work: () => Promise<T>): Promise<T> {
         try {
             return await bounded(work(), LONGEST_LOOK);
-        } catch {
+        } catch (error) {
+            const known = error instanceof Error && explained.has(error.message);
+            if (known) throw error;
             throw new Error(session.closed ? 'browser-closed' : 'page-unavailable');
         }
     }

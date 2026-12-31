@@ -22,9 +22,15 @@ function statement(subject: Criterion | Probe): unknown {
  * matters are left out, because an earlier result stays true when only those change.
  */
 export function subjectDigest(spec: Spec, subject: Criterion | Probe): string {
-    const { route, roles, fields, exclusions, preconditions, codeDigest } = spec;
+    const { codeDigest } = spec;
+    return digestOf([statement(subject), { ...contextOf(spec), codeDigest }]).slice(0, 24);
+}
+/** Digest of what the document says, whatever the code does. */
+export function statementDigest(spec: Spec, subject: Criterion | Probe): string {
+    return digestOf([statement(subject), contextOf(spec)]).slice(0, 24);
+}
+function contextOf({ route, roles, fields, exclusions, preconditions }: Spec): object {
     // Results from before there were exclusions stay valid for a document without any.
     const left = exclusions.length === 0 ? {} : { exclusions };
-    const context = { route, roles, fields, preconditions, codeDigest, ...left };
-    return digestOf([statement(subject), context]).slice(0, 24);
+    return { route, roles, fields, preconditions, ...left };
 }

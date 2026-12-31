@@ -104,6 +104,21 @@
         },
         {
             "path": "packages/adapters/qa-files"
+        },
+        {
+            "path": "packages/application/qa-agent"
+        },
+        {
+            "path": "packages/adapters/qa-agent-files"
+        },
+        {
+            "path": "packages/adapters/qa-sandbox"
+        },
+        {
+            "path": "packages/application/adoption"
+        },
+        {
+            "path": "packages/adapters/runtime"
         }
     ]
 }

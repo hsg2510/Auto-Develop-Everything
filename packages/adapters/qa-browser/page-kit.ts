@@ -1,3 +1,5 @@
+import type { CheckFault } from '@ade/contracts';
+
 /** Text of a page. Marks tell where elements meet and which parts are fully transparent. */
 export interface Passage {
     /** As written in the document, which is also what an outline shows. */
@@ -21,6 +23,19 @@ export interface ControlState {
     readonly fixed: boolean;
     readonly values: readonly string[];
 }
+/** `secret`: whoever reads the state has to hide the value. */
+export interface ElementState {
+    readonly tag: string;
+    readonly type: string | null;
+    readonly text: string;
+    readonly value: string | null;
+    readonly option: string | null;
+    readonly checked: boolean | null;
+    readonly disabled: boolean;
+    readonly attributes: Record<string, string>;
+    readonly secret: boolean;
+}
+export type PageChange = Extract<CheckFault, { kind: 'page' }>['change'];
 export interface Point {
     readonly x: number;
     readonly y: number;
@@ -109,6 +124,37 @@ export class PageKit {
             values: this.#values(el),
         };
     }
+    /** What the document holds for each element that a person can see, in its order. */
+    inspect(nodes: readonly Node[]): ElementState[] {
+        return nodes
+            .filter((node) => node instanceof Element)
+            .filter((el) => this.#visible(el))
+            .map((el) => {
+                const field =
+                    el instanceof HTMLInputElement ||
+                    el instanceof HTMLTextAreaElement ||
+                    el instanceof HTMLSelectElement;
+                return {
+                    tag: el.localName,
+                    type: el.getAttribute('type'),
+                    text: this.text(el)
+                        .raw.replaceAll('\u0001', '')
+                        .replaceAll(/[\s\u0002\u0003]+/gu, ' ')
+                        .trim(),
+                    value: field ? el.value : null,
+                    option: el instanceof HTMLSelectElement ? (this.#values(el)[0] ?? null) : null,
+                    checked: this.#checked(el) ?? null,
+                    disabled: this.state(el).disabled,
+                    attributes: this.#attributes(el),
+                    secret: el.matches('[type=password],[autocomplete*=one-time]'),
+                };
+            });
+    }
+    /** Puts a defect into the page. Returns how many elements are different afterwards. */
+    disturb({ nodes, change }: { nodes: readonly Node[]; change: PageChange }): number {
+        const elements = nodes.filter((node) => node instanceof HTMLElement);
+        return elements.filter((el) => this.#disturb(el, change)).length;
+    }
     /**
      * Texts, values and choices of a part of the page in their order, one below the other. A
      * password is left out. So is whether a control is disabled, which often follows from the
@@ -156,6 +202,42 @@ export class PageKit {
                 !option.matches(':disabled') &&
                 (this.#squash(option.label) === wanted || this.#squash(option.text) === wanted)
         );
+    }
+
+    #disturb(el: HTMLElement, change: PageChange): boolean {
+        if (change.to === 'removed') {
+            // The script of the page may still hold the element, so it stays in the document.
+            const shown = this.#visible(el);
+            el.style.setProperty('display', 'none', 'important');
+            return shown;
+        }
+        if (change.to === 'text') {
+            const differs = el.textContent !== change.text;
+            if (differs) el.textContent = change.text;
+            return differs;
+        }
+        if (change.to === 'disabled') {
+            const before = this.state(el).disabled;
+            el.toggleAttribute('disabled', change.disabled);
+            if (!change.disabled) el.removeAttribute('aria-disabled');
+            return this.state(el).disabled !== before;
+        }
+        if (change.to === 'checked') {
+            const before = this.#checked(el);
+            if (el instanceof HTMLInputElement) el.checked = change.checked;
+            else el.setAttribute('aria-checked', String(change.checked));
+            return this.#checked(el) !== before;
+        }
+        if (!('value' in el) || el.value === change.value) return false;
+        el.value = change.value;
+        return el.value === change.value;
+    }
+    #attributes(el: Element): Record<string, string> {
+        const left = new Set(['value', 'style']);
+        const entries = [...el.attributes]
+            .filter(({ name }) => !left.has(name) && !name.startsWith('on'))
+            .map(({ name, value }) => [name, value]);
+        return Object.fromEntries(entries) as Record<string, string>;
     }
 
     #read(node: Element, out: Passage, faded: boolean): void {

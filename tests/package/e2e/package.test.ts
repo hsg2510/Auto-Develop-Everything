@@ -99,6 +99,106 @@ it('ADE-PACK-02 uses the standalone CLI and SDK from the same consumer', async (
     expect(result).toEqual({ runs: [], gate });
 });
 
+it('ADE-PACK-04 prepares a QA agent of a project from the archive alone', async () => {
+    await using project = await consumer();
+    const { cwd, modules, folder } = project;
+    await connectRuntime(modules);
+    const cli = path.join(folder, 'cli/index.js');
+    const app = path.join(cwd, 'app');
+    await mkdir(path.join(app, 'docs/specs'), { recursive: true });
+    const template = await readFile(path.join(folder, 'spec-template.md'), 'utf8');
+    await writeFile(path.join(app, 'docs/specs/todo.md'), template.replace('draft', 'ready'));
+    await mkdir(path.join(app, 'src/todos'), { recursive: true });
+    await writeFile(path.join(app, 'src/todos/add.ts'), 'export {};\n');
+    const home = path.join(cwd, 'agents');
+    const place = ['--project', app, '--agent-home', home, '--agent-name', 'app'];
+    const setup: unknown = JSON.parse(run(cwd, cli, 'qa', 'setup', ...place));
+    expect(setup).toHaveProperty('coverage.uncovered');
+    const guide = 'references/qa-agent.md';
+    expect(await readFile(path.join(home, 'app/brief/GUIDE.md'), 'utf8')).toBe(
+        await readFile(path.join('.agents/skills/ade-develop', guide), 'utf8')
+    );
+    const files = await readdir(app);
+    expect(files.toSorted()).toEqual(['docs', 'src']);
+    // The check is broken on purpose: only a sandbox that works can tell why.
+    const check = path.join(home, 'app/draft/checks/broken.mjs');
+    await writeFile(check, "import 'node:fs';\nexport default {};\n");
+    const refused = spawnSync(process.execPath, [cli, 'qa', 'validate', ...place], {
+        cwd,
+        encoding: 'utf8',
+    });
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toMatch(
+        process.platform === 'darwin' ? /import refused: node:fs/u : /macOS/u
+    );
+});
+
+it('ADE-PACK-05 brings the launcher and the pinned dependencies of its version', async () => {
+    await using project = await consumer();
+    const { cwd, modules, folder } = project;
+    await connectRuntime(modules);
+    const cli = path.join(folder, 'cli/index.js');
+    const app = path.join(cwd, 'app');
+    await mkdir(app);
+    execFileSync('git', ['init', '-q'], { cwd: app });
+    const names = await readdir(cwd);
+    const archive = path.join(cwd, names.find((name) => name.endsWith('.tgz')) ?? '');
+    const env = { ...process.env, ADE_HOME: path.join(cwd, 'home') };
+    const args = [cli, 'project', 'init', '--no-install', '--archive', archive];
+    execFileSync(process.execPath, args, { cwd: app, env, stdio: 'ignore' });
+    const read = async (file: string) =>
+        JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
+    const about = await read(path.join(folder, 'package.json'));
+    const lock = await read(path.join(app, '.ade/ade.lock.json'));
+    const packages = lock['packages'] as Record<string, Record<string, unknown>>;
+    expect(packages['']).toMatchObject({
+        version: about['version'],
+        dependencies: about['dependencies'],
+    });
+    for (const [name, version] of Object.entries(about['dependencies'] as Record<string, string>))
+        expect(packages['node_modules/' + name]).toMatchObject({
+            version,
+            integrity: expect.stringMatching(/^sha512-/u) as string,
+        });
+    const config = await read(path.join(app, '.ade/config.json'));
+    expect(config).toMatchObject({ ade: { version: about['version'] } });
+    expect(run(cwd, cli, '--version')).toBe(about['version']);
+    const launcher = await readFile(path.join(app, '.ade/ade.mjs'), 'utf8');
+    expect(launcher).toContain(await readFile(path.join(folder, 'runtime/launcher.js'), 'utf8'));
+});
+
+it('ADE-PACK-01 leaves nothing behind that an earlier build has written', async () => {
+    await using project = await temporaryProject();
+    const { cwd } = project;
+    for (const name of ['.agents', '.prettierrc', 'apps/cli/workflow']) {
+        await mkdir(path.dirname(path.join(cwd, name)), { recursive: true });
+        await symlink(path.resolve(name), path.join(cwd, name));
+    }
+    const runtime = 'packages/adapters/runtime';
+    await mkdir(path.join(cwd, runtime, 'dist'), { recursive: true });
+    await symlink(path.resolve(runtime, 'ade.lock.json'), path.join(cwd, runtime, 'ade.lock.json'));
+    const workflow = path.join(cwd, 'apps/cli/dist/workflow');
+    await mkdir(path.join(workflow, 'references'), { recursive: true });
+    for (const name of ['obsolete.md', 'references/obsolete.md'])
+        await writeFile(path.join(workflow, name), 'old');
+    run(cwd, path.resolve('scripts/workflow.ts'));
+    const files = await readdir(workflow, { recursive: true });
+    expect(files).toContain('SKILL.md');
+    expect(files.join(' ')).not.toContain('obsolete');
+});
+
+it('ADE-PACK-06 can only go to the registry of the company', async () => {
+    await using project = await consumer();
+    const packed = await readFile(path.join(project.folder, 'package.json'), 'utf8');
+    const about: unknown = JSON.parse(packed);
+    expect(about).toHaveProperty('publishConfig', {
+        registry: 'https://artifactory.navercorp.com/artifactory/api/npm/npm-local/',
+    });
+    expect(about).not.toHaveProperty('private');
+    const root: unknown = JSON.parse(await readFile('package.json', 'utf8'));
+    expect(root).toHaveProperty('private', true);
+});
+
 it('ADE-PACK-03 keeps the workspace CLI available', () => {
     const help = run('.', 'apps/cli/dist/index.js', '--help');
     expect(help).toContain('explore');

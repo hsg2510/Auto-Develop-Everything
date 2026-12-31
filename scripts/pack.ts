@@ -7,13 +7,16 @@ import root from '../package.json' with { type: 'json' };
 import cli from '../apps/cli/package.json' with { type: 'json' };
 import browser from '../packages/adapters/playwright/package.json' with { type: 'json' };
 import source from '../packages/adapters/source/package.json' with { type: 'json' };
+import lock from '../packages/adapters/runtime/ade.lock.json' with { type: 'json' };
+import registries from './npm-release/registries.json' with { type: 'json' };
 import contracts from '../packages/contracts/package.json' with { type: 'json' };
 
 const manifest = {
     name: root.name,
     version: root.version,
     engines: root.engines,
-    private: true,
+    // Without a registry of its own, `npm publish` would send it to the public one.
+    publishConfig: { registry: registries.publish },
     type: 'module',
     bin: { ade: 'cli/index.js' },
     exports: { '.': { types: './index.d.ts', default: './index.js' } },
@@ -24,6 +27,17 @@ const manifest = {
         zod: contracts.dependencies.zod,
     },
 };
+
+/** The versions that a project installs are those that this repository was tested with. */
+function runtimeLock(): string {
+    const { packages, ...rest } = lock;
+    const pinned = packages[''].dependencies;
+    if (JSON.stringify(pinned) !== JSON.stringify(manifest.dependencies))
+        throw new Error('packages/adapters/runtime/ade.lock.json: other dependencies');
+    const { name, version, dependencies, bin, engines } = manifest;
+    const own = { name, version, dependencies, bin, engines };
+    return JSON.stringify({ ...rest, version, packages: { ...packages, '': own } }, null, 4) + '\n';
+}
 
 const output = path.resolve(process.argv[2] ?? 'dist');
 const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'ade-pack-'));
@@ -90,6 +104,7 @@ function workspaceEntry(folder: string, spec: string): string {
 function assemble(): void {
     copyPair('apps/cli', 'cli', 'index.js');
     fs.cpSync('apps/cli/dist/workflow', path.join(stage, 'cli/workflow'), { recursive: true });
+    fs.writeFileSync(path.join(stage, 'runtime/ade.lock.json'), runtimeLock());
     copyPair('packages/sdk', 'sdk', 'index.js');
     fs.copyFileSync('docs/consumer.md', path.join(stage, 'README.md'));
     fs.copyFileSync(

@@ -9,3 +9,22 @@ export { shorten } from './shorten.js';
 export { BugLog } from './bug-log.js';
 export { pruneLedger, recordResult } from './ledger.js';
 export { evaluateGate } from './gate.js';
+export {
+    cardProblems,
+    emptied,
+    findSubject,
+    manifestProblems,
+    notices,
+    strayViolation,
+    type AgentFiles,
+} from './agent-check.js';
+export {
+    basisOf,
+    coverageOf,
+    freshnessOf,
+    lostCoverage,
+    pathsOf,
+    verdictOf,
+    type Freshness,
+} from './agent-state.js';
+export { draftMove, standingOf, type AgentCopies } from './originals.js';

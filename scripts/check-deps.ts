@@ -34,6 +34,10 @@ const rules: Record<string, string[]> = {
         'zod',
     ],
     qa: ['ports', 'contracts', 'quality'],
+    // Builds and runs the checks that were written for one project.
+    'qa-agent': ['ports', 'contracts', 'quality', 'qa'],
+    // Moves checks between a project, its agent and the version of ADE that it names.
+    adoption: ['ports', 'contracts', 'quality'],
     'playwright-adapter': ['ports', 'contracts', 'playwright', 'zod'],
     // Prompts, answer contracts and isolation that every local model CLI shares.
     'model-cli': ['ports', 'contracts', 'zod'],
@@ -43,6 +47,12 @@ const rules: Record<string, string[]> = {
     'source-analyzer': ['ports', 'contracts', 'typescript'],
     'qa-browser': ['ports', 'contracts', 'playwright', 'zod'],
     'qa-files': ['ports', 'contracts'],
+    // Keeps the agent of a project outside of it.
+    'qa-agent-files': ['ports', 'contracts'],
+    // The only place where generated code runs.
+    'qa-sandbox': ['ports', 'contracts', 'zod'],
+    // Installs versions of ADE and starts what a project has chosen.
+    runtime: ['ports', 'contracts'],
     sqlite: ['contracts', 'ports', 'zod'],
     filesystem: ['contracts', 'ports'],
     reporting: ['contracts', 'ports'],
@@ -63,6 +73,11 @@ const rules: Record<string, string[]> = {
         'qa',
         'qa-browser',
         'qa-files',
+        'qa-agent',
+        'qa-agent-files',
+        'qa-sandbox',
+        'adoption',
+        'runtime',
     ],
     // Built into files that run in a browser. It shares the wording of the reports.
     web: ['contracts', 'reporting', 'react', 'react-dom', 'react-dom/client', 'vite', 'zod'],
@@ -75,6 +90,9 @@ const rules: Record<string, string[]> = {
 function check(condition: boolean, reason: string): asserts condition {
     if (!condition) throw new Error(reason);
 }
+// Copied into projects as the only file. It uses nothing but Node, and loads a version that is not
+// a module of this workspace.
+const standalone = 'packages/adapters/runtime/launcher.ts';
 const roots = new Map<string, string>();
 const files = new Set<string>();
 const graph = new Map<string, string[]>();
@@ -119,6 +137,7 @@ function dependencies(file: string): string[] {
     const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest);
     const names: string[] = [];
     function add(node: ts.Node | undefined): void {
+        if (file === standalone && node && ts.isPropertyAccessExpression(node)) return;
         check(node !== undefined && ts.isStringLiteral(node), file + ' dynamic module');
         names.push(node.text);
     }
@@ -145,6 +164,7 @@ function inspect(file: string): void {
     const edges: string[] = [];
     for (const name of dependencies(file)) {
         const error = file + ' → ' + name;
+        check(file !== standalone || isBuiltin(name), error);
         if (name.startsWith('.')) {
             const source = path.join(path.dirname(file), name).replace(/\.js$/u, '.ts');
             const target = files.has(source) ? source : source + 'x';

@@ -37,9 +37,9 @@ flowchart TD
     end
 
     subgraph quality["QA"]
-        qa["qa"]
+        qa["qa · qa-agent · adoption"]
         qualityDomain["domain/quality"]
-        qaAdapters["adapters<br/>qa-browser · qa-files"]
+        qaAdapters["adapters<br/>qa-browser · qa-files<br/>qa-agent-files · qa-sandbox · runtime"]
     end
 
     models["adapters<br/>claude-cli · codex-cli · model-cli<br/>탐색과 QA가 함께 사용"]
@@ -90,35 +90,40 @@ flowchart TD
 
 이름 앞의 `@ade/`는 생략했습니다. 의존 항목은 각 `package.json`에 선언된 저장소 내부 패키지입니다.
 
-| 폴더                                 | 패키지               | 역할                                              | 직접 의존                                                                |
-| ------------------------------------ | -------------------- | ------------------------------------------------- | ------------------------------------------------------------------------ |
-| `apps/cli`                           | `cli`                | `ade` 명령과 `ade init`                           | bootstrap, server, ports, contracts                                      |
-| `apps/server`                        | `server`             | 이 컴퓨터에서만 접속하는 HTTP API                 | sdk, web, contracts                                                      |
-| `apps/web`                           | `web`                | React 관리 화면                                   | reporting, contracts                                                     |
-| `packages/bootstrap`                 | `bootstrap`          | 포트에 실제 구현체를 연결                         | sdk, use-cases, analysis, qa, 모든 어댑터, reporting, ports, contracts   |
-| `packages/sdk`                       | `sdk`                | 탐색 기능의 공개 API `FeatureMapAgentFacade`      | ports, contracts                                                         |
-| `packages/reporting`                 | `reporting`          | HTML과 JSON 보고서 생성                           | ports, contracts                                                         |
-| `packages/application/use-cases`     | `use-cases`          | 탐색 시작·재개·중지, 요청 응답, 비교, 보고서      | orchestration, exploration, knowledge, insight, source, ports, contracts |
-| `packages/application/orchestration` | `orchestration`      | 다음 작업 선택, Worker 실행, 결과 저장, 복구      | exploration, knowledge, scenarios, source, ports, contracts              |
-| `packages/application/analysis`      | `analysis`           | 모델에 보낼 내용과 모델의 제안 검사               | ports, contracts                                                         |
-| `packages/application/qa`            | `qa`                 | QA 실행, 실패 재현, 완료 판정                     | quality, ports, contracts                                                |
-| `packages/application/ports`         | `ports`              | 브라우저·저장소·모델 등 외부 작업의 인터페이스    | contracts                                                                |
-| `packages/domain/exploration`        | `exploration`        | 실행 상태, 예산, 권한 정책, 탐색 전략             | contracts                                                                |
-| `packages/domain/knowledge`          | `knowledge`          | 기능 지도, 근거, 실행 비교                        | contracts                                                                |
-| `packages/domain/scenarios`          | `scenarios`          | 시나리오, 입력값, 필요한 데이터와 만든 데이터     | contracts                                                                |
-| `packages/domain/insight`            | `insight`            | 기록에서 화면 스타일, 데이터 종류, 최단 경로 계산 | scenarios, contracts                                                     |
-| `packages/domain/source`             | `source`             | 찾은 기능과 프로젝트 코드 연결                    | scenarios, contracts                                                     |
-| `packages/domain/quality`            | `quality`            | QA 계획, 판정, 버그 상태                          | contracts                                                                |
-| `packages/adapters/playwright`       | `playwright-adapter` | 탐색용 Chromium 조작과 로그인 세션                | ports, contracts                                                         |
-| `packages/adapters/sqlite`           | `sqlite`             | 실행 기록과 명령 저장                             | ports, contracts                                                         |
-| `packages/adapters/filesystem`       | `filesystem`         | 근거와 보고서 파일 저장                           | ports, contracts                                                         |
-| `packages/adapters/source`           | `source-analyzer`    | 프로젝트 코드를 실행하지 않고 분석                | ports, contracts                                                         |
-| `packages/adapters/model-cli`        | `model-cli`          | AI에 보낼 질문, 답의 형식 검사, 프로세스 격리     | ports, contracts                                                         |
-| `packages/adapters/claude-cli`       | `claude-cli`         | Claude Code 실행과 토큰 찾기                      | model-cli                                                                |
-| `packages/adapters/codex-cli`        | `codex-cli`          | Codex CLI 실행과 로그인 만료 확인                 | model-cli                                                                |
-| `packages/adapters/qa-browser`       | `qa-browser`         | QA용 Chromium 조작과 검사                         | ports, contracts                                                         |
-| `packages/adapters/qa-files`         | `qa-files`           | 명세·테스트 제목 읽기, 버그와 QA 결과 저장        | ports, contracts                                                         |
-| `packages/contracts`                 | `contracts`          | 실행 중에도 검사하는 데이터 형식                  | 없음                                                                     |
+| 폴더                                 | 패키지               | 역할                                                 | 직접 의존                                                                |
+| ------------------------------------ | -------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------ |
+| `apps/cli`                           | `cli`                | `ade` 명령과 `ade init`                              | bootstrap, server, ports, contracts                                      |
+| `apps/server`                        | `server`             | 이 컴퓨터에서만 접속하는 HTTP API                    | sdk, web, contracts                                                      |
+| `apps/web`                           | `web`                | React 관리 화면                                      | reporting, contracts                                                     |
+| `packages/bootstrap`                 | `bootstrap`          | 포트에 실제 구현체를 연결                            | sdk, use-cases, analysis, qa, 모든 어댑터, reporting, ports, contracts   |
+| `packages/sdk`                       | `sdk`                | 탐색 기능의 공개 API `FeatureMapAgentFacade`         | ports, contracts                                                         |
+| `packages/reporting`                 | `reporting`          | HTML과 JSON 보고서 생성                              | ports, contracts                                                         |
+| `packages/application/use-cases`     | `use-cases`          | 탐색 시작·재개·중지, 요청 응답, 비교, 보고서         | orchestration, exploration, knowledge, insight, source, ports, contracts |
+| `packages/application/orchestration` | `orchestration`      | 다음 작업 선택, Worker 실행, 결과 저장, 복구         | exploration, knowledge, scenarios, source, ports, contracts              |
+| `packages/application/analysis`      | `analysis`           | 모델에 보낼 내용과 모델의 제안 검사                  | ports, contracts                                                         |
+| `packages/application/qa`            | `qa`                 | QA 실행, 실패 재현, 완료 판정                        | quality, ports, contracts                                                |
+| `packages/application/qa-agent`      | `qa-agent`           | 전용 검사의 검증, 등록, 실행                         | ports, contracts, quality, qa                                            |
+| `packages/application/adoption`      | `adoption`           | 프로젝트의 ADE 버전 고정, 검사 원본의 복원과 저장    | ports, contracts, quality                                                |
+| `packages/application/ports`         | `ports`              | 브라우저·저장소·모델 등 외부 작업의 인터페이스       | contracts                                                                |
+| `packages/domain/exploration`        | `exploration`        | 실행 상태, 예산, 권한 정책, 탐색 전략                | contracts                                                                |
+| `packages/domain/knowledge`          | `knowledge`          | 기능 지도, 근거, 실행 비교                           | contracts                                                                |
+| `packages/domain/scenarios`          | `scenarios`          | 시나리오, 입력값, 필요한 데이터와 만든 데이터        | contracts                                                                |
+| `packages/domain/insight`            | `insight`            | 기록에서 화면 스타일, 데이터 종류, 최단 경로 계산    | scenarios, contracts                                                     |
+| `packages/domain/source`             | `source`             | 찾은 기능과 프로젝트 코드 연결                       | scenarios, contracts                                                     |
+| `packages/domain/quality`            | `quality`            | QA 계획, 판정, 버그 상태                             | contracts                                                                |
+| `packages/adapters/playwright`       | `playwright-adapter` | 탐색용 Chromium 조작과 로그인 세션                   | ports, contracts                                                         |
+| `packages/adapters/sqlite`           | `sqlite`             | 실행 기록과 명령 저장                                | ports, contracts                                                         |
+| `packages/adapters/filesystem`       | `filesystem`         | 근거와 보고서 파일 저장                              | ports, contracts                                                         |
+| `packages/adapters/source`           | `source-analyzer`    | 프로젝트 코드를 실행하지 않고 분석                   | ports, contracts                                                         |
+| `packages/adapters/model-cli`        | `model-cli`          | AI에 보낼 질문, 답의 형식 검사, 프로세스 격리        | ports, contracts                                                         |
+| `packages/adapters/claude-cli`       | `claude-cli`         | Claude Code 실행과 토큰 찾기                         | model-cli                                                                |
+| `packages/adapters/codex-cli`        | `codex-cli`          | Codex CLI 실행과 로그인 만료 확인                    | model-cli                                                                |
+| `packages/adapters/qa-browser`       | `qa-browser`         | QA용 Chromium 조작과 검사                            | ports, contracts                                                         |
+| `packages/adapters/qa-files`         | `qa-files`           | 명세·테스트 제목 읽기, 버그와 QA 결과 저장           | ports, contracts                                                         |
+| `packages/adapters/qa-agent-files`   | `qa-agent-files`     | 전용 검사의 폴더와 프로젝트의 `.ade` 읽기와 쓰기     | ports, contracts                                                         |
+| `packages/adapters/qa-sandbox`       | `qa-sandbox`         | 생성된 검사 코드를 격리해 실행                       | ports, contracts                                                         |
+| `packages/adapters/runtime`          | `runtime`            | 버전별 ADE 설치, 프로젝트에 복사하는 실행기, 앱 기동 | ports, contracts                                                         |
+| `packages/contracts`                 | `contracts`          | 실행 중에도 검사하는 데이터 형식                     | 없음                                                                     |
 
 `benchmarks/`에는 평가용 서비스와 채점기가 있습니다. 제품 코드는 이 폴더를 사용하지 않습니다.
 
@@ -171,7 +176,7 @@ flowchart LR
 
 ## 데이터가 저장되는 곳
 
-`.ade`는 기본 저장 폴더입니다.
+`.ade`는 기본 저장 폴더입니다. `.ade/config.json`으로 버전을 고정한 프로젝트에서는 `~/.ade/projects/<키>/data/`가 이 폴더를 대신하고, 프로젝트의 `.ade`에는 Git으로 공유하는 파일만 둡니다. 자세한 위치는 [사용 문서](consumer.md#저장-위치와-환경-변수)에 있습니다.
 
 | 위치                        | 내용                                             | 쓰는 곳              |
 | --------------------------- | ------------------------------------------------ | -------------------- |
@@ -184,4 +189,4 @@ flowchart LR
 
 ## 배포 파일
 
-저장소 안에서는 `@ade/*` 이름의 패키지로 나뉘지만, `pnpm pack:ade`는 필요한 코드를 `auto-develop-everything` 패키지 하나로 묶습니다. 다른 프로젝트에서는 이 이름으로 `createAgent`와 `createQaAgent`를 가져옵니다. 설치 방법은 [다른 프로젝트에서 ADE 사용하기](consumer.md)에 있습니다.
+저장소 안에서는 `@ade/*` 이름의 패키지로 나뉘지만, `pnpm pack:ade`는 필요한 코드를 `auto-develop-everything` 패키지 하나로 묶습니다. 사내 npm registry에는 이 패키지만 게시하며 절차는 [게시 명세](specs/npm-release.md)에 있습니다. 다른 프로젝트에서는 이 이름으로 `createAgent`와 `createQaAgent`를 가져옵니다. 설치 방법은 [다른 프로젝트에서 ADE 사용하기](consumer.md)에 있습니다.

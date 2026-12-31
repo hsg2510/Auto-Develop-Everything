@@ -8,6 +8,9 @@ importers:
 
   .:
     devDependencies:
+      '@ade/adoption':
+        specifier: workspace:*
+        version: link:packages/application/adoption
       '@ade/bootstrap':
         specifier: workspace:*
         version: link:packages/bootstrap
@@ -38,18 +41,30 @@ importers:
       '@ade/qa':
         specifier: workspace:*
         version: link:packages/application/qa
+      '@ade/qa-agent':
+        specifier: workspace:*
+        version: link:packages/application/qa-agent
+      '@ade/qa-agent-files':
+        specifier: workspace:*
+        version: link:packages/adapters/qa-agent-files
       '@ade/qa-browser':
         specifier: workspace:*
         version: link:packages/adapters/qa-browser
       '@ade/qa-files':
         specifier: workspace:*
         version: link:packages/adapters/qa-files
+      '@ade/qa-sandbox':
+        specifier: workspace:*
+        version: link:packages/adapters/qa-sandbox
       '@ade/quality':
         specifier: workspace:*
         version: link:packages/domain/quality
       '@ade/reporting':
         specifier: workspace:*
         version: link:packages/reporting
+      '@ade/runtime':
+        specifier: workspace:*
+        version: link:packages/adapters/runtime
       '@ade/sdk':
         specifier: workspace:*
         version: link:packages/sdk
@@ -244,6 +259,15 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
 
+  packages/adapters/qa-agent-files:
+    dependencies:
+      '@ade/contracts':
+        specifier: workspace:*
+        version: link:../../contracts
+      '@ade/ports':
+        specifier: workspace:*
+        version: link:../../application/ports
+
   packages/adapters/qa-browser:
     dependencies:
       '@ade/contracts':
@@ -260,6 +284,27 @@ importers:
         version: 4.6.7
 
   packages/adapters/qa-files:
+    dependencies:
+      '@ade/contracts':
+        specifier: workspace:*
+        version: link:../../contracts
+      '@ade/ports':
+        specifier: workspace:*
+        version: link:../../application/ports
+
+  packages/adapters/qa-sandbox:
+    dependencies:
+      '@ade/contracts':
+        specifier: workspace:*
+        version: link:../../contracts
+      '@ade/ports':
+        specifier: workspace:*
+        version: link:../../application/ports
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+
+  packages/adapters/runtime:
     dependencies:
       '@ade/contracts':
         specifier: workspace:*
@@ -288,6 +333,18 @@ importers:
       '@ade/ports':
         specifier: workspace:*
         version: link:../../application/ports
+
+  packages/application/adoption:
+    dependencies:
+      '@ade/contracts':
+        specifier: workspace:*
+        version: link:../../contracts
+      '@ade/ports':
+        specifier: workspace:*
+        version: link:../ports
+      '@ade/quality':
+        specifier: workspace:*
+        version: link:../../domain/quality
 
   packages/application/analysis:
     dependencies:
@@ -343,6 +400,21 @@ importers:
         specifier: workspace:*
         version: link:../../domain/quality
 
+  packages/application/qa-agent:
+    dependencies:
+      '@ade/contracts':
+        specifier: workspace:*
+        version: link:../../contracts
+      '@ade/ports':
+        specifier: workspace:*
+        version: link:../ports
+      '@ade/qa':
+        specifier: workspace:*
+        version: link:../qa
+      '@ade/quality':
+        specifier: workspace:*
+        version: link:../../domain/quality
+
   packages/application/use-cases:
     dependencies:
       '@ade/contracts':
@@ -372,6 +444,9 @@ importers:
 
   packages/bootstrap:
     dependencies:
+      '@ade/adoption':
+        specifier: workspace:*
+        version: link:../application/adoption
       '@ade/analysis':
         specifier: workspace:*
         version: link:../application/analysis
@@ -396,15 +471,27 @@ importers:
       '@ade/qa':
         specifier: workspace:*
         version: link:../application/qa
+      '@ade/qa-agent':
+        specifier: workspace:*
+        version: link:../application/qa-agent
+      '@ade/qa-agent-files':
+        specifier: workspace:*
+        version: link:../adapters/qa-agent-files
       '@ade/qa-browser':
         specifier: workspace:*
         version: link:../adapters/qa-browser
       '@ade/qa-files':
         specifier: workspace:*
         version: link:../adapters/qa-files
+      '@ade/qa-sandbox':
+        specifier: workspace:*
+        version: link:../adapters/qa-sandbox
       '@ade/reporting':
         specifier: workspace:*
         version: link:../reporting
+      '@ade/runtime':
+        specifier: workspace:*
+        version: link:../adapters/runtime
       '@ade/sdk':
         specifier: workspace:*
         version: link:../sdk

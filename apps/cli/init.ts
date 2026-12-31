@@ -19,10 +19,15 @@ const resources = [
     'references/spec-format.md',
     'references/quality-review.md',
     'references/qa.md',
+    'references/qa-agent.md',
 ];
 
-// Only exact matches from the 0.4.0 archive or the later 0e62fd4 checkout are safe to replace.
+// Only exact matches from released archives or the 0e62fd4 checkout are safe to replace.
 const previous = new Map([
+    [
+        'references/qa-agent.md',
+        ['8af43abc0cb6fd98f43861a9abf040e785e93cdd393e2b29bc517f8b9c437956'],
+    ],
     ['SKILL.md', ['a95a6e8d501750cb093b35ab90809fa921f3e4752d2f02c9661eeb49f1839b3a']],
     [
         'references/quality-review.md',
@@ -33,6 +38,7 @@ const previous = new Map([
         [
             '2679868986b1c2d87f71c46f9baf540b6fe0a4760ea898205e2fb80770fccb34',
             '922dcff5f60b290cddb7ce99dc50c2074ea512746cf0c4542c2b303a0f11d503',
+            '09d5dfb1f8fb4aa16eb3a66f70741f2185c5ca1d7712b3ab3004a4f35e8cc930',
         ],
     ],
 ]);

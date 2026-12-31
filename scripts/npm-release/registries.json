@@ -1,0 +1,4 @@
+{
+    "publish": "https://artifactory.navercorp.com/artifactory/api/npm/npm-local/",
+    "install": "https://artifactory.navercorp.com/artifactory/api/npm/npm-naver/"
+}

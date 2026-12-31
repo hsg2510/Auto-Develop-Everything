@@ -10,3 +10,4 @@ worktrees/
 test-results/
 playwright-report/
 coverage/
+artifacts/

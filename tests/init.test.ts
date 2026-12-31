@@ -32,6 +32,8 @@ it('ADE-INIT-21 installs a complete IOD workflow and its references for each age
         expect(body).toContain('ade code-map');
         expect(await read('assets/design-template.md')).toContain('GoF');
         expect(await read('references/gof.md')).toContain('Strategy');
+        expect(await read('references/qa.md')).toContain('(qa-agent.md)');
+        expect(await read('references/qa-agent.md')).toContain('ade qa validate');
     }
     expect(env.init()).toMatchObject({ created: [], updated: [] });
 });
@@ -85,10 +87,15 @@ it('ADE-INIT-22 upgrades released files and both guide blocks only after validat
     expect(env.init()).toMatchObject({ created: [], updated: [] });
 });
 
-it('ADE-INIT-22 recognizes the QA guide shipped in the original 0.4.0 archive', async () => {
+it.each([
+    ['qa', '0.4.0'],
+    ['qa', '0.5.0'],
+    ['qa-agent', '0.6.0'],
+])('ADE-INIT-22 recognizes the guide %s of %s', async (name, version) => {
     await using env = await project();
-    const guide = 'references/qa.md';
-    const original = await readFile('tests/support/init/qa-0.4.0.txt', 'utf8');
+    const guide = `references/${name}.md`;
+    const original = await readFile(`tests/support/init/${name}-${version}.txt`, 'utf8');
+    env.init();
     for (const [, folder] of agents) {
         const target = path.join(env.cwd, folder, guide);
         await mkdir(path.dirname(target), { recursive: true });

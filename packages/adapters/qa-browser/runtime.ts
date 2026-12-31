@@ -1,5 +1,5 @@
 import { chromium, type Browser } from 'playwright';
-import type { QaAccounts, QaBrowserPort } from '@ade/ports';
+import type { InspectingBrowserPort, QaAccounts } from '@ade/ports';
 import { QaBrowser } from './browser.js';
 
 export interface QaBrowserOptions {
@@ -14,7 +14,7 @@ export class QaBrowserRuntime {
     #closed = false;
     constructor(private readonly options: QaBrowserOptions) {}
 
-    browser(): QaBrowserPort {
+    browser(): InspectingBrowserPort {
         const { accounts, reachable } = this.options;
         return new QaBrowser({ accounts, reachable, running: () => this.#running() });
     }

@@ -40,7 +40,7 @@ export async function approvedRoot(folder: string): Promise<string> {
     if (root === path.parse(root).root) throw new Error('Source folder is too broad');
     return root;
 }
-async function walk(root: string, folder = ''): Promise<readonly string[]> {
+export async function walk(root: string, folder = ''): Promise<readonly string[]> {
     const found: string[] = [];
     const entries = await readdir(path.join(root, folder), { withFileTypes: true });
     for (const entry of entries) {
@@ -52,7 +52,7 @@ async function walk(root: string, folder = ''): Promise<readonly string[]> {
     return found;
 }
 /** Reads a regular file inside of the root. Links are not followed, not even on the way there. */
-async function read(root: string, file: string): Promise<Uint8Array | undefined> {
+export async function read(root: string, file: string): Promise<Uint8Array | undefined> {
     const full = path.join(root, file);
     try {
         if (path.relative(root, full).startsWith('..')) return undefined;

@@ -19,6 +19,8 @@ import { initialize } from './init.js';
 import { InitError } from './init-files.js';
 import { providerOption, type ProviderOptions } from './provider.js';
 import { addCodeMap } from './code-map.js';
+import { dataDirOf } from './place.js';
+import { addProjectCommands } from './project.js';
 import { addQaCommands } from './qa.js';
 
 type Agent = ReturnType<typeof createAgent>;
@@ -60,7 +62,7 @@ function show(summary: RunSummary): void {
 }
 const cli = new Command()
     .name('ade')
-    .version('0.5.0')
+    .version('0.8.0')
     .description('Discover and document a web service');
 cli.option('--data-dir <path>', 'directory for SQLite and reports', '.ade').option(
     '--progress',
@@ -71,9 +73,9 @@ async function run(
     work: (client: Agent, signal: AbortSignal) => Promise<void> | void,
     provider?: Provider
 ) {
-    const options = cli.opts<{ dataDir: string; progress?: boolean }>();
+    const options = cli.opts<{ progress?: boolean }>();
     const client = createAgent({
-        root: options.dataDir,
+        root: dataDirOf(cli),
         ...(provider === undefined ? {} : { provider }),
         observers: options.progress === true ? [new ProgressObserver()] : [],
     });
@@ -320,8 +322,12 @@ cli.command('init')
     .option('--skip-browser', 'install packages without downloading Chromium')
     .action((options: { skipInstall?: boolean; skipBrowser?: boolean }) => {
         print(initialize(options));
+        log(
+            'ade: 이 프로젝트에 맞는 QA 검사를 만들려면 ade qa setup을 실행하세요. 검사는 프로젝트 밖에 만듭니다.'
+        );
     });
 addQaCommands(cli);
+addProjectCommands(cli);
 addCodeMap(cli);
 try {
     await cli.parseAsync();

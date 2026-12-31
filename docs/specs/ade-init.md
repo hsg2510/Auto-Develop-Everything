@@ -24,7 +24,7 @@ code: [apps/cli, scripts/workflow.ts, scripts/pack.ts, vitest.config.ts]
 
 - 검증: e2e
 - 조작: 공백이 있는 프로젝트 경로에서 배포판의 `ade init`을 실행한다.
-- 기대: `.agents/skills/ade-develop`와 `.claude/skills/ade-develop`에 SKILL.md, 예시 지도, 명세 작성법, 품질 검토, QA 지침과 명세 템플릿이 생긴다.
+- 기대: `.agents/skills/ade-develop`와 `.claude/skills/ade-develop`에 SKILL.md, 예시 지도, 명세 작성법, 품질 검토, QA 지침, 전용 QA agent 작성법과 명세 템플릿이 생긴다.
 - 기대: AGENTS.md와 CLAUDE.md가 각각 해당 스킬을 가리키며 docs/specs/\_template.md가 생긴다.
 - 기대: `ade qa check`의 명세 수는 0이다.
 

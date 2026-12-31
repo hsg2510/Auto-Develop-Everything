@@ -34,6 +34,16 @@ import { NetworkTargetGuard } from './target.js';
 
 export { DEFAULT_PROVIDER } from './providers.js';
 export { createQaAgent, type QaAgent, type QaAgentOptions } from './qa.js';
+export { createQaWorkshop, type QaWorkshop, type QaWorkshopOptions } from './qa-agent.js';
+
+export {
+    createProjectDesk,
+    launcherTrouble,
+    managesProjects,
+    projectData,
+    type ProjectDesk,
+    type ProjectStatus,
+} from './project.js';
 
 // The compiler that reads a project is loaded only for a run that names one.
 const analyzer: SourceAnalyzer = {

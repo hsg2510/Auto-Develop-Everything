@@ -3,9 +3,12 @@ import type { Browser, BrowserContext, Page } from 'playwright';
 import type { QaStepResult, QaVisit } from '@ade/ports';
 import { owns, publicPath, showsAddress, type Home } from './addresses.js';
 import { Alerts } from './alerts.js';
+import type { CheckFault } from '@ade/contracts';
+import { Disturbance } from './fault.js';
 import { VisitGuard, type Reachable } from './guard.js';
 import { Memory } from './memory.js';
 import { pageKitScript } from './page-kit.js';
+import { Permits } from './permits.js';
 import type { Placeholders } from './placeholders.js';
 import { SignalLog } from './signals.js';
 import { bounded, settle } from './timing.js';
@@ -27,6 +30,8 @@ export interface VisitSettings {
     readonly home: Home;
     readonly words: Placeholders;
     readonly reachable: Reachable | undefined;
+    /** Only a check that has to prove itself carries one. */
+    readonly fault?: CheckFault | undefined;
 }
 async function isolated(browser: Browser, { origin, local }: Home): Promise<BrowserContext> {
     const context = await browser.newContext({
@@ -51,6 +56,8 @@ export class VisitSession {
     readonly signals: SignalLog;
     readonly guard: VisitGuard;
     readonly memory = new Memory();
+    readonly permits: Permits;
+    readonly disturbance: Disturbance;
     #screen: keyof typeof screens = 'desktop';
     #shown: Page | undefined;
     #last: string;
@@ -65,7 +72,15 @@ export class VisitSession {
         const { home, words, reachable } = settings;
         const hide = (text: string) => words.hide(text);
         this.signals = new SignalLog(hide);
-        this.guard = new VisitGuard(home, this.signals, hide, reachable);
+        this.permits = new Permits(home);
+        this.disturbance = new Disturbance(settings.fault, home);
+        this.guard = new VisitGuard({
+            home,
+            hide,
+            reachable,
+            signals: this.signals,
+            disturbance: this.disturbance,
+        });
         this.#last = home.origin;
     }
     static async start(browser: Browser, settings: VisitSettings): Promise<VisitSession> {
@@ -74,6 +89,9 @@ export class VisitSession {
             const visit = new VisitSession(context, settings);
             visit.alerts.listen(context);
             await visit.guard.install(context);
+            context.on('request', (request) => {
+                visit.permits.learn(request);
+            });
             await context.newPage();
             return visit;
         } catch (error) {
@@ -83,6 +101,9 @@ export class VisitSession {
     }
     get closed(): boolean {
         return this.#closed;
+    }
+    get home(): Home {
+        return this.settings.home;
     }
     get words(): Placeholders {
         return this.settings.words;

@@ -10,6 +10,7 @@
 - 구현 전에 스킬의 규모별 설계 기준을 적용한다. 전체·변경 설계는 `docs/designs/`에 기록하고 GoF 패턴 선택 근거와 구현 진입 조건을 확인한다.
 - 테스트 제목에 증명하는 인수 조건이나 버그의 ID를 적는다.
 - `docs/qa/`는 `ade qa`가 관리한다. 상태를 손으로 바꾸지 않는다.
+- 사내 npm registry에 게시할 때는 [npm-release skill](.agents/skills/npm-release/SKILL.md)을 따른다. `npm publish`를 직접 실행하지 않는다. 사람이 그 버전의 게시를 승인하기 전에는 `--publish`를 쓰지 않는다.
 
 ## 모듈과 상태의 소유권
 
@@ -18,6 +19,7 @@
 
 - 다른 패키지는 공개 진입점으로만 사용한다. 순환 참조와 내부 경로 import를 피한다.
 - Domain이 상태 변경과 불변식을 소유한다. 예를 들어 실행 예산은 `ExplorationRun.reserve()`가 검사하고 변경한다. CLI나 HTTP 핸들러가 잔여량을 직접 수정하지 않는다.
+- `packages/adapters/runtime/launcher.ts`는 다른 프로젝트에 파일 하나로 복사된다. Node 내장 모듈만 가져오고 ADE의 다른 모듈을 쓰지 않는다. `pnpm check:deps`가 검사한다.
 - Application이 유스케이스와 외부 작업에 필요한 포트를 정의한다. Playwright, Claude·Codex CLI, SQLite 구현은 어댑터에 두고 `bootstrap`에서 주입한다. Domain은 외부 SDK나 시스템 시계에 직접 의존하지 않는다.
 - 공개 API에는 필요한 결과만 반환한다. 변경 가능한 내부 컬렉션이나 Playwright의 `Page`를 노출하지 않는다. [설계 22장](docs/architecture.html#ch22)
 

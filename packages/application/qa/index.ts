@@ -1,2 +1,4 @@
 export { CheckQaHandler, checkedMap } from './check.js';
-export { RunQaHandler, type QaDependencies } from './run.js';
+export { inParallel } from './parallel.js';
+export { admit, RunQaHandler, type QaDependencies } from './run.js';
+export { uniqueToken } from './token.js';

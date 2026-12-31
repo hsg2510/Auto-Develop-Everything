@@ -10,6 +10,39 @@ HTTP(S) 주소 하나로 Chromium을 열고 화면의 컨트롤을 찾아 기능
 
 프로젝트 폴더를 알려 주면 코드도 읽어, 찾은 기능이 코드의 어디에 있고 코드와 어떻게 다른지 함께 보여 줍니다. 폴더를 주지 않으면 지금까지와 똑같이 브라우저만 사용합니다.
 
+## 다른 프로젝트에 설치하기
+
+팀에서는 사내 npm registry의 버전을 Git에 고정해 씁니다. 처음 한 사람이 도입하고 커밋합니다.
+
+```sh
+R=https://artifactory.navercorp.com/artifactory/api/npm/npm-naver/
+VERSION=0.8.0                         # 게시된 정확한 버전
+npm exec --yes --registry="$R" --package="auto-develop-everything@$VERSION" -- \
+    ade project init --project . --registry-version "$VERSION"
+git add .ade && git commit -m "ADE 버전 고정"
+```
+
+새 컴퓨터에서는 clone한 뒤 바로 실행합니다. 첫 실행이 고정한 버전을 사내 registry에서 설치하므로 `.tgz`를 따로 받지 않습니다.
+
+```sh
+node .ade/ade.mjs --version
+node .ade/ade.mjs project browser                # Chromium 설치. 컴퓨터마다 한 번
+node .ade/ade.mjs project qa <폐기용 앱의 주소>  # QA 검사 등록과 실행
+```
+
+이 방법은 `.ade` 폴더에 버전 정보와 실행기, 전용 검사의 원본만 둡니다. 버전 올리기와 결과 위치는 [외부 프로젝트 사용법](docs/consumer.md)에 있습니다.
+
+다른 방법도 있습니다.
+
+- **직접 설치** — `npm install --save-dev`로 설치하고 `npx ade init`을 실행하면 Codex와 Claude Code의 개발 절차와 스킬, JavaScript·TypeScript 프로젝트의 Vitest와 Playwright, TypeScript 품질 설정까지 넣습니다. 기존 설정과 스크립트는 유지합니다. [직접 설치하기](docs/consumer.md#직접-설치하기-선택)를 참고하세요.
+- **배포 파일** — 게시하지 않은 버전은 이 저장소에서 `pnpm pack:ade`로 만든 `dist/auto-develop-everything-0.8.0.tgz`를 복사해 씁니다.
+
+설치한 프로젝트의 코드에서 ADE를 불러올 때는 패키지 이름으로 `auto-develop-everything`을 씁니다. 아래 [Library API](#library-api) 예제는 이 저장소 안에서 쓰는 이름인 `@ade/bootstrap`으로 되어 있으니, `import` 줄의 이름만 바꾸세요.
+
+### 새 버전 게시하기
+
+`pnpm release:npm:prepare`로 후보를 만들고 `pnpm release:npm:publish`로 확인합니다. 두 번째 명령은 기본으로 dry-run만 하며, 사람이 승인한 버전을 `--publish --approve <버전>`으로 지정해야 게시합니다. 순서와 로그인 방법은 [npm-release 스킬](.agents/skills/npm-release/SKILL.md)에 있습니다. 공개 npm에는 올리지 않습니다.
+
 ## 개발 절차와 코드 지도
 
 1. 예시 지도로 동작을 정하고 `docs/specs/`에 인수 조건을 작성합니다.
@@ -24,15 +57,7 @@ HTTP(S) 주소 하나로 Chromium을 열고 화면의 컨트롤을 찾아 기능
 
 AI 공급자는 `--provider claude` 또는 `--provider codex`, 환경 변수 `ADE_AI_PROVIDER`, 기본값 Claude 순으로 정합니다. 실패하더라도 다른 공급자로 바꾸지 않습니다. AI QA 중단이나 누락이 있으면 보고서와 실패 종료 코드를 확인하세요.
 
-기존 프로젝트에서도 새 패키지를 설치하고 `npx ade init`을 실행합니다. 수정하지 않은 0.4.0 배포 스킬은 자동 갱신됩니다. 사용자 수정본과 충돌하면 파일을 비교한 후 합쳐야 합니다.
-
-## 다른 프로젝트에 설치하기
-
-아래 설치 절차로 저장소 의존성을 준비한 뒤 루트에서 `pnpm pack:ade`를 실행합니다. 생성된 `dist/auto-develop-everything-0.5.0.tgz` 하나를 대상 프로젝트로 복사하면 CLI와 관리 화면, 탐색·QA SDK를 함께 쓸 수 있습니다. 공개 레지스트리에는 올리지 않습니다.
-
-대상 프로젝트에서 설치 후 `npx ade init`을 한 번 실행하면 Codex와 Claude Code에 개발 절차와 스킬이 설치됩니다. JavaScript·TypeScript 프로젝트에는 Vitest와 Playwright, Chromium을 준비합니다. `npm run test:unit`과 `npm run test:e2e`로 각각 실행합니다. TypeScript 프로젝트에는 타입 검사, ESLint, Prettier 설정과 개발 의존성도 추가합니다. 기존 설정과 스크립트는 유지합니다. Chromium 설치만 미루려면 `--skip-browser`, 모든 설치를 미루려면 `npx ade init --skip-install`을 사용하세요.
-
-[외부 프로젝트 설치 및 사용법](docs/consumer.md)에 npm 설치, Chromium 준비, 기능 명세 연결과 SDK 예제가 있습니다. 설치한 프로젝트의 코드에서 ADE를 불러올 때는 패키지 이름으로 `auto-develop-everything`을 씁니다. 아래 [Library API](#library-api) 예제는 이 저장소 안에서 쓰는 이름인 `@ade/bootstrap`으로 되어 있으니, `import` 줄의 이름만 바꾸세요.
+기존 프로젝트에서도 새 패키지를 설치하고 `npx ade init`을 실행합니다. 수정하지 않은 0.4.0, 0.5.0, 0.6.0 배포 스킬은 자동 갱신됩니다. 사용자 수정본과 충돌하면 파일을 비교한 후 합쳐야 합니다.
 
 ## 설치와 첫 실행
 
@@ -109,10 +134,10 @@ claude auth login
 claude auth status
 ```
 
-대상 프로젝트의 루트에 [배포 파일](#다른-프로젝트에-설치하기)을 복사한 뒤 ADE를 설치하고 Claude Code를 엽니다.
+개발 절차까지 넣으려면 대상 프로젝트의 루트에서 ADE를 [직접 설치](docs/consumer.md#직접-설치하기-선택)하고 Claude Code를 엽니다. 게시하지 않은 버전은 패키지 이름 대신 `.tgz` 경로를 적습니다.
 
 ```sh
-npm install --save-dev ./auto-develop-everything-0.5.0.tgz
+npm install --save-dev --save-exact --registry=https://artifactory.navercorp.com/artifactory/api/npm/npm-naver/ auto-develop-everything@0.8.0
 npx ade init
 claude
 ```
@@ -389,7 +414,11 @@ ade qa run http://127.0.0.1:3000 --only BUG-3F9A1C2E
 - AI는 조작과 판단을 제안만 합니다. 조건이 맞는지는 코드가 화면에서 확인하고, 새 브라우저에서 같은 실패가 되풀이될 때만 버그로 기록합니다.
 - 로그인이 필요하면 `ADE_LOGIN_ID_<역할>`과 `ADE_LOGIN_SECRET_<역할>` 환경 변수로 시험용 계정을 넘깁니다.
 
-버그 보고서와 확인 기록은 프로젝트의 `docs/qa/`에, 실행 보고서와 캡처는 데이터 폴더의 `qa/<실행 ID>/`에 저장합니다. `ade qa check`는 할 일이 남아 있으면 종료 코드 1로 끝나므로 자동화의 완료 조건으로 쓸 수 있습니다. 명세의 모호한 표현은 `warnings`로 알리며 종료 코드를 바꾸지 않습니다. 개발 agent가 따르는 전체 절차는 [ade-develop skill](.agents/skills/ade-develop/SKILL.md)에 있습니다.
+버그 보고서와 확인 기록은 프로젝트의 `docs/qa/`에, 실행 보고서와 캡처는 데이터 폴더의 `qa/<실행 ID>/`에 저장합니다. `ade qa check`는 할 일이 남아 있으면 종료 코드 1로 끝나므로 자동화의 완료 조건으로 쓸 수 있습니다. 명세의 모호한 표현은 `warnings`로 알리며 종료 코드를 바꾸지 않습니다.
+
+프로젝트마다 전용 검사 코드를 만들어 관리하려면 `ade qa setup`으로 시작합니다. AI가 그 프로젝트의 명세, 코드, 위험, 기존 테스트를 읽고 검사를 작성하며, 등록한 뒤에는 `ade qa run <주소> --agent`로 AI 없이 실행합니다. 검사 코드와 기록은 프로젝트 밖에 둡니다. 전체 순서는 [사용 문서](docs/consumer.md#프로젝트-전용-qa-agent)에 있습니다.
+
+개발 agent가 따르는 전체 절차는 [ade-develop skill](.agents/skills/ade-develop/SKILL.md)에 있습니다.
 
 테스트 파일은 JavaScript와 TypeScript의 `test`, `it` 제목만 읽습니다. Playwright나 Cypress를 가져오는 파일과 `e2e` 폴더의 파일은 e2e 테스트로, 나머지는 단위 테스트로 셉니다. 테스트를 실행하지는 않으므로 QA 전에 테스트가 통과하는지 먼저 확인하세요.
 
@@ -472,22 +501,23 @@ const next = await agent.resume({ runId: run.runId });
 
 ## 코드와 검증
 
-| 경로                                                               | 구현 및 테스트                                                           |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------ |
-| `packages/contracts`, `packages/application/ports`                 | 런타임 스키마, DTO, 브라우저·저장·분석 계약                              |
-| `packages/domain/{knowledge,exploration,scenarios,insight,source}` | 기능 그래프, 정책, 예산, 시나리오, 심층 분석, 소스 연결과 단위 테스트    |
-| `packages/application/{orchestration,use-cases,analysis}`          | 상태 지문, 작업 큐, Command 실행, 실행 원장, 모델 검증                   |
-| `packages/adapters/{playwright,sqlite,filesystem}`                 | 실제 외부 연동 및 인접 계약·통합 테스트                                  |
-| `packages/adapters/{model-cli,claude-cli,codex-cli}`               | AI에 묻는 방법과 격리, Claude Code와 Codex CLI 실행                      |
-| `packages/adapters/source`                                         | 프로젝트 코드를 실행하지 않고 읽는 분석기                                |
-| `packages/domain/quality`, `packages/application/qa`               | QA 계획·판정·버그 상태 규칙과 확인·재현 절차                             |
-| `packages/adapters/{qa-browser,qa-files}`                          | QA용 브라우저, 명세·테스트 제목·버그 보고서 읽기와 쓰기                  |
-| `packages/reporting`                                               | 오프라인 HTML, JSON, 트리와 그래프                                       |
-| `packages/sdk`, `packages/bootstrap`, `apps/cli`                   | 공개 API, 의존성 주입, Commander 진입점                                  |
-| `apps/server`, `apps/web`                                          | 이 컴퓨터 전용 HTTP API와 React 관리 화면                                |
-| `benchmarks/fixture-web`, `benchmarks/evaluator`                   | 독립 서비스 네 개와 평가 프로세스 전용 정답·채점기                       |
-| `tests/*.test.ts`                                                  | SDK 통합, 실제 SQLite 위의 복구·개입·병렬·비교·서버·소스 시나리오        |
-| `tests/e2e`, `tests/benchmark`                                     | 실제 CLI와 Chromium, 관리 화면, 강제 종료, 포털·심층 분석·소스 분석 채점 |
+| 경로                                                                     | 구현 및 테스트                                                           |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| `packages/contracts`, `packages/application/ports`                       | 런타임 스키마, DTO, 브라우저·저장·분석 계약                              |
+| `packages/domain/{knowledge,exploration,scenarios,insight,source}`       | 기능 그래프, 정책, 예산, 시나리오, 심층 분석, 소스 연결과 단위 테스트    |
+| `packages/application/{orchestration,use-cases,analysis}`                | 상태 지문, 작업 큐, Command 실행, 실행 원장, 모델 검증                   |
+| `packages/adapters/{playwright,sqlite,filesystem}`                       | 실제 외부 연동 및 인접 계약·통합 테스트                                  |
+| `packages/adapters/{model-cli,claude-cli,codex-cli}`                     | AI에 묻는 방법과 격리, Claude Code와 Codex CLI 실행                      |
+| `packages/adapters/source`                                               | 프로젝트 코드를 실행하지 않고 읽는 분석기                                |
+| `packages/domain/quality`, `packages/application/{qa,qa-agent,adoption}` | QA 계획·판정·버그 상태 규칙, 전용 검사와 프로젝트별 버전 고정            |
+| `packages/adapters/{qa-browser,qa-files}`                                | QA용 브라우저, 명세·테스트 제목·버그 보고서 읽기와 쓰기                  |
+| `packages/adapters/{qa-agent-files,qa-sandbox,runtime}`                  | 전용 검사의 저장과 격리 실행, 버전별 ADE 설치와 실행기                   |
+| `packages/reporting`                                                     | 오프라인 HTML, JSON, 트리와 그래프                                       |
+| `packages/sdk`, `packages/bootstrap`, `apps/cli`                         | 공개 API, 의존성 주입, Commander 진입점                                  |
+| `apps/server`, `apps/web`                                                | 이 컴퓨터 전용 HTTP API와 React 관리 화면                                |
+| `benchmarks/fixture-web`, `benchmarks/evaluator`                         | 독립 서비스 네 개와 평가 프로세스 전용 정답·채점기                       |
+| `tests/*.test.ts`                                                        | SDK 통합, 실제 SQLite 위의 복구·개입·병렬·비교·서버·소스 시나리오        |
+| `tests/e2e`, `tests/benchmark`                                           | 실제 CLI와 Chromium, 관리 화면, 강제 종료, 포털·심층 분석·소스 분석 채점 |
 
 ```sh
 pnpm check        # typecheck, 그다음 lint·format:check·check:deps를 동시에

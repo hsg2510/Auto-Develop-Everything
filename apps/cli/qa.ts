@@ -4,7 +4,9 @@ import { createQaAgent, type QaAgent } from '@ade/bootstrap';
 import { qaRequestSchema, type Provider, type QaGate } from '@ade/contracts';
 import type { QaEvent, QaReceipt } from '@ade/ports';
 import { interruptible } from './interrupt.js';
+import { dataDirOf } from './place.js';
 import { providerOption, type ProviderOptions } from './provider.js';
+import { addAgentCommands, runAgent } from './qa-agent.js';
 
 function log(line: string): void {
     process.stderr.write(line + '\n');
@@ -66,16 +68,23 @@ function advise({ ready, blockers, warnings }: QaGate): void {
     for (const { id, message } of blockers) log(`  ${id}  ${message}`);
 }
 
+interface AgentOptions {
+    readonly agent?: boolean;
+    readonly agentHome?: string;
+    readonly agentName?: string;
+    readonly ai?: boolean;
+}
 /** QA of a project under development, driven by its own documents and tests. */
 export function addQaCommands(cli: Command): void {
     const qa = cli.command('qa').description('check a project against its feature documents');
     async function use(
+        project: string,
         work: (agent: QaAgent, signal: AbortSignal) => Promise<void>,
         provider?: Provider
     ): Promise<void> {
-        const { dataDir, progress } = cli.opts<{ dataDir: string; progress?: boolean }>();
+        const { progress } = cli.opts<{ progress?: boolean }>();
         const agent = createQaAgent({
-            root: dataDir,
+            root: dataDirOf(cli, project),
             ...(provider === undefined ? {} : { provider }),
             ...(progress === true ? { observe } : {}),
         });
@@ -97,34 +106,55 @@ export function addQaCommands(cli: Command): void {
         .option('--workers <n>', 'parallel browsers (1-4)', Number)
         .option('--max-turns <n>', 'cap model calls per item', Number)
         .option('--max-steps <n>', 'cap browser steps per item', Number)
-        .option('--max-duration-ms <n>', 'cap the time of the run', Number);
+        .option('--max-duration-ms <n>', 'cap the time of the run', Number)
+        .option('--agent', 'run the checks registered for this project; uses no AI')
+        .option('--agent-home <folder>', 'where the agents are kept (ADE_QA_HOME)')
+        .option('--agent-name <name>', 'use the agent with this name');
     run.action(async (url: string) => {
-        const { provider, ...options } = run.opts<{ project: string } & ProviderOptions>();
+        const { provider, agent, agentHome, agentName, ...options } = run.opts<
+            { project: string } & ProviderOptions & AgentOptions
+        >();
+        if (agent === true) {
+            if (options.ai === true) throw new Error('Agent runs without AI');
+            await runAgent(cli, url, {
+                ...options,
+                ...(agentHome === undefined ? {} : { agentHome }),
+                ...(agentName === undefined ? {} : { agentName }),
+            });
+            return;
+        }
+        if (agentHome !== undefined || agentName !== undefined)
+            throw new Error('Agent option missing');
         const request = qaRequestSchema.parse({
             ...options,
             project: path.resolve(options.project),
             url,
         });
-        await use(async (agent, signal) => {
-            const receipt = await agent.run.execute(request, signal);
-            const report = summary(receipt);
-            print(report);
-            advise(receipt.report.gate);
-            if (request.ai && (report.stopReason !== null || report.results.skipped > 0)) {
-                log(
-                    'ade: AI QA가 끝나지 않았습니다. 실행 보고서와 선택한 공급자의 연결 상태를 확인하세요.'
-                );
-                process.exitCode = 1;
-            }
-        }, provider);
+        await use(
+            options.project,
+            async (agent, signal) => {
+                const receipt = await agent.run.execute(request, signal);
+                const report = summary(receipt);
+                print(report);
+                advise(receipt.report.gate);
+                if (request.ai && (report.stopReason !== null || report.results.skipped > 0)) {
+                    log(
+                        'ade: AI QA가 끝나지 않았습니다. 실행 보고서와 선택한 공급자의 연결 상태를 확인하세요.'
+                    );
+                    process.exitCode = 1;
+                }
+            },
+            provider
+        );
     });
+    addAgentCommands(cli, qa);
     const check = qa
         .command('check')
         .description('list missing tests, unverified items and open bugs; opens no browser')
         .option('--project <folder>', 'folder that holds docs/specs and the tests', '.');
     check.action(async () => {
         const { project } = check.opts<{ project: string }>();
-        await use(async (agent) => {
+        await use(project, async (agent) => {
             const gate = await agent.check.execute(path.resolve(project));
             print(gate);
             advise(gate);

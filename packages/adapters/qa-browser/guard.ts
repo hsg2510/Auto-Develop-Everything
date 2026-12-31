@@ -8,6 +8,7 @@ import type {
     WebSocketRoute,
 } from 'playwright';
 import { owns, permitted, routeOf, serves, type Home } from './addresses.js';
+import type { Disturbance } from './fault.js';
 import type { SignalLog } from './signals.js';
 
 /** Rejects when the address leads to a private network. */
@@ -40,17 +41,30 @@ function preparing(url: URL, status: number): boolean {
     return status === 504 && url.pathname.includes('/.vite/');
 }
 
+export interface GuardParts {
+    readonly home: Home;
+    readonly signals: SignalLog;
+    readonly hide: (text: string) => string;
+    readonly reachable: Reachable | undefined;
+    readonly disturbance: Disturbance;
+}
 /** Decides which requests a visit may send, and knows which of them are still under way. */
 export class VisitGuard {
     readonly #pending = new Map<Request, Pending>();
     readonly #statuses = new WeakMap<Page, number>();
     readonly #destinations = new WeakMap<Page, string>();
-    constructor(
-        private readonly home: Home,
-        private readonly signals: SignalLog,
-        private readonly hide: (text: string) => string,
-        private readonly reachable: Reachable | undefined
-    ) {}
+    readonly #disturbance: Disturbance;
+    private readonly home: Home;
+    private readonly signals: SignalLog;
+    private readonly hide: (text: string) => string;
+    private readonly reachable: Reachable | undefined;
+    constructor({ home, signals, hide, reachable, disturbance }: GuardParts) {
+        this.home = home;
+        this.signals = signals;
+        this.hide = hide;
+        this.reachable = reachable;
+        this.#disturbance = disturbance;
+    }
     async install(context: BrowserContext): Promise<void> {
         context.on('request', (request) => {
             this.#begin(request);
@@ -149,7 +163,9 @@ export class VisitGuard {
                 await route.abort('aborted');
                 return;
             }
-            await ((await this.#allowed(url)) ? route.continue() : route.abort('aborted'));
+            if (!(await this.#allowed(url))) await route.abort('aborted');
+            else if (this.#disturbance.meets(request)) await this.#disturbance.answer(route);
+            else await route.continue();
         } catch {
             /* The page has gone together with its request. */
         }

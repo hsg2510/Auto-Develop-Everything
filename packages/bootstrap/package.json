@@ -24,6 +24,11 @@
         "@ade/source-analyzer": "workspace:*",
         "@ade/qa": "workspace:*",
         "@ade/qa-browser": "workspace:*",
-        "@ade/qa-files": "workspace:*"
+        "@ade/qa-files": "workspace:*",
+        "@ade/qa-agent": "workspace:*",
+        "@ade/qa-agent-files": "workspace:*",
+        "@ade/qa-sandbox": "workspace:*",
+        "@ade/adoption": "workspace:*",
+        "@ade/runtime": "workspace:*"
     }
 }

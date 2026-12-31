@@ -1,0 +1,49 @@
+import { minutes } from '../lib/time.mjs';
+
+const wrong = (criterion, expected, actual) => ({
+    criterion,
+    expected: String(expected || '저장된 값'),
+    actual: String(actual ?? '없음'),
+});
+export default {
+    id: 'schedule-shown',
+    title: '저장된 예약이 화면에 그대로 보인다',
+    covers: ['FLOW-01', 'FLOW-02'],
+    risk: '예약이 다른 시간에 실행되어 고객이 발송을 받지 못한다.',
+    start: '/flow',
+    evidence: [
+        { criterion: 'FLOW-01', quote: '‘시작 시간’ 입력에 저장된 시간이 보인다' },
+        { criterion: 'FLOW-01', quote: 'start == "09:30"', file: 'tests/test_schedule.py' },
+        { criterion: 'FLOW-02', quote: '‘저장’ 버튼을 누를 수 없다' },
+    ],
+    reads: ['web/flow.ts'],
+    accepts: [
+        { name: '같은 시간', seen: { shown: '09:30', line: '매주 화요일 09:30에 보냅니다', saved: '09:30', day: '화', frozen: true } },
+    ],
+    rejects: [
+        { name: '다른 시간', breaks: 'FLOW-01', seen: { shown: '00:00', line: '매주 화요일 00:00에 보냅니다', saved: '09:30', day: '화', frozen: true } },
+        { name: '문장만 다름', breaks: 'FLOW-01', seen: { shown: '09:30', line: '매주 화요일 00:00에 보냅니다', saved: '09:30', day: '화', frozen: true } },
+        { name: '눌리는 버튼', breaks: 'FLOW-02', seen: { shown: '09:30', line: '매주 화요일 09:30에 보냅니다', saved: '09:30', day: '화', frozen: false } },
+    ],
+    faults: [
+        { kind: 'data', name: '화면이 다른 시간을 받음', breaks: 'FLOW-01', path: '/api/schedule', edits: [{ at: ['start'], set: '23:59' }] },
+        { kind: 'page', name: '문장의 시간이 다름', breaks: 'FLOW-01', css: '.summary span', change: { to: 'text', text: '08:00' } },
+        { kind: 'page', name: '저장이 눌림', breaks: 'FLOW-02', css: 'section button', change: { to: 'disabled', disabled: false } },
+    ],
+    async observe(qa) {
+        const area = '[aria-label="예약 설정"]';
+        const input = await qa.one({ label: '시작 시간' });
+        const line = await qa.one({ css: '.summary', within: area });
+        const button = await qa.one({ role: 'button', name: '저장' });
+        const { body } = await qa.data('/api/schedule');
+        return { shown: input.value, line: line.text, saved: body.start, day: body.day, frozen: button.disabled };
+    },
+    judge({ shown, line, saved, day, frozen }) {
+        const found = [];
+        if (minutes(saved) === null || minutes(shown) !== minutes(saved)) found.push(wrong('FLOW-01', saved, shown));
+        const sentence = `매주 ${day}요일 ${saved}에 보냅니다`;
+        if (String(line).replaceAll(/\s+/g, ' ').trim() !== sentence) found.push(wrong('FLOW-01', sentence, line));
+        if (frozen !== true) found.push(wrong('FLOW-02', '누를 수 없음', '누를 수 있음'));
+        return found;
+    },
+};

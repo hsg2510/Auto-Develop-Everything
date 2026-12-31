@@ -26,6 +26,14 @@ export function safeText(raw: string, max = 200): string {
         .slice(0, max);
 }
 
+/** Keeps lines and spaces, so that a sentence can still be found. */
+export function masked(text: string): string {
+    return text
+        .replaceAll(known, PRIVATE)
+        .replaceAll(/[\w.+-]+@[\w-]+\.[\w.-]+/gu, PRIVATE)
+        .replaceAll(/[^\s'"`=,;()<>[\]{}]{20,}/gu, (word) => (opaque(word) ? PRIVATE : word));
+}
+
 const folders = new Set([
     'node_modules',
     'bower_components',

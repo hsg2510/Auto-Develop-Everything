@@ -26,11 +26,24 @@ export interface QaDependencies {
 }
 const loopback = /^(?:localhost|.+\.localhost|127(?:\.\d{1,3}){3}|\[::1\])$/u;
 
+/** QA changes data. Another computer therefore needs the word of the user. */
+export async function admit(
+    { url, isolated }: Pick<QaRequest, 'url' | 'isolated'>,
+    guard: TargetGuard
+): Promise<URL> {
+    const target = new URL(url);
+    if (target.username !== '' || target.password !== '') throw new Error('Sensitive URL');
+    await guard.check(target, true);
+    if (!isolated && !loopback.test(target.hostname))
+        throw new Error('QA needs an isolated target');
+    return target;
+}
+
 export class RunQaHandler implements RunQa {
     constructor(private readonly deps: QaDependencies) {}
     async execute(request: QaRequest, cancel?: AbortSignal): Promise<QaReceipt> {
         const { project, archive, advisor, browser, clock, observe = () => null } = this.deps;
-        const { origin } = await this.#admit(request);
+        const { origin } = await admit(request, this.deps.guard);
         const state = await project.load(request.project);
         // A document that cannot be read could hide the very criterion that fails.
         if (state.problems.length > 0) throw new Error('QA documents have problems');
@@ -52,14 +65,5 @@ export class RunQaHandler implements RunQa {
         const result = { outcomes, bugs, gate, stopReason, ...times };
         const report = { version: 1, runId, origin, ai: request.ai, ...result } as const;
         return { report, bugFiles, files: await archive.publish(report) };
-    }
-    /** QA changes data. Another computer therefore needs the word of the user. */
-    async #admit({ url, isolated }: QaRequest): Promise<URL> {
-        const target = new URL(url);
-        if (target.username !== '' || target.password !== '') throw new Error('Sensitive URL');
-        await this.deps.guard.check(target, true);
-        if (!isolated && !loopback.test(target.hostname))
-            throw new Error('QA needs an isolated target');
-        return target;
     }
 }

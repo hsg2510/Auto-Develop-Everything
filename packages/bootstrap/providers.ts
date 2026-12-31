@@ -1,5 +1,5 @@
 import type { Provider } from '@ade/contracts';
-import type { ModelProviderPort, QaAdvisorPort } from '@ade/ports';
+import type { ModelProviderPort, QaAdvisorPort, QaAuthorPort } from '@ade/ports';
 
 export const DEFAULT_PROVIDER: Provider = 'claude';
 
@@ -22,6 +22,16 @@ const advisors: Readonly<Record<Provider, () => Promise<QaAdvisorPort>>> = {
     async codex() {
         const { CodexQaAdvisor } = await import('@ade/codex-cli');
         return new CodexQaAdvisor();
+    },
+};
+const authors: Readonly<Record<Provider, (guide: string) => Promise<QaAuthorPort>>> = {
+    async claude(guide) {
+        const { ClaudeQaAuthor } = await import('@ade/claude-cli');
+        return new ClaudeQaAuthor(guide);
+    },
+    async codex(guide) {
+        const { CodexQaAuthor } = await import('@ade/codex-cli');
+        return new CodexQaAuthor(guide);
     },
 };
 function refuse(): Promise<never> {
@@ -56,6 +66,20 @@ export function advisorOf(provider: Provider): QaAdvisorPort {
         async review(claim, signal) {
             const advisor = await load();
             return advisor.review(claim, signal);
+        },
+    };
+}
+/** Writes the checks of a project after the same guide that people and coding agents get. */
+export function authorOf(provider: Provider, guide: string): QaAuthorPort {
+    const load = authors[provider];
+    return {
+        async ready() {
+            const author = await load(guide);
+            await author.ready?.();
+        },
+        async write(task, signal) {
+            const author = await load(guide);
+            return author.write(task, signal);
         },
     };
 }
