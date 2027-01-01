@@ -1,12 +1,18 @@
 import path from 'node:path';
 import type { Command } from 'commander';
-import { createQaAgent, type QaAgent } from '@ade/bootstrap';
+import {
+    checkDevelopment,
+    createQaAgent,
+    type EvidenceOptions,
+    type QaAgent,
+} from '@ade/bootstrap';
 import { qaRequestSchema, type Provider, type QaGate } from '@ade/contracts';
 import type { QaEvent, QaReceipt } from '@ade/ports';
 import { interruptible } from './interrupt.js';
 import { dataDirOf } from './place.js';
 import { providerOption, type ProviderOptions } from './provider.js';
-import { addAgentCommands, runAgent } from './qa-agent.js';
+import { addBrowserQa } from './browser-qa.js';
+import { addAgentCommands, evidenceOptions, runAgent } from './qa-agent.js';
 
 function log(line: string): void {
     process.stderr.write(line + '\n');
@@ -80,10 +86,12 @@ export function addQaCommands(cli: Command): void {
     async function use(
         project: string,
         work: (agent: QaAgent, signal: AbortSignal) => Promise<void>,
-        provider?: Provider
+        provider?: Provider,
+        evidence?: EvidenceOptions
     ): Promise<void> {
         const { progress } = cli.opts<{ progress?: boolean }>();
         const agent = createQaAgent({
+            ...evidence,
             root: dataDirOf(cli, project),
             ...(provider === undefined ? {} : { provider }),
             ...(progress === true ? { observe } : {}),
@@ -148,18 +156,42 @@ export function addQaCommands(cli: Command): void {
         );
     });
     addAgentCommands(cli, qa);
+    addBrowserQa(qa);
     const check = qa
         .command('check')
+        .option('--development', 'list deferred CI work separately from development blockers')
         .description('list missing tests, unverified items and open bugs; opens no browser')
         .option('--project <folder>', 'folder that holds docs/specs and the tests', '.');
+    evidenceOptions(check);
     check.action(async () => {
-        const { project } = check.opts<{ project: string }>();
-        await use(project, async (agent) => {
-            const gate = await agent.check.execute(path.resolve(project));
-            print(gate);
-            advise(gate);
-            // A loop of agents stops only when this command succeeds.
-            if (!gate.ready) process.exitCode = 1;
-        });
+        const { project, development, ...evidence } = check.opts<
+            { project: string; development?: boolean } & EvidenceOptions
+        >();
+        if (development === true) {
+            const gate = await checkDevelopment(path.resolve(project), evidence);
+            print({ scope: 'development', ...gate });
+            if (gate.ready) {
+                remind(gate.warnings);
+            } else {
+                advise(gate);
+                process.exitCode = 1;
+            }
+            log(
+                `ade: 개발 정적 검사 ${gate.ready ? '통과' : '미완료'}. CI 확인 대기 ${String(gate.deferred.length)}건. E2E 실행 결과는 별도로 확인하세요.`
+            );
+            return;
+        }
+        await use(
+            project,
+            async (agent) => {
+                const gate = await agent.check.execute(path.resolve(project));
+                print(gate);
+                advise(gate);
+                // A loop of agents stops only when this command succeeds.
+                if (!gate.ready) process.exitCode = 1;
+            },
+            undefined,
+            evidence
+        );
     });
 }

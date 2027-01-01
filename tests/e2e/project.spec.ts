@@ -118,6 +118,174 @@ async function shared(): Promise<{ readonly origin: string; readonly clone: stri
     return { origin, clone };
 }
 
+test('schedule example uses only explicitly allowed actions and detects a mismatch without saving', async () => {
+    const { clone } = await shared();
+    const code = await readFile(path.join(root, 'examples/schedule/browser-qa/index.mjs'), 'utf8');
+    await write(clone, '.ade/browser-qa/index.mjs', code);
+    const explore = () =>
+        ade(
+            'home',
+            clone,
+            '--data-dir',
+            path.join(base, 'reports'),
+            'qa',
+            'explore',
+            app.entry,
+            '--seed',
+            '7',
+            '--max-steps',
+            '3'
+        );
+    const result = await explore();
+    expect(result).toMatchObject({
+        code: 0,
+        value: { mode: 'explore', verdict: 'passed', performed: 3 },
+    });
+    app.mistakes.shifts = true;
+    const failed = await explore();
+    expect(failed).toMatchObject({
+        code: 1,
+        value: {
+            verdict: 'failed',
+            findings: [{ invariant: 'stored-time', status: 'reproduced' }],
+        },
+    });
+    expect(printed).not.toContain(TOKEN);
+    expect(git(clone, 'status', '--porcelain')).toBe('');
+});
+
+test('BROWSER-QA-02 the schedule example uses prior choices only when history is enabled', async () => {
+    const { clone } = await shared();
+    const code = await readFile(path.join(root, 'examples/schedule/browser-qa/index.mjs'), 'utf8');
+    await write(clone, '.ade/browser-qa/index.mjs', code);
+    const data = path.join(base, 'reports');
+    const history = path.join(data, 'browser-qa-history');
+    const run = (...flags: string[]) =>
+        ade(
+            'home',
+            clone,
+            '--data-dir',
+            data,
+            'qa',
+            'explore',
+            app.entry,
+            '--max-steps',
+            '1',
+            '--seed',
+            '7',
+            ...flags
+        );
+    for (let round = 1; round <= 3; round++) {
+        expect(await run()).toMatchObject({ code: 0, value: { performed: 1, verdict: 'passed' } });
+        const names = await readdir(history);
+        expect(names).toHaveLength(1);
+        const file = path.join(history, names[0]!);
+        const saved = await readFile(file, 'utf8');
+        const records = JSON.parse(saved) as { tries: { key: string; count: number }[] };
+        expect(new Set(records.tries.map(({ key }) => key)).size).toBe(round);
+        expect(records.tries.every(({ count }) => count === 1)).toBe(true);
+        expect(saved).not.toMatch(/schedule|phone|desktop|refresh/u);
+        if (round === 1) {
+            expect(await run('--no-history')).toMatchObject({ code: 0 });
+            expect(await readFile(file, 'utf8')).toBe(saved);
+        }
+    }
+    expect(printed).not.toContain(TOKEN);
+});
+
+test('QA-CHECK-13 development E2E runs only registered checks and exposes pending CI work', async () => {
+    const { clone } = await shared();
+    const run = (...args: string[]) => ade('home', clone, ...args);
+    const check = () => run('qa', 'check', '--development');
+    const text =
+        spec().replaceAll('검증: qa', '검증: e2e') +
+        `
+### FLOW-03 다른 브라우저의 상태
+
+- 검증: qa
+- 위험: 보통
+- 조작: 화면을 다시 연다.
+- 기대: 바뀐 시간이 보인다.
+`;
+    await write(clone, 'docs/specs/flow.md', text);
+    await write(
+        clone,
+        '.ade/browser-qa/index.mjs',
+        'throw new Error("must not run in development")'
+    );
+    expect(await check()).toMatchObject({
+        code: 1,
+        value: { blockers: [{ kind: 'missing-test' }, { kind: 'missing-test' }] },
+    });
+    const first = await run('project', 'e2e', app.entry);
+    expect(first).toMatchObject({
+        code: 0,
+        value: {
+            mode: 'e2e',
+            verdict: 'passed',
+            partial: false,
+            coverage: { deferred: ['FLOW-03'], uncovered: [] },
+        },
+    });
+    expect(await run('qa', 'sync', '--e2e')).toMatchObject({
+        code: 0,
+        value: { current: true, changes: { deferred: ['FLOW-03'] } },
+    });
+    expect(await run('qa', 'sync')).toMatchObject({
+        code: 1,
+        value: { current: false, changes: { uncovered: ['FLOW-03'] } },
+    });
+    const requests = app.requests.length;
+    expect(await check()).toMatchObject({
+        code: 0,
+        value: {
+            scope: 'development',
+            ready: true,
+            deferred: [{ id: 'FLOW-03' }],
+            counts: { tested: 2, verified: 0 },
+        },
+    });
+    expect(await run('qa', 'check')).toMatchObject({
+        code: 1,
+        value: { blockers: [{ kind: 'unverified', id: 'FLOW-03' }], counts: { tested: 2 } },
+    });
+    expect(app.requests.length).toBe(requests);
+    app.mistakes.shifts = true;
+    expect(await run('project', 'e2e', app.entry)).toMatchObject({
+        code: 1,
+        value: { verdict: 'failed' },
+    });
+    await write(clone, 'web/flow.ts', '// changed');
+    expect(await check()).toMatchObject({ code: 1 });
+    git(clone, 'checkout', '--', 'web/flow.ts');
+    await write(clone, '.ade/qa/lib/time.mjs', '// changed');
+    expect(await check()).toMatchObject({ code: 1 });
+    expect(await run('qa', 'sync', '--e2e', app.entry)).toMatchObject({
+        code: 1,
+        value: { current: false, problems: [{ check: '.ade/qa' }] },
+    });
+    expect(printed).not.toContain(TOKEN);
+});
+
+test('QA-CHECK-13 the same named registration feeds both gates and the code map', async () => {
+    const { clone } = await shared();
+    const where = ['--agent-home', path.join(base, 'custom'), '--agent-name', 'demo'];
+    const run = (...args: string[]) => ade('home', clone, ...args, ...where);
+    await write(clone, 'docs/specs/flow.md', spec().replaceAll('검증: qa', '검증: e2e'));
+    expect(await run('project', 'e2e', app.entry)).toMatchObject({ code: 0 });
+    expect(await run('qa', 'sync', '--e2e')).toMatchObject({ code: 0 });
+    expect(await run('qa', 'check', '--development')).toMatchObject({ code: 0 });
+    expect(await run('qa', 'check')).toMatchObject({ code: 0 });
+    expect(await ade('home', clone, 'qa', 'check', '--development')).toMatchObject({ code: 1 });
+    execFileSync(process.execPath, [cli, 'code-map', '--development', ...where], {
+        cwd: clone,
+        env: { ...process.env, ADE_HOME: path.join(base, 'home') },
+    });
+    expect(await readFile(path.join(clone, 'docs/code-map.html'), 'utf8')).toContain(
+        'schedule-shown.mjs'
+    );
+});
+
 test('ADE-PROJECT-14 proves, registers and runs the checks of a fresh clone', async () => {
     const { origin, clone } = await shared();
     const qa = (...args: readonly string[]) => ade('home', clone, 'project', 'qa', ...args);

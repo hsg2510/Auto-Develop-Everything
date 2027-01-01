@@ -203,6 +203,7 @@ export const coverageSchema = z
         tested: lines,
         excluded: lines,
         uncovered: lines,
+        deferred: lines.optional(),
     })
     .readonly();
 export type AgentCoverage = z.infer<typeof coverageSchema>;
@@ -291,6 +292,7 @@ export const agentRunSchema = z
         ...visit,
         // Checks, features or criteria. Empty means all.
         only: lines.default([]),
+        e2e: z.boolean().optional(),
     })
     .readonly();
 export type AgentRun = z.infer<typeof agentRunSchema>;

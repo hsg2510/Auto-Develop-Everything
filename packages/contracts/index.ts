@@ -9,4 +9,5 @@ export * from './library.js';
 export * from './server.js';
 export * from './qa.js';
 export * from './qa-agent.js';
+export * from './browser-qa.js';
 export * from './project.js';

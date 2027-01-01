@@ -1,0 +1,57 @@
+import { same } from './lib/lists.mjs';
+
+const field = { role: 'textbox', name: '제목' };
+const add = { role: 'button', name: '추가' };
+function fill(value) {
+    return { kind: 'fill', target: field, value };
+}
+
+export default {
+    version: 1,
+    starts: ['/todos'],
+    allow: { steps: ['fill', 'click', 'double-click', 'reload'], paths: ['/todos'] },
+    invariants: [
+        { id: 'list-stored', title: '화면의 목록이 저장된 목록과 같다' },
+        { id: 'one-per-entry', title: '한 번 추가한 할 일은 하나만 생긴다' },
+    ],
+    async observe(qa) {
+        const rows = await qa.see({ css: 'li span', atLeast: 0 });
+        const { body } = await qa.data('/api/todos');
+        const shown = rows.map(({ text }) => text);
+        // Entries of this visit alone name the state, so that every visit starts with the same one.
+        const own = shown.filter((text) => text.includes('{{unique}}'));
+        return { screen: `할 일 ${Math.min(own.length, 2)}개`, shown, own, stored: body };
+    },
+    actions({ state }) {
+        // A number that no entry of this visit has, even after one was deleted.
+        const last = Math.max(0, ...state.own.map((text) => Number(text.split(' ').at(-1))));
+        const title = `우유 {{unique}} ${last + 1}`;
+        return [
+            { id: '추가', steps: [fill(title), { kind: 'click', target: add }] },
+            { id: '빠르게 두 번 추가', steps: [fill(title), { kind: 'double-click', target: add }] },
+            { id: '빈 제목 추가', steps: [fill(' '), { kind: 'click', target: add }] },
+            { id: '새로고침', steps: [{ kind: 'reload' }] },
+            ...state.own.slice(0, 1).map((inside) => ({
+                id: '첫 할 일 삭제',
+                steps: [{ kind: 'click', target: { role: 'button', name: '삭제', inside } }],
+            })),
+        ];
+    },
+    judge({ after }) {
+        const { shown, stored, own } = after;
+        const broken = [];
+        if (!same(shown, stored))
+            broken.push({
+                invariant: 'list-stored',
+                expected: `저장된 할 일 ${stored.length}개`,
+                actual: `화면의 할 일 ${shown.length}개`,
+            });
+        if (new Set(own).size !== own.length)
+            broken.push({
+                invariant: 'one-per-entry',
+                expected: '서로 다른 할 일',
+                actual: '같은 할 일이 두 개 이상 있다',
+            });
+        return broken;
+    },
+};

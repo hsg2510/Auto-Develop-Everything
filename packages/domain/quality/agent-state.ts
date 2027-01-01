@@ -69,7 +69,8 @@ export function freshnessOf(
 export function coverageOf(
     { specs, tests }: { readonly specs: readonly Spec[]; readonly tests: readonly TestCase[] },
     cards: readonly CheckCard[],
-    { excluded }: Pick<AgentManifest, 'excluded'>
+    { excluded }: Pick<AgentManifest, 'excluded'>,
+    e2e = false
 ): AgentCoverage {
     const covered = new Set(cards.flatMap(({ covers }) => covers));
     const left = new Set(excluded.map(({ id }) => id));
@@ -77,7 +78,10 @@ export function coverageOf(
         specs.filter((spec) => usable(spec)).flatMap((spec) => subjectsOf(spec)),
         (subject): keyof AgentCoverage => {
             if (covered.has(subject.id)) return 'checked';
+            if (e2e && 'check' in subject && subject.check === 'e2e')
+                return tested(subject, tests) ? 'tested' : 'uncovered';
             if (left.has(subject.id)) return 'excluded';
+            if (e2e && ('question' in subject || subject.check === 'qa')) return 'deferred';
             return 'expected' in subject && tested(subject, tests) ? 'tested' : 'uncovered';
         }
     );
@@ -87,6 +91,7 @@ export function coverageOf(
         tested: of('tested'),
         excluded: of('excluded'),
         uncovered: of('uncovered'),
+        ...(e2e ? { deferred: of('deferred') } : {}),
     };
 }
 /** Criteria that the version in use watches and the new one would silently give up. */

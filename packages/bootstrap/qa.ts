@@ -2,12 +2,13 @@ import type { Provider } from '@ade/contracts';
 import type { CheckQa, QaAdvisorPort, QaEvent, RunQa } from '@ade/ports';
 import { CheckQaHandler, RunQaHandler } from '@ade/qa';
 import { QaBrowserRuntime } from '@ade/qa-browser';
-import { ProjectFiles, QaArchiveFiles } from '@ade/qa-files';
+import { projectWithChecks, type EvidenceOptions } from './qa-agent.js';
+import { QaArchiveFiles } from '@ade/qa-files';
 import { EnvironmentAccounts } from './credentials.js';
 import { advisorOf, DEFAULT_PROVIDER } from './providers.js';
 import { NetworkTargetGuard } from './target.js';
 
-export interface QaAgentOptions {
+export interface QaAgentOptions extends EvidenceOptions {
     readonly root?: string;
     /** Which installed CLI is asked. */
     readonly provider?: Provider;
@@ -22,7 +23,7 @@ export interface QaAgent {
 }
 export function createQaAgent(options: QaAgentOptions = {}): QaAgent {
     const guard = new NetworkTargetGuard();
-    const project = new ProjectFiles();
+    const project = projectWithChecks(options);
     const browsers = new QaBrowserRuntime({
         accounts: new EnvironmentAccounts(),
         reachable: (url) => guard.check(url, true),

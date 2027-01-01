@@ -8,7 +8,7 @@ export { isBaseline, unfoundedReason } from './evidence.js';
 export { shorten } from './shorten.js';
 export { BugLog } from './bug-log.js';
 export { pruneLedger, recordResult } from './ledger.js';
-export { evaluateGate } from './gate.js';
+export { evaluateGate, developmentGate } from './gate.js';
 export {
     cardProblems,
     emptied,
@@ -28,3 +28,7 @@ export {
     type Freshness,
 } from './agent-state.js';
 export { draftMove, standingOf, type AgentCopies } from './originals.js';
+export { controlsOf, suggestedActions } from './controls.js';
+export { ExplorationMap, seeded } from './exploration-map.js';
+export { exploreVerdict, signalBreaches } from './exploration-result.js';
+export { inScope, outOfScope } from './exploration-scope.js';

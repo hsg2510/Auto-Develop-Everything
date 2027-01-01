@@ -29,7 +29,7 @@ git add .ade && git commit -m "ADE 버전 고정"
 ```sh
 node .ade/ade.mjs --version
 node .ade/ade.mjs project browser                # Chromium 설치. 컴퓨터마다 한 번
-node .ade/ade.mjs project qa <폐기용 앱의 주소>  # QA 검사 등록과 실행
+node .ade/ade.mjs project qa <폐기용 앱의 주소>  # 0.10.0의 검사 등록과 실행
 ```
 
 이 방법은 `.ade` 폴더에 버전 정보와 실행기, 전용 검사의 원본만 둡니다. 버전 올리기와 결과 위치는 [외부 프로젝트 사용법](docs/consumer.md)에 있습니다.
@@ -51,11 +51,11 @@ node .ade/ade.mjs project qa <폐기용 앱의 주소>  # QA 검사 등록과 �
 
 1. 예시 지도로 동작을 정하고 `docs/specs/`에 인수 조건을 작성합니다.
 2. IOD로 인터페이스를 설계합니다. 새 기능은 전체 설계, 공개 계약 변경은 변경 설계, 내부 수정은 계약 유지 확인을 거칩니다. 스킬의 `assets/design-template.md`와 `references/gof.md`를 사용해 GoF 후보와 선택 근거를 기록하고 구현 진입 조건을 확인합니다.
-3. 계약을 검증하는 테스트를 먼저 작성하고 구현합니다.
+3. 테스트를 먼저 작성하고 구현합니다. 일반 E2E와 고급 E2E를 이 단계에서 작성하고 실행합니다. 화면이 바뀌면 CI가 사용할 행동 후보와 판정 규칙도 고칩니다.
 4. 품질 검사와 리팩토링 후 테스트를 실행합니다.
-5. 승인된 일회용 환경에서 QA를 진행합니다.
-6. 버그를 회귀 테스트로 남기고 재검증합니다.
-7. 검사와 테스트가 끝나면 `npx ade code-map`으로 명세, 구현 파일과 테스트를 연결하는 `docs/code-map.html`을 갱신합니다. 프로젝트에 전용 지도 생성기가 있으면 그 절차를 유지합니다.
+5. `ade qa check --development`로 테스트 누락을 확인합니다. 자율 브라우저 QA는 개발 절차에서 실행하지 않습니다.
+6. 버그를 회귀 테스트로 남기고 수정합니다. 브라우저 재확인은 CI에서 진행합니다.
+7. 검사와 테스트가 끝나면 `npx ade code-map --development`으로 명세, 구현 파일과 테스트를 연결하는 `docs/code-map.html`을 갱신합니다. 프로젝트에 전용 지도 생성기가 있으면 그 절차를 유지합니다.
 
 기본 지도 생성은 AI를 사용하지 않습니다. `npx ade code-map --ai`는 기능 제목과 인수 조건 제목만 선택한 공급자에 보내 설명을 추가합니다. QA 판정이 준비되지 않았거나 설명 생성이 실패하면 기존 지도를 보존합니다. 테스트 제목 대조만으로 실행 결과를 보장할 수 없으므로 프로젝트 테스트를 별도로 실행하세요.
 
@@ -401,7 +401,20 @@ ade explore https://example.com --source ../my-service --source-build 4f2c1ab
 
 폴더는 CLI와 Library API로만 지정할 수 있습니다. 관리 화면에서는 결과를 볼 수 있지만 폴더를 지정하지는 못합니다.
 
-### 개발 중인 프로젝트 QA
+### 개발 E2E와 CI 브라우저 QA
+
+| 시점                  | 프로젝트가 작성하는 코드                                                | 실행                                                     |
+| --------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------- |
+| 개발 중 E2E 작성 단계 | `.ade/qa/checks/*.mjs`에 재현할 동작과 판정, 검출해야 할 결함           | `ade project e2e <주소>`를 실행한 뒤 `ade qa sync --e2e` |
+| CI가 지정한 시점      | `.ade/browser-qa/index.mjs`에 관찰 방법, 허용된 행동과 상태별 판정 규칙 | `ade qa explore <주소>`를 별도로 호출                    |
+
+두 경로 모두 폐기용 앱에서 동작합니다. 새 기능을 개발할 때 [탐색 지원 코드](.agents/skills/ade-develop/references/browser-qa.md)도 함께 관리합니다. 탐색기는 현재 화면과 시도 이력을 사용해 직접 경로를 선택합니다. [탐색과 재현](docs/browser-qa.md)과 [예약 화면 예제](examples/schedule/browser-qa/index.mjs)를 참고하세요. 예제는 저장 버튼을 누르지 않고 입력과 요약에 표시된 시각을 API의 저장값과 비교합니다. ADE는 CI 일정이나 작업을 등록하지 않습니다.
+
+[브라우저 QA 작성법](docs/browser-qa.md)과 [예약 시각 예제](examples/schedule/browser-qa/index.mjs)를 참고하세요. 예제는 새로고침과 화면 크기 변경만 허용하고, 시각 입력과 요약을 서버의 저장값과 비교합니다.
+
+`ade qa check --development`와 `ade code-map --development`는 CI 대기 항목을 개발 단계에서 분리합니다. 기존 `project qa`와 `qa run --agent`도 사용할 수 있습니다. 옵션 없는 `qa check`는 고급 E2E를 테스트로 인정하고, CI 대기 항목까지 모두 확인해야 통과합니다. 이미 게시한 0.10.0에는 새 명령이 없습니다.
+
+### 기존 명세 기반 QA를 별도로 실행하기
 
 지금까지의 명령은 처음 보는 서비스를 탐색합니다. `ade qa`는 **직접 개발하는 프로젝트**를 그 프로젝트의 기능 명세와 비교합니다. 테스트가 증명하지 못한 부분만 브라우저로 써 보고, 명세와 다르면 버그 보고서와 테스트 초안을 프로젝트에 남깁니다.
 
@@ -420,7 +433,7 @@ ade qa run http://127.0.0.1:3000 --only BUG-3F9A1C2E
 
 버그 보고서와 확인 기록은 프로젝트의 `docs/qa/`에, 실행 보고서와 캡처는 데이터 폴더의 `qa/<실행 ID>/`에 저장합니다. `ade qa check`는 할 일이 남아 있으면 종료 코드 1로 끝나므로 자동화의 완료 조건으로 쓸 수 있습니다. 명세의 모호한 표현은 `warnings`로 알리며 종료 코드를 바꾸지 않습니다.
 
-프로젝트마다 전용 검사 코드를 만들어 관리하려면 `ade qa setup`으로 시작합니다. AI가 그 프로젝트의 명세, 코드, 위험, 기존 테스트를 읽고 검사를 작성하며, 등록한 뒤에는 `ade qa run <주소> --agent`로 AI 없이 실행합니다. 검사 코드와 기록은 프로젝트 밖에 둡니다. 전체 순서는 [사용 문서](docs/consumer.md#프로젝트-전용-qa-agent)에 있습니다.
+고급 E2E는 `ade qa setup`으로 작성을 시작합니다. `.ade/qa`에서 검사 원본을 공유하고 등록본과 실행 기록은 프로젝트 밖에 둡니다. 개발 중에는 `ade project e2e`로 실행하고 `ade qa sync --e2e`로 최신 상태를 확인합니다. [사용 문서](docs/consumer.md#고급-e2e-작성과-기존-명령)에서 기존 명령과 사용법을 확인할 수 있습니다.
 
 개발 agent가 따르는 전체 절차는 [ade-develop skill](.agents/skills/ade-develop/SKILL.md)에 있습니다.
 

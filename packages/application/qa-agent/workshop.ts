@@ -26,7 +26,7 @@ function isCurrent({ reprove, rewrite, remove, uncovered }: AgentChanges): boole
 export class AgentWorkshop implements QaAgentWorkshop {
     constructor(private readonly deps: AgentDependencies) {}
 
-    async setup(request: AgentPlace): Promise<SetupReceipt> {
+    async setup(request: AgentPlace, e2e = false): Promise<SetupReceipt> {
         const place = placeOf(request);
         const { store, sources } = this.deps;
         // Refuses a place inside of the project before anything is read or written.
@@ -34,8 +34,8 @@ export class AgentWorkshop implements QaAgentWorkshop {
         const current = await store.current(place);
         const cards = cardsOf(current);
         const view = await ProjectView.load(this.deps, place.project, cards);
-        const coverage = view.coverage(cards, current?.manifest ?? { excluded: [] });
-        const changes = view.changes(current);
+        const coverage = view.coverage(cards, current?.manifest ?? { excluded: [] }, e2e);
+        const changes = view.changes(current, e2e);
         const tests = await sources.tests(place.project);
         const folders = await store.prepare(place, {
             specs: view.specs,
@@ -78,18 +78,22 @@ export class AgentWorkshop implements QaAgentWorkshop {
             return { registered: null, proven: [], disputed: [], problems, coverage };
         return validator.validate(place, proving, visit.workers);
     }
-    async sync(request: AgentPlace | AgentVisit, signal?: AbortSignal): Promise<SyncReceipt> {
+    async sync(
+        request: AgentPlace | AgentVisit,
+        signal?: AbortSignal,
+        e2e = false
+    ): Promise<SyncReceipt> {
         const place = placeOf(request);
         const before = await this.deps.store.current(place);
         if (!before) throw new Error('QA agent missing');
-        const { changes, folders } = await this.setup(place);
+        const { changes, folders } = await this.setup(place, e2e);
         if (!('url' in request) || changes.reprove.length === 0)
             return { current: isCurrent(changes), changes, renewed: [], problems: [], folders };
         // The same rules as in any other run decide what counts as proven again.
         const only = changes.reprove;
         const { report } = await this.run(agentRunSchema.parse({ ...request, only }), signal);
         const renewed = report.outcomes.filter((item) => item.renewed).map(({ check }) => check);
-        const after = await this.setup(place);
+        const after = await this.setup(place, e2e);
         const problems = report.outcomes
             .filter(({ result }) => result !== 'passed')
             .map(({ check, reason, violations }) => ({

@@ -47,9 +47,10 @@ function selected(
 function conclusionOf(
     registration: Registration,
     view: ProjectView,
-    outcomes: readonly AgentOutcome[]
+    outcomes: readonly AgentOutcome[],
+    e2e = false
 ): Pick<AgentReport, 'agent' | 'partial' | 'coverage' | 'verdict'> {
-    const coverage = view.coverage(cardsOf(registration), registration.manifest);
+    const coverage = view.coverage(cardsOf(registration), registration.manifest, e2e);
     const partial = outcomes.length < registration.checks.length;
     const verdict = verdictOf(outcomes, coverage, partial);
     return { agent: registration.id, partial, coverage, verdict };
@@ -82,7 +83,7 @@ export class AgentRunner {
         const stopReason = stopOf(limits);
         const times = { startedAt, finishedAt: clock.now() };
         const about = { version: 1, runId, origin, ...times, stopReason, outcomes } as const;
-        const report = { ...about, ...conclusionOf(registration, view, outcomes) };
+        const report = { ...about, ...conclusionOf(registration, view, outcomes, request.e2e) };
         return { report, files: await store.publish(request, report) };
     }
 

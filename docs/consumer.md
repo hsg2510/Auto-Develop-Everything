@@ -28,7 +28,7 @@ git add .ade && git commit -m "ADE 버전 고정"
 ```sh
 node .ade/ade.mjs --version
 node .ade/ade.mjs project browser                # Chromium 설치. 컴퓨터마다 한 번
-node .ade/ade.mjs project qa <폐기용 앱의 주소>  # QA 검사 등록과 실행
+node .ade/ade.mjs project qa <폐기용 앱의 주소>  # 0.10.0의 검사 등록과 실행
 ```
 
 **버전을 올리는 사람** — `node .ade/ade.mjs project update --registry-version <새 버전>`을 실행하고 커밋합니다.
@@ -37,7 +37,7 @@ node .ade/ade.mjs project qa <폐기용 앱의 주소>  # QA 검사 등록과 �
 
 ## 버전과 QA 검사를 Git으로 공유하기
 
-프로젝트의 Git에는 버전 정보, 작은 실행기와 전용 검사의 원본만 둡니다. ADE와 등록본, 실행 기록은 각 컴퓨터의 `~/.ade`에 있습니다. AGENTS.md, CLAUDE.md, 개발 스킬, 앱의 코드와 package.json은 바꾸지 않습니다.
+Git에는 버전 정보, 실행기, 프로젝트 개발 규칙, 고급 E2E와 브라우저 QA 지원 코드의 원본을 둡니다. ADE와 등록본, 실행 기록은 각 컴퓨터의 `~/.ade`에 있습니다. AGENTS.md, CLAUDE.md, 개발 스킬, 앱의 코드와 package.json은 바꾸지 않습니다.
 
 ### 도입
 
@@ -64,13 +64,15 @@ npm exec --yes --package="$TGZ" -- ade project init --project . --archive "$TGZ"
 
 `.ade/config.json`이 이미 있으면 `init` 대신 `update`를 씁니다. 다른 폴더에 있던 전용 검사를 원본으로 가져오려면 `--from <전용 폴더>`를 붙입니다. `.ade/qa`에 이미 검사나 제외 이유가 있으면 가져오지 않습니다. 설치에 성공한 뒤에만 프로젝트의 파일을 바꿉니다.
 
-| Git에 남는 파일                                   | 내용                                                                   |
-| ------------------------------------------------- | ---------------------------------------------------------------------- |
-| `.ade/config.json`                                | 버전, 배포 파일의 SHA-256과 SHA-512, 사내 registry나 찾을 위치         |
-| `.ade/ade.mjs`                                    | 고정한 버전을 설치하고 실행하는 프로그램. ADE가 만들며 고치지 않습니다 |
-| `.ade/ade.lock.json`                              | npm 의존성의 버전과 무결성 값                                          |
-| `.ade/.gitignore`                                 | 허용한 파일만 Git에 남기는 규칙                                        |
-| `.ade/qa/agent.json`, `checks/*.mjs`, `lib/*.mjs` | 전용 검사의 원본                                                       |
+| Git에 남는 파일                                     | 내용                                                                   |
+| --------------------------------------------------- | ---------------------------------------------------------------------- |
+| `.ade/config.json`                                  | 버전, 배포 파일의 SHA-256과 SHA-512, 사내 registry나 찾을 위치         |
+| `.ade/ade.mjs`                                      | 고정한 버전을 설치하고 실행하는 프로그램. ADE가 만들며 고치지 않습니다 |
+| `.ade/ade.lock.json`                                | npm 의존성의 버전과 무결성 값                                          |
+| `.ade/.gitignore`                                   | 허용한 파일만 Git에 남기는 규칙                                        |
+| `.ade/develop.md`                                   | 프로젝트 실행 규칙                                                     |
+| `.ade/browser-qa/index.mjs`, `browser-qa/lib/*.mjs` | CI 자율 탐색 지원 코드. 작성한 파일만 개별 허용                        |
+| `.ade/qa/agent.json`, `checks/*.mjs`, `lib/*.mjs`   | 고급 E2E 원본                                                          |
 
 `.ade/.gitignore`는 파일을 하나씩 허용합니다. 이미 있는 규칙은 그대로 두고 필요한 줄만 끝에 더합니다. 결과의 `ignored`에 파일이 나오면 다른 clone에 들어가지 않는다는 뜻이므로, 알려 준 규칙을 확인하세요. 프로젝트의 `.gitignore`에 `.ade/`가 있으면 그 줄을 직접 지워야 합니다. `prettier`나 `eslint`가 `.ade`를 검사하면 프로젝트의 제외 목록에 `.ade/`를 넣으세요. 형식을 바꾼 `ade.mjs`는 갱신할 때 `--replace`가 필요합니다.
 
@@ -107,6 +109,8 @@ ADE는 자동으로 복원되지만 아래 두 가지는 컴퓨터마다 한 번
 설치본이 손상되면 `~/.ade/runtime/.damaged/`에 보관하고 다시 설치합니다. 이름은 같은 버전인데 내용이 다르면 바꾸지 않고 멈춥니다.
 
 ### 전용 검사 실행
+
+아래의 `project qa`는 0.10.0에서 지원하는 명령입니다. `project e2e`를 제공하는 버전에서 개발할 때는 [개발 E2E와 CI 브라우저 QA](#개발-e2e와-ci-브라우저-qa)를 따르세요.
 
 ```sh
 node .ade/ade.mjs project qa 'http://127.0.0.1:3000/#token=<일회용 값>'
@@ -205,7 +209,7 @@ Codex와 Claude Code는 같은 개발 절차를 쓰고 프로젝트 루트의 `.
 | Codex       | `AGENTS.md`   | `.agents/skills/ade-develop/SKILL.md` |
 | Claude Code | `CLAUDE.md`   | `.claude/skills/ade-develop/SKILL.md` |
 
-두 스킬에 예시 지도, 명세 작성법, 품질 검토 기준, QA 절차, 전용 QA agent 작성법과 템플릿을 함께 설치합니다. 팀에서 공유하려면 생성된 지침, 두 스킬 폴더와 `docs/specs/_template.md`를 버전 관리에 포함하세요. 초기화는 전역 설정, 인증 정보와 QA 기록을 변경하지 않습니다. AI를 호출하거나 테스트를 실행하지는 않습니다.
+두 스킬에 예시 지도, 명세 작성법, 품질 검토 기준, 고급 E2E와 브라우저 QA 지원 코드 작성법, 템플릿을 함께 설치합니다. 팀에서 공유하려면 생성된 지침, 두 스킬 폴더와 `docs/specs/_template.md`를 버전 관리에 포함하세요. 초기화는 전역 설정, 인증 정보와 QA 기록을 변경하지 않습니다. AI를 호출하거나 테스트를 실행하지는 않습니다.
 
 Claude Code는 기본적으로 `CLAUDE.md`가 있으면 `AGENTS.md`를 읽지 않습니다. 기존 지침이 `AGENTS.md`에만 있으면 새로 만드는 `CLAUDE.md`의 첫 줄에 `@AGENTS.md`를 넣어 함께 읽게 합니다. 기존 `CLAUDE.md`나 `.claude/CLAUDE.md`가 있는 프로젝트에는 넣지 않습니다. 이전 버전의 ADE로 초기화해 `CLAUDE.md`가 이미 있다면 `@AGENTS.md`를 직접 추가하세요.
 
@@ -215,11 +219,11 @@ Claude Code는 기본적으로 `CLAUDE.md`가 있으면 `AGENTS.md`를 읽지 �
 
 1. 예시 지도로 동작을 정하고 `docs/specs/`에 인수 조건을 작성합니다.
 2. IOD로 인터페이스를 설계합니다. 새 기능은 전체 설계, 공개 계약 변경은 변경 설계, 내부 수정은 계약 유지 확인을 거칩니다. 스킬의 `assets/design-template.md`와 `references/gof.md`를 사용해 GoF 후보와 선택 근거를 기록하고 구현 진입 조건을 확인합니다.
-3. 계약을 검증하는 테스트를 먼저 작성하고 구현합니다.
+3. 테스트를 먼저 작성하고 구현합니다. 일반 E2E와 함께 고급 E2E를 작성하고 실행합니다. 화면 동작에 맞게 CI용 관찰·행동·판정 코드도 갱신합니다.
 4. 품질 검사와 리팩토링 후 테스트를 실행합니다.
-5. 승인된 일회용 환경에서 QA를 진행합니다.
-6. 버그를 회귀 테스트로 남기고 재검증합니다.
-7. 검사와 테스트가 끝나면 `npx ade code-map`으로 명세, 구현 파일과 테스트를 연결하는 `docs/code-map.html`을 갱신합니다. 프로젝트에 전용 지도 생성기가 있으면 그 절차를 유지합니다.
+5. `ade qa check --development`로 정적 검사를 합니다. 브라우저 QA는 CI가 지정한 시점에만 실행합니다.
+6. 버그를 고치고 회귀 테스트로 남깁니다. CI의 재확인은 대기 항목으로 보고합니다.
+7. 검사와 테스트가 끝나면 `npx ade code-map --development`로 명세, 구현 파일과 테스트를 연결하는 `docs/code-map.html`을 갱신합니다. 프로젝트에 전용 지도 생성기가 있으면 그 절차를 유지합니다.
 
 기본 지도 생성은 AI를 사용하지 않습니다. `npx ade code-map --ai`는 기능 제목과 인수 조건 제목만 선택한 공급자에 보내 설명을 추가합니다. QA 판정이 준비되지 않았거나 설명 생성이 실패하면 기존 지도를 보존합니다. 테스트 제목 대조만으로 실행 결과를 보장할 수 없으므로 프로젝트 테스트를 별도로 실행하세요.
 
@@ -262,7 +266,7 @@ pnpm 프로젝트에서는 `pnpm run test:unit`과 `pnpm run test:e2e`를 사용
 | `npm run lint` / `npm run lint:fix`       | 경고도 실패로 처리 / 가능한 문제 자동 수정        |
 | `npm run format:check` / `npm run format` | TypeScript 파일의 포맷 확인 / 변경                |
 
-`init`은 소스를 자동 수정하지 않습니다. 초기화 후 프로젝트에 맞는 패키지 관리자로 `check`와 기존 테스트를 실행하고, 명세 상태는 별도로 `ade qa check`로 확인하세요.
+`init`은 소스를 자동 수정하지 않습니다. 초기화 후 프로젝트에 맞는 패키지 관리자로 `check`와 기존 테스트를 실행하고, 개발 중 명세 상태는 `ade qa check --development`로 확인하세요.
 
 ## 실행 중인 앱 탐색
 
@@ -274,18 +278,39 @@ npx ade explore http://127.0.0.1:3000 --allow-local --no-ai --profile quick
 npx ade serve
 ```
 
-탐색 결과 JSON에서 HTML과 JSON 보고서 경로를 확인합니다. 관리 화면은 serve가 출력한 주소로 열고 접속 토큰이 담긴 주소는 공유하지 마세요. 실행 데이터가 들어가는 `.ade/`는 대상 프로젝트의 버전 관리에서 제외하세요. 공개 URL 탐색은 기본적으로 화면 정보를 모델에 보낼 수 있습니다. 전송을 끄려면 `--no-ai`를 사용하세요.
+탐색 결과 JSON에서 HTML과 JSON 보고서 경로를 확인합니다. 관리 화면은 serve가 출력한 주소로 열고 접속 토큰이 담긴 주소는 공유하지 마세요. `.ade/`의 실행 데이터와 인증 정보는 Git에서 제외하고, 설정과 검사 원본만 파일별로 허용하세요. 공개 URL 탐색은 기본적으로 화면 정보를 모델에 보낼 수 있습니다. 전송을 끄려면 `--no-ai`를 사용하세요.
 
 ## 기능 명세와 테스트 연결
 
 1. 초기화로 만든 `docs/specs/_template.md`를 프로젝트의 `docs/specs/`에 새 파일명으로 복사합니다. 기능 ID, 코드 경로, 인수 조건을 앱에 맞게 고칩니다.
 2. JavaScript 또는 TypeScript 테스트의 `it` 또는 `test` 제목에 인수 조건 ID를 넣고 프로젝트의 테스트를 실행합니다.
-3. 명세의 상태를 `ready`로 바꾸고 `npx ade qa check`를 실행합니다. 이 명령은 테스트 제목만 확인합니다. 명세가 없거나 모두 초안이면 검사 대상이 없어도 성공할 수 있습니다.
-4. 폐기 가능한 환경에서 `npx ade qa run http://127.0.0.1:3000`으로 기존 버그를 재확인합니다. 새 시나리오 탐색은 `--ai`가 필요합니다. [AI를 준비](#ai-준비)하고 명세와 화면 텍스트 전송을 허용한 경우에만 사용하세요. 실제로 데이터를 바꿀 수 있습니다. 결과는 `docs/qa/`와 `.ade/qa/`에 남습니다.
+3. E2E를 작성하는 단계에서 고급 E2E도 작성하고 실행합니다. 처음 등록하려면 화면 명세에 `route`와 `status: ready`가 필요합니다. 등록 전에 명세의 기대 동작과 근거를 확인합니다.
+4. `ade qa check --development`로 누락된 테스트와 명세 오류를 확인합니다. `deferred`는 CI가 확인할 항목입니다. 통과로 세지 않습니다. 테스트 실행 여부는 별도로 확인하세요.
+5. 개발 검사가 끝나면 `ade code-map --development`로 지도를 갱신합니다. 명세가 없거나 모두 초안이면 정적 검사만으로 완료를 선언할 수 없습니다.
 
-## 프로젝트 전용 QA agent
+## 개발 E2E와 CI 브라우저 QA
 
-프로젝트의 명세, 코드, 위험, 기존 테스트를 읽고 **그 프로젝트에만 맞는 검사 코드**를 만들어 관리합니다. 화면의 실제 상태(입력값, 비활성 버튼, 조합된 문장)와 앱의 API 데이터를 명세와 비교합니다. 작성은 AI가 하고, 등록한 뒤에는 AI 없이 실행합니다. macOS 또는 격리를 지원하는 Linux에서 실행합니다.
+기존 0.10.0 사용자는 아래 명령이 포함된 버전으로 갱신하고 공통 스킬도 함께 갱신해야 합니다.
+
+**개발 단계**에서는 `.ade/qa`의 고급 E2E를 단위·일반 E2E 테스트와 함께 관리합니다. `ade project e2e <주소>`로 입증·등록·전체 실행을 하고 `ade qa sync --e2e`로 다시 확인합니다. 검사가 없는 QA 항목과 질문은 `deferred`에 남고, 이미 작성한 검사의 실패나 입증 만료는 해결해야 합니다. `ready`는 실행과 정적 검사에서 각각 확인합니다. 원본과 같고 입증이 유효한 검사에서 `covers`의 조건 ID와 검사 제목의 `BUG-XXXXXXXX`를 E2E 테스트로 인정합니다. 개발 검사, 전체 검사와 코드 지도가 같은 등록본을 읽습니다. 지정한 `--agent-home`과 `--agent-name`은 각 명령에 동일하게 붙이세요. 테스트가 존재해도 최근 실행의 성공 여부는 따로 확인해야 합니다.
+
+`ade qa sync --e2e`에서 원본과 등록본이 다르면 `current: false`가 됩니다. 원본이 바뀌면 `ade project e2e <주소>`로 등록합니다. 등록본에만 변경이 있으면 내용을 확인하고 `ade project save`로 원본에 반영하세요.
+
+**CI 단계**에서만 폐기용 앱을 띄우고 다음 명령을 호출합니다. CI 구성과 일정은 프로젝트가 정합니다. 개발 스킬은 탐색기를 실행하지 않습니다.
+
+```sh
+node .ade/ade.mjs qa explore "$TEST_URL" --max-steps 100 --max-duration-ms 300000
+```
+
+개발할 때 `.ade/browser-qa/index.mjs`에 `starts`, `allow`, `invariants`, `observe`, `actions`, `judge`를 작성합니다. 상태에 따라 안전한 행동만 반환하세요. 예제는 설치한 스킬의 `references/browser-qa.md`에 있습니다. `.ade/.gitignore`에서 `!/browser-qa/`, `!/browser-qa/index.mjs`와 필요한 `lib` 파일만 각 이름으로 허용합니다. 이력과 보고서, 인증 정보는 커밋하지 않습니다. CI에서 탐색 이력을 이어 쓸 때는 `browser-qa-history`만 보존합니다.
+
+CI에서는 종료 코드와 표준 출력의 JSON을 함께 확인합니다. `passed`는 0, 새 브라우저에서 재현한 `failed`는 1, 시간 초과·도중 중단·의심만 남은 `incomplete`는 2입니다. 설정 오류는 종료 코드 1이며 판정 JSON이 없습니다. 단계 한도를 채운 실행은 통과해도 `untried`가 남을 수 있습니다.
+
+기존 `ade qa run`은 명세 기반 QA 장부의 버그를 재확인합니다. 새 명세 항목을 조사하려면 `--ai`로 명세와 화면 텍스트를 외부에 전송할 권한이 필요합니다. 자율 탐색 보고서는 이 장부와 별도입니다. 두 명령 모두 개발 절차에서 자동으로 실행하지 않습니다.
+
+## 고급 E2E 작성과 기존 명령
+
+프로젝트의 명세, 코드, 위험, 기존 테스트를 읽고 **그 프로젝트에만 맞는 검사 코드**를 만들어 관리합니다. 화면의 실제 상태(입력값, 비활성 버튼, 조합된 문장)와 앱의 API 데이터를 명세와 비교합니다. 개발자가 직접 작성하거나 개발 에이전트에게 맡기고, 등록한 뒤에는 AI 없이 실행합니다. 아래는 기존 명령으로 관리하는 방법입니다. macOS 또는 격리를 지원하는 Linux에서 실행합니다.
 
 `docs/specs/`에 `status: ready`이고 `route`가 있는 명세가 필요합니다. 앱은 버려도 되는 데이터로 띄우세요. 검사가 실제로 화면을 조작합니다.
 

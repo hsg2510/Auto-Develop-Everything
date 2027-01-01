@@ -170,3 +170,13 @@ it('QA-AGENT-20 asks for a new author when an example has lost its quotation', (
 it('QA-AGENT-11 proves a check again that has never been seen to pass', () => {
     expect(freshnessOf({ ...registered, proof: 'disputed' }, [todo], files)).toBe('reprove');
 });
+
+it('QA-CHECK-13 exclusions cannot hide a required E2E test', () => {
+    const specs = [spec('TODO', { criteria: [criterion('TODO-01', { check: 'e2e' })] })];
+    const manifest = { excluded: [{ id: 'TODO-01', reason: 'handled elsewhere' }] };
+    const coverage = (tests: ReturnType<typeof testCase>[]) =>
+        coverageOf({ specs, tests }, [], manifest, true);
+    expect(coverage([]).uncovered).toEqual(['TODO-01']);
+    expect(coverage([testCase(['TODO-01'])]).uncovered).toEqual(['TODO-01']);
+    expect(coverage([testCase(['TODO-01'], { level: 'e2e' })]).tested).toEqual(['TODO-01']);
+});

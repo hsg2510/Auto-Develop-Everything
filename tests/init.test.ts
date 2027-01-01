@@ -1,7 +1,8 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { breachSchema, browserQaCardSchema, exploreActionsSchema } from '@ade/contracts';
 import { expect, it } from 'vitest';
 
 const cli = path.resolve('apps/cli/dist/index.js');
@@ -30,26 +31,27 @@ it('ADE-INIT-21 installs a complete IOD workflow and its references for each age
         expect(body).toContain('assets/design-template.md');
         expect(body).toContain('references/gof.md');
         expect(body).toContain('ade code-map');
-        const qa = body.split('## 5. QA')[1]?.split('## 6.')[0];
-        expect(qa).toContain('references/qa.md#전용-검사의-실행-순서');
-        expect(qa).toMatch(/ade qa sync.*ade qa sync.*ade qa check/su);
+        const coding = body.split('## 3. 테스트와 구현')[1]?.split('## 4.')[0];
+        expect(coding).toMatch(/status: ready.*ade qa sync --e2e.*ade project e2e/su);
+        const finish = body.split('## 5. 개발 완료 확인')[1]?.split('## 6.')[0];
+        expect(finish).toContain('ade qa check --development');
+        expect(finish).toContain('deferred');
+        expect(body).toContain('ade code-map --development');
         expect(await read('assets/design-template.md')).toContain('GoF');
         expect(await read('references/gof.md')).toContain('Strategy');
         const instructions = await read('references/qa.md');
         expect(instructions).toContain('(qa-agent.md)');
-        expect(instructions).toContain('### 전용 검사의 실행 순서');
-        const steps = instructions.split('### 전용 검사의 실행 순서')[1]?.split('## 일반 QA')[0];
+        const steps = instructions.split('## 고급 E2E의 실행 순서')[1]?.split('\n## ')[0];
         expect(steps).toContain('ade qa validate <주소>');
-        expect(steps).toContain('ade project qa <주소>');
         expect(steps).toMatch(
-            /`ade qa sync`.*`ade qa sync <주소>`.*`ade qa run <주소> --agent`.*`ade qa sync`.*`ade qa check`/su
+            /`ade qa sync --e2e`.*`ade qa sync --e2e <주소>`.*`ade project save`.*`ade project e2e <주소>`.*`ade qa sync --e2e`/su
         );
         expect(await read('references/qa-agent.md')).toContain('ade qa validate');
     }
     expect(env.init()).toMatchObject({ created: [], updated: [] });
 });
 
-it('ADE-INIT-21 keeps feature QA planning and authoring in the repository and installed skills', async () => {
+it('ADE-INIT-21 plans and authors E2E while coding in the repository and installed skills', async () => {
     await using env = await project();
     env.init();
     const installed = agents.map(([, folder]) => path.join(env.cwd, folder));
@@ -57,23 +59,29 @@ it('ADE-INIT-21 keeps feature QA planning and authoring in the repository and in
         const read = (name: string) => readFile(path.join(folder, name), 'utf8');
         const body = await read('SKILL.md');
         const [design, implementation] = body.split('## 3. 테스트와 구현');
-        expect(design).toContain('references/qa.md#기능별-qa-설계');
+        expect(design).toContain('references/qa.md#기능별-검증-설계');
         const coding = implementation?.split('## 4.')[0];
         expect(coding).toContain('개발 에이전트');
-        expect(coding).toContain('references/qa.md#전용-검사-작성과-갱신');
-        expect(implementation).toContain('current: true');
-        expect(await read('assets/design-template.md')).toContain('전용 검사');
+        expect(coding).toContain('references/qa.md#고급-e2e-작성과-갱신');
+        expect(coding).toContain('references/browser-qa.md');
+        expect(await read('assets/design-template.md')).toContain('E2E 계획');
         const guide = await read('references/qa.md');
-        expect(guide).toContain('### 기능별 QA 설계');
-        const authoring = guide.split('### 전용 검사 작성과 갱신')[1]?.split('## 준비')[0];
-        for (const field of ['current: true', 'tested', 'covers', 'faults']) {
+        expect(guide).toContain('### 기능별 검증 설계');
+        const authoring = guide.split('### 고급 E2E 작성과 갱신')[1]?.split('## 준비')[0];
+        for (const field of ['tested', 'uncovered', 'covers', 'faults']) {
             expect(authoring).toContain(field);
         }
         expect(guide).toContain('ade project save');
     }
 });
 
-function previousGuide(folder: string) {
+const wording = {
+    '0.4.0':
+        'docs/specs/의 명세를 먼저 확인하고 인수 조건 ID가 있는 테스트, 구현, 품질 검사, QA와 회귀 테스트 순으로 진행한다.',
+    '0.10.0':
+        'docs/specs/의 명세 → 인터페이스 설계(IOD)와 GoF 검토 → 인수 조건 ID가 있는 테스트와 구현 → 품질 검사 → QA → 회귀 테스트 → 코드 지도 갱신 순으로 진행한다.',
+};
+function previousGuide(folder: string, version: keyof typeof wording = '0.4.0') {
     return [
         '# 팀 규칙',
         '## ADE 개발 절차',
@@ -81,7 +89,7 @@ function previousGuide(folder: string) {
         '기능을 추가하거나 동작을 바꾸거나 버그를 고칠 때 [ade-develop](' +
             folder +
             '/SKILL.md)을 따른다.',
-        'docs/specs/의 명세를 먼저 확인하고 인수 조건 ID가 있는 테스트, 구현, 품질 검사, QA와 회귀 테스트 순으로 진행한다.',
+        wording[version],
         '프로젝트 테스트를 실행한 뒤 `ade qa check`로 남은 일을 확인한다. docs/qa/ 상태는 손으로 바꾸지 않는다.',
         '# 끝',
     ].join('\r\n');
@@ -138,6 +146,161 @@ it.each([
     }
     expect(env.init()).toMatchObject({ updated: agents.map(([, folder]) => folder + '/' + guide) });
     expect(env.init()).toMatchObject({ updated: [], created: [] });
+});
+
+const released = [
+    'SKILL',
+    'assets/design-template',
+    'assets/develop-template',
+    'references/qa',
+    'references/qa-agent',
+    'references/quality-review',
+    'references/spec-format',
+];
+
+it('ADE-INIT-22 upgrades an untouched 0.10.0 and keeps the rules and files of the team', async () => {
+    await using env = await project();
+    env.init();
+    const team = '# 팀 규칙\n\n`ade qa run <주소> --ai`를 실행한다.\n';
+    await writeFile(path.join(env.cwd, '.ade/develop.md'), team);
+    for (const [guide, folder] of agents) {
+        await writeFile(path.join(env.cwd, guide), previousGuide(folder, '0.10.0'));
+        for (const name of released)
+            await writeFile(
+                path.join(env.cwd, folder, name + '.md'),
+                await readFile(`tests/support/init/0.10.0/${name}.txt`, 'utf8')
+            );
+        await rm(path.join(env.cwd, folder, 'references/browser-qa.md'));
+    }
+    const edited = path.join(env.cwd, agents[1][1], 'references/qa.md');
+    const original = await readFile(edited, 'utf8');
+    await writeFile(edited, original + '팀에서 추가함\n');
+    const failure = spawnSync(process.execPath, commands, { cwd: env.cwd, encoding: 'utf8' });
+    expect(failure.status).toBe(1);
+    expect(failure.stderr).toContain(agents[1][1] + '/references/qa.md');
+    expect(await readFile(path.join(env.cwd, 'AGENTS.md'), 'utf8')).not.toContain('--development');
+    await writeFile(edited, original);
+    const result = env.init();
+    for (const [guide, folder] of agents) {
+        const files = released.map((name) => `${folder}/${name}.md`);
+        expect(result).toHaveProperty('updated', expect.arrayContaining([guide, ...files]));
+        expect(result).toHaveProperty(
+            'created',
+            expect.arrayContaining([folder + '/references/browser-qa.md'])
+        );
+        for (const name of [...released, 'references/browser-qa']) {
+            const source = await readFile(path.join(agents[0][1], name + '.md'), 'utf8');
+            expect(await readFile(path.join(env.cwd, folder, name + '.md'), 'utf8')).toBe(source);
+        }
+        const body = await readFile(path.join(env.cwd, guide), 'utf8');
+        expect(body.split('## ADE 개발 절차')).toHaveLength(2);
+        expect(body).toContain('ade qa check --development');
+        expect(body).not.toContain('→ QA →');
+        expect(body.endsWith('\r\n# 끝')).toBe(true);
+    }
+    expect(await readFile(path.join(env.cwd, '.ade/develop.md'), 'utf8')).toBe(team);
+    expect(env.init()).toMatchObject({ created: [], updated: [] });
+});
+
+it('ADE-INIT-24 leaves browser QA to the CI in every installed instruction', async () => {
+    await using env = await project();
+    env.init();
+    for (const [guide, folder] of agents) {
+        const read = (name: string) => readFile(path.join(env.cwd, folder, name), 'utf8');
+        const body = await read('SKILL.md');
+        expect(body).toContain('브라우저 QA를 실행하지 않는 규칙은 `.ade/develop.md`보다 우선한다');
+        expect(body).not.toMatch(/ade qa (?:explore|run)/u);
+        expect(await readFile(path.join(env.cwd, guide), 'utf8')).toContain('CI에 맡긴다');
+        // Outside of the chapters about the CI, only the alias for older scripts is named.
+        const qa = await read('references/qa.md');
+        const [development, ci] = qa.split('## CI에서만 실행하는');
+        expect(development?.replace('`ade qa run <주소> --agent`', '')).not.toMatch(
+            /ade qa (?:explore|run)/u
+        );
+        for (const command of ['ade qa explore', '--ai', '--only BUG-'])
+            expect(ci).toContain(command);
+        const bugs = body.split('## 6. 버그를')[1]?.split('## 7.')[0];
+        expect(bugs).toContain('회귀 테스트');
+        expect(bugs).toContain('CI 재확인 대기');
+    }
+});
+
+interface Example {
+    default: {
+        observe: unknown;
+        actions: (scene: unknown) => unknown;
+        judge: (transition: unknown) => unknown[];
+    };
+}
+function isExample(value: unknown): value is Example {
+    if (typeof value !== 'object' || value === null || !('default' in value)) return false;
+    const module = value.default;
+    if (typeof module !== 'object' || module === null) return false;
+    return (
+        'observe' in module &&
+        'actions' in module &&
+        typeof module.actions === 'function' &&
+        'judge' in module &&
+        typeof module.judge === 'function'
+    );
+}
+
+it('ADE-INIT-24 ships an example that follows the contract of browser QA', async () => {
+    const guide = await readFile(path.join(agents[0][1], 'references/browser-qa.md'), 'utf8');
+    const code = guide.split('```js\n')[1]?.split('```')[0] ?? '';
+    const loaded: unknown = await import(
+        'data:text/javascript;base64,' + Buffer.from(code).toString('base64')
+    );
+    if (!isExample(loaded)) throw new Error('The example is not a browser QA module');
+    const { observe, actions, judge, ...card } = loaded.default;
+    expect(observe).toBeTypeOf('function');
+    const { allow, starts } = browserQaCardSchema.parse(card);
+    expect(allow.paths).toEqual(expect.arrayContaining([...starts]));
+    const state = { screen: '목록 있음', items: ['빵'], count: '1' };
+    const controls = [
+        { role: 'textbox', name: '제목', disabled: false },
+        { role: 'button', name: '추가', disabled: false },
+        { role: 'button', name: '전체 삭제', disabled: false },
+    ];
+    const offered = exploreActionsSchema.parse(actions({ state, controls, suggested: [] }));
+    expect(offered.map(({ id }) => id)).toEqual(['reload', 'add-empty', 'add']);
+    for (const { kind } of offered.flatMap(({ steps }) => steps))
+        expect(allow.steps).toContain(kind);
+    const breaches = (transition: unknown) =>
+        judge(transition).map((breach) => breachSchema.parse(breach));
+    expect(breaches({ before: null, action: null, after: state })).toEqual([]);
+    const action = offered[2];
+    const lost = { screen: '목록 있음', items: ['우유'], count: '3' };
+    expect(breaches({ before: state, action, after: lost }).map((item) => item.invariant)).toEqual([
+        'count-matches',
+        'add-keeps-others',
+    ]);
+});
+
+it('ADE-INIT-25 shares only the browser QA files that the author allows', async () => {
+    await using env = await project();
+    const { cwd } = env;
+    execFileSync('git', ['init', '-q'], { cwd });
+    env.init();
+    const ignore = path.join(cwd, '.ade/.gitignore');
+    expect(await readFile(ignore, 'utf8')).not.toContain('browser-qa');
+    await mkdir(path.join(cwd, '.ade/browser-qa/lib'), { recursive: true });
+    for (const name of ['index.mjs', 'lib/todos.mjs', 'lib/draft.mjs', 'history.json'])
+        await writeFile(path.join(cwd, '.ade/browser-qa', name), '');
+    const visible = () =>
+        execFileSync('git', ['ls-files', '--others', '--exclude-standard', '.ade/browser-qa'], {
+            cwd,
+            encoding: 'utf8',
+        });
+    expect(visible()).toBe('');
+    const guide = path.join(cwd, agents[0][1], 'references/browser-qa.md');
+    const text = await readFile(guide, 'utf8');
+    const lines = text.split('```gitignore\n')[1]?.split('```')[0]?.replaceAll(/^ +/gmu, '');
+    await appendFile(ignore, lines ?? '');
+    expect(visible()).toBe('.ade/browser-qa/index.mjs\n.ade/browser-qa/lib/todos.mjs\n');
+    const before = await readFile(ignore, 'utf8');
+    expect(env.init()).toMatchObject({ created: [], updated: [] });
+    expect(await readFile(ignore, 'utf8')).toBe(before);
 });
 
 const rules = '.ade/develop.md';

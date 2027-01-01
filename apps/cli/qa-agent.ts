@@ -55,8 +55,12 @@ export interface VisitOptions extends PlaceOptions {
     readonly maxDurationMs?: number;
 }
 function placeOptions(command: Command): Command {
+    return evidenceOptions(
+        command.option('--project <folder>', 'folder that holds docs/specs and the code', '.')
+    );
+}
+export function evidenceOptions(command: Command): Command {
     return command
-        .option('--project <folder>', 'folder that holds docs/specs and the code', '.')
         .option('--agent-home <folder>', 'keeps the agents outside of the projects (ADE_QA_HOME)')
         .option('--agent-name <name>', 'use the agent with this name for any copy of the project');
 }
@@ -189,7 +193,10 @@ export function showRun(report: AgentReport): void {
     }
     const { uncovered } = report.coverage;
     if (uncovered.length > 0) log(`ade: 아무도 확인하지 않는 조건: ${uncovered.join(', ')}`);
-    log(`ade: 전용 검사 판정: ${report.verdict}`);
+    const { deferred } = report.coverage;
+    if (deferred !== undefined && deferred.length > 0)
+        log(`ade: CI 확인 대기: ${deferred.join(', ')}`);
+    log(`ade: ${deferred ? '고급 E2E' : '전용 검사'} 판정: ${report.verdict}`);
     if (report.verdict !== 'passed') process.exitCode = 1;
 }
 /** `qa run --agent`: runs what is registered for the project. No model takes part. */
@@ -242,16 +249,20 @@ export function addAgentCommands(cli: Command, qa: Command): void {
         });
     });
     const sync = visitOptions(qa.command('sync [url]'))
+        .option('--e2e', 'report outstanding browser QA separately from E2E work')
         .description('tell what has changed since the checks were proven; an address proves again')
         .option('--ai', 'let the provider rewrite outdated checks; sends documents and code to it')
         .addOption(providerOption());
     sync.action(async (url: string | undefined) => {
-        const options = sync.opts<VisitOptions & ProviderOptions & { ai?: boolean }>();
+        const options = sync.opts<
+            VisitOptions & ProviderOptions & { ai?: boolean; e2e?: boolean }
+        >();
+        if (options.e2e === true && options.ai === true) throw new Error('Agent runs without AI');
         if (options.ai === true && url === undefined) throw new Error('Agent address missing');
         const visit = url === undefined ? undefined : agentVisitSchema.parse(visitOf(url, options));
         const request = visit ?? agentPlaceSchema.parse(placeOf(options));
         await use(cli, options, async (workshop, signal) => {
-            const receipt = await workshop.sync(request, signal);
+            const receipt = await workshop.sync(request, signal, options.e2e);
             const { uncovered, rewrite, remove } = receipt.changes;
             const work = [uncovered, rewrite, remove].some((ids) => ids.length > 0);
             if (options.ai === true && visit !== undefined && work) {
@@ -263,6 +274,10 @@ export function addAgentCommands(cli: Command, qa: Command): void {
             todo(receipt.changes);
             if (receipt.current) log('ade: 전용 검사가 지금 명세와 코드에 맞습니다.');
             else {
+                if (receipt.problems.some(({ check }) => check === '.ade/qa')) {
+                    process.exitCode = 1;
+                    return;
+                }
                 if (work || visit !== undefined) nextSteps(receipt.folders);
                 else log('ade: 앱의 주소를 주고 다시 실행하면 AI 없이 다시 입증합니다.');
                 process.exitCode = 1;

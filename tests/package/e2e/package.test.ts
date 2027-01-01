@@ -42,6 +42,7 @@ it('ADE-PACK-01 ships the management app, CLI and SDK declarations without works
         expect.arrayContaining([
             'web/app/index.html',
             'cli/index.js',
+            'cli/workflow/references/browser-qa.md',
             'index.d.ts',
             'README.md',
             'spec-template.md',
@@ -84,6 +85,11 @@ it('ADE-PACK-02 uses the standalone CLI and SDK from the same consumer', async (
     await connectRuntime(modules);
     const cli = path.join(folder, 'cli/index.js');
     expect(run(cwd, cli, '--help')).toContain('explore');
+    expect(run(cwd, cli, 'project', 'e2e', '--help')).toContain('project e2e');
+    expect(run(cwd, cli, 'qa', 'explore', '--help')).toContain('--no-history');
+    expect(run(cwd, cli, 'qa', 'sync', '--help')).toContain('--e2e');
+    const development: unknown = JSON.parse(run(cwd, cli, 'qa', 'check', '--development'));
+    expect(development).toMatchObject({ scope: 'development', ready: true, deferred: [] });
     const gate: unknown = JSON.parse(run(cwd, cli, 'qa', 'check'));
     expect(gate).toMatchObject({ ready: true, counts: { specs: 0 } });
     const result: unknown = JSON.parse(

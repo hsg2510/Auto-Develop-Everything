@@ -15,6 +15,8 @@ import { z } from 'zod';
 import { confinable } from './launch.js';
 import { inSandbox, type Respond } from './session.js';
 
+export { SandboxedExplorer } from './explorer.js';
+
 export interface SandboxLimits {
     readonly observeMs: number;
     readonly judgeMs: number;

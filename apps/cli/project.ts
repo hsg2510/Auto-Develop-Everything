@@ -83,7 +83,10 @@ function setUp(result: SetupResult): void {
     log(`ade: 이 프로젝트는 ADE ${result.version}을 사용합니다. 아래처럼 실행하세요.`);
     if (managesProjects(result.version)) {
         log('  node .ade/ade.mjs project browser');
-        log('  node .ade/ade.mjs project qa <폐기용 앱의 주소>');
+        log('  node .ade/ade.mjs project status');
+        log(
+            'ade: 검사 원본이 있으면 project e2e <폐기용 앱의 주소>를 사용하세요. 이 명령이 없는 버전은 project qa를 사용하세요.'
+        );
     } else {
         log('  node .ade/ade.mjs qa run <폐기용 앱의 주소> --agent');
         log(
@@ -147,9 +150,13 @@ function addChecks(cli: Command, project: Command): void {
         });
     });
 }
-function addRun(cli: Command, project: Command): void {
-    const qa = visitOptions(project.command('qa [url]'))
-        .description('register the checks in .ade/qa where needed, and run them without AI')
+function addRun(cli: Command, project: Command, name: 'e2e' | 'qa'): void {
+    const qa = visitOptions(project.command(`${name} [url]`))
+        .description(
+            name === 'e2e'
+                ? 'prove and run project E2E tests without autonomous exploration'
+                : 'legacy project checks including coverage of browser QA questions'
+        )
         .option('--only <ids>', 'checks, features or criteria, separated by commas', (value) =>
             value.split(',').map((item) => item.trim())
         );
@@ -159,6 +166,7 @@ function addRun(cli: Command, project: Command): void {
         const request = projectRunSchema.parse({
             ...visitValues(options),
             only,
+            ...(name === 'e2e' ? { e2e: true } : {}),
             ...(url === undefined ? {} : { url }),
         });
         await use(cli, options, async (desk, signal) => {
@@ -169,7 +177,11 @@ function addRun(cli: Command, project: Command): void {
                 return;
             }
             const { report, files } = run;
-            print({ enrolled: enrolled?.registered ?? null, ...summaryOf(report, files) });
+            print({
+                enrolled: enrolled?.registered ?? null,
+                ...summaryOf(report, files),
+                ...(name === 'e2e' ? { mode: 'e2e' } : {}),
+            });
             if (enrolled !== null) log('ade: .ade/qa의 검사를 이 앱에서 확인하고 등록했습니다.');
             showRun(report);
         });
@@ -183,7 +195,8 @@ export function addProjectCommands(cli: Command): void {
     addSetup(cli, project, 'init');
     addSetup(cli, project, 'update');
     addChecks(cli, project);
-    addRun(cli, project);
+    addRun(cli, project, 'e2e');
+    addRun(cli, project, 'qa');
     const status = placed(project.command('status')).description(
         'show the version, the state of the checks and where results are kept'
     );

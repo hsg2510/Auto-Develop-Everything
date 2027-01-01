@@ -22,19 +22,28 @@ const resources = [
     'references/quality-review.md',
     'references/qa.md',
     'references/qa-agent.md',
+    'references/browser-qa.md',
 ];
 
 // Only exact matches from released archives or the 0e62fd4 checkout are safe to replace.
 const previous = new Map([
     [
         'assets/design-template.md',
-        ['a6d701cd13789a0219b0a80cb7644476f35a24b100a97ec3c41f84bad179a519'],
+        [
+            'a6d701cd13789a0219b0a80cb7644476f35a24b100a97ec3c41f84bad179a519',
+            '583203f0f46cc8352f8f934d93f166f77008483b147af8f02a5b8702660406c4',
+        ],
+    ],
+    [
+        'assets/develop-template.md',
+        ['dec915b7f2d370971f474c1cdaa7a017429228eee9f87c11406eb33f7da01537'],
     ],
     [
         'references/qa-agent.md',
         [
             '8af43abc0cb6fd98f43861a9abf040e785e93cdd393e2b29bc517f8b9c437956',
             '4bd8ec0ea418edbe5706b5ff4dd005289dd1058b5d23e8dc72edd74551e927f7',
+            'a579bcce7666b0c745ed8d4458fa9d40d8266120bf0d4abee7da305d7a7ec620',
         ],
     ],
     [
@@ -42,13 +51,19 @@ const previous = new Map([
         [
             'a95a6e8d501750cb093b35ab90809fa921f3e4752d2f02c9661eeb49f1839b3a',
             '1d5c89dcd19083662e057c34e97e2994edde5f5a27cfc18b59ae0f72032185b3',
+            '20895d4fddfa2d9f3026d97a94f1252ef15957bada64b72c6914fcf73413a838',
         ],
+    ],
+    [
+        'references/spec-format.md',
+        ['4035316f4821d840e28f59e521d23b9120fab97b28668401c813296ca28e41c4'],
     ],
     [
         'references/quality-review.md',
         [
             'fe999c83dd20bcff6465e8f274dd27140c5d76d08d2710817fcaf52756be27b6',
             'bb4961735c40b220814255eb94ed7bed5a6891343d10fe97fac3d31df2e7497c',
+            '317df380e117aad71d380d99a5b53c9bb654dfa90daf1480ea84f0c20e821e70',
         ],
     ],
     [
@@ -58,21 +73,37 @@ const previous = new Map([
             '922dcff5f60b290cddb7ce99dc50c2074ea512746cf0c4542c2b303a0f11d503',
             '09d5dfb1f8fb4aa16eb3a66f70741f2185c5ca1d7712b3ab3004a4f35e8cc930',
             'f8007453dfb49280d5496a52af481e5b311ae2edd31fb0c65c2479f2374d9a30',
+            '889f577c3bdc058e989625f570707c64e8e0b9427fe78ee440dc7156412d7504',
         ],
     ],
 ]);
 
-function instructions(skill: string, legacy = false): string {
+const steps = [
+    'docs/specs/의 명세 → 인터페이스 설계(IOD)와 GoF 검토 → 인수 조건 ID가 있는 단위 테스트·E2E와 구현 → 품질 검사 → 버그의 회귀 테스트 → 코드 지도 갱신 순으로 진행한다.',
+    '프로젝트 테스트를 실행한 뒤 `ade qa check --development`로 남은 일을 확인한다. 브라우저 QA는 개발 중에 실행하지 않고 CI에 맡긴다. docs/qa/ 상태는 손으로 바꾸지 않는다.',
+];
+const oldCheck =
+    '프로젝트 테스트를 실행한 뒤 `ade qa check`로 남은 일을 확인한다. docs/qa/ 상태는 손으로 바꾸지 않는다.';
+// Wording of earlier releases, which is safe to replace.
+const previousSteps = [
+    [
+        'docs/specs/의 명세를 먼저 확인하고 인수 조건 ID가 있는 테스트, 구현, 품질 검사, QA와 회귀 테스트 순으로 진행한다.',
+        oldCheck,
+    ],
+    [
+        'docs/specs/의 명세 → 인터페이스 설계(IOD)와 GoF 검토 → 인수 조건 ID가 있는 테스트와 구현 → 품질 검사 → QA → 회귀 테스트 → 코드 지도 갱신 순으로 진행한다.',
+        oldCheck,
+    ],
+];
+
+function instructions(skill: string, lines: readonly string[] = steps): string {
     return [
         '## ADE 개발 절차',
         '',
         '기능을 추가하거나 동작을 바꾸거나 버그를 고칠 때 [ade-develop](' +
             skill +
             '/SKILL.md)을 따른다.',
-        legacy
-            ? 'docs/specs/의 명세를 먼저 확인하고 인수 조건 ID가 있는 테스트, 구현, 품질 검사, QA와 회귀 테스트 순으로 진행한다.'
-            : 'docs/specs/의 명세 → 인터페이스 설계(IOD)와 GoF 검토 → 인수 조건 ID가 있는 테스트와 구현 → 품질 검사 → QA → 회귀 테스트 → 코드 지도 갱신 순으로 진행한다.',
-        '프로젝트 테스트를 실행한 뒤 `ade qa check`로 남은 일을 확인한다. docs/qa/ 상태는 손으로 바꾸지 않는다.',
+        ...lines,
         '',
     ].join('\n');
 }
@@ -95,6 +126,17 @@ function resourceChange(file: string, text: string, resource?: string): Change {
     };
 }
 
+/** Replaces a block only when it stands on lines of its own. */
+function replaceBlock(text: string, old: string, next: string): string | undefined {
+    const offset = text.indexOf(old);
+    if (offset === -1) return undefined;
+    const end = offset + old.length;
+    const whole =
+        (offset === 0 || text[offset - 1] === '\n') &&
+        (end === text.length || /^\r?\n/u.test(text.slice(end, end + 2)));
+    return whole ? text.slice(0, offset) + next + text.slice(end) : undefined;
+}
+
 function guideChange(file: string, skill: string): Change {
     const before = existing(file);
     const text = instructions(skill);
@@ -102,16 +144,11 @@ function guideChange(file: string, skill: string): Change {
     if (before.replaceAll('\r\n', '\n').includes(text.trim()))
         return { file, action: 'unchanged', text };
     const newline = before.includes('\r\n') ? '\r\n' : '\n';
-    const legacy = instructions(skill, true).trim().replaceAll('\n', newline);
     const next = text.replaceAll('\n', newline);
-    const offset = before.indexOf(legacy);
-    if (
-        offset !== -1 &&
-        (offset === 0 || before[offset - 1] === '\n') &&
-        (offset + legacy.length === before.length ||
-            before.startsWith(newline, offset + legacy.length))
-    ) {
-        return { file, action: 'updated', text: before.replace(legacy, next.trim()) };
+    for (const lines of previousSteps) {
+        const old = instructions(skill, lines).trim().replaceAll('\n', newline);
+        const updated = replaceBlock(before, old, next.trim());
+        if (updated !== undefined) return { file, action: 'updated', text: updated };
     }
     if (before.includes('## ADE 개발 절차') && before.includes(skill + '/SKILL.md'))
         throw new InitError('기존 파일과 내용이 다릅니다: ' + file);
@@ -127,11 +164,10 @@ function importRules(claude: Change): Change {
     // A project with .claude/CLAUDE.md already had AGENTS.md ignored.
     if (claude.action !== 'created' || fs.existsSync('.claude/CLAUDE.md')) return claude;
     const [[guide, skill]] = skills;
-    const text = existing(guide)?.replaceAll('\r\n', '\n') ?? '';
-    const rules = text
-        .replace(instructions(skill).trim(), '')
-        .replace(instructions(skill, true).trim(), '')
-        .trim();
+    let rules = existing(guide)?.replaceAll('\r\n', '\n') ?? '';
+    for (const lines of [steps, ...previousSteps])
+        rules = rules.replace(instructions(skill, lines).trim(), '');
+    rules = rules.trim();
     return rules === '' ? claude : { ...claude, text: '@' + guide + '\n\n' + claude.text };
 }
 

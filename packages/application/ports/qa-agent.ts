@@ -94,6 +94,7 @@ export interface AgentChanges {
     readonly remove: readonly string[];
     /** Criteria on a screen that nothing watches. */
     readonly uncovered: readonly string[];
+    readonly deferred?: readonly string[];
 }
 /** A copy of the draft whose files no longer change. */
 export interface SealedAgent {
@@ -199,6 +200,6 @@ export interface QaAgentWorkshop {
     /** Lets the provider write what is missing, then validates it. */
     write(visit: AgentVisit, signal?: AbortSignal): Promise<ValidationReceipt>;
     /** Without an address it only tells what has changed. */
-    sync(place: AgentPlace | AgentVisit, signal?: AbortSignal): Promise<SyncReceipt>;
+    sync(place: AgentPlace | AgentVisit, signal?: AbortSignal, e2e?: boolean): Promise<SyncReceipt>;
     run(request: AgentRun, signal?: AbortSignal): Promise<AgentReceipt>;
 }

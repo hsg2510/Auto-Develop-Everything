@@ -18,6 +18,7 @@ for (const file of [
     'references/spec-format.md',
     'references/qa.md',
     'references/qa-agent.md',
+    'references/browser-qa.md',
 ]) {
     const target = path.join(workflow, file);
     mkdirSync(path.dirname(target), { recursive: true });

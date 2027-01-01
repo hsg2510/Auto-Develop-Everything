@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { AgentDraft, Registration, Violation } from '@ade/contracts';
+import { projectTests } from './view.js';
 import { itemsIn, specOf, TOKEN, watching, World, type Behaviour } from './testing/world.js';
 
 let world: World;
@@ -130,6 +131,35 @@ describe('validating a draft', () => {
         world.store.manifest = { ...world.store.manifest, excluded };
         expect(await world.validate()).toMatchObject({ problems: [] });
     });
+});
+
+it('QA-CHECK-12 admits only complete regression IDs in fresh E2E titles', async () => {
+    const title = 'BUG-00000001 BUG-00000001 (BUG-AABBCCDD) BUG-00000001A X-BUG-AABBCCCC TODO-02';
+    const current = await registered(watching('entry-shown', ['TODO-01'], { title }));
+    const read = () =>
+        projectTests(
+            '/app',
+            {
+                specs: world.specs,
+                tests: [],
+                problems: [],
+                warnings: [],
+                bugs: [],
+                ledger: { version: 1, entries: [] },
+            },
+            current,
+            {
+                read: () =>
+                    Promise.resolve([...world.files].map(([file, item]) => ({ file, ...item }))),
+                tests: () => Promise.resolve([]),
+                facts: () => Promise.resolve([]),
+            }
+        );
+    expect(await read()).toMatchObject([
+        { level: 'e2e', ids: ['TODO-01', 'BUG-00000001', 'BUG-AABBCCDD'] },
+    ]);
+    recode();
+    expect(await read()).toEqual([]);
 });
 
 describe('running the registered checks', () => {

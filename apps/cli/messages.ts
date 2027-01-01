@@ -70,6 +70,12 @@ const errors = new Map(
         'Agent runs without AI':
             '--agent는 등록된 검사를 AI 없이 실행합니다. --ai를 빼거나, 검사를 다시 쓰려면 ade qa sync <주소> --ai를 사용하세요.',
         'Agent option missing': '--agent-home과 --agent-name은 --agent와 함께 사용하세요.',
+        'Browser QA missing':
+            '.ade/browser-qa/index.mjs가 없습니다. ade-develop 스킬의 references/browser-qa.md를 보고 작성하거나 --project를 확인하세요.',
+        'Browser QA linked elsewhere':
+            '.ade/browser-qa나 그 안의 파일이 심볼릭 링크라서 실행하지 않았습니다.',
+        'Browser QA too large':
+            '.ade/browser-qa에는 1MB 이하의 .mjs 파일을 200개까지 둘 수 있습니다.',
         'sandbox-unavailable':
             '생성된 검사를 격리할 수 없어 실행하지 않았습니다. Linux에서는 /usr/bin/bwrap과 사용자 네임스페이스를, macOS에서는 sandbox-exec를 확인하세요.',
         'ADE archive missing':
@@ -161,6 +167,8 @@ export function explain(error: unknown): string {
         return `app.command가 주소를 알려 주기 전에 끝났습니다. 종료 코드 ${code}`;
     if (message.startsWith('Recovered state differs'))
         return '저장된 상태와 복구한 상태가 달라 재개를 중단했습니다. 기록은 그대로 있습니다.';
+    const [, flaw] = /^Browser QA invalid: ([^]+)$/u.exec(message) ?? [];
+    if (flaw !== undefined) return `.ade/browser-qa/index.mjs를 사용할 수 없습니다. ${flaw}`;
     return (
         errors.get(message) ??
         launcherTrouble(error) ??

@@ -4,11 +4,13 @@
 
 ## 개발 절차
 
-코드를 쓰거나 고칠 때는 [ade-develop skill](.agents/skills/ade-develop/SKILL.md)을 따른다. 예시 지도와 명세 → 인터페이스 설계(IOD) → 테스트와 구현 → 품질 검사와 리팩토링 → QA → 버그의 회귀 테스트 → 코드 지도 갱신 순서로 진행한다.
+코드를 쓰거나 고칠 때는 [ade-develop skill](.agents/skills/ade-develop/SKILL.md)을 따른다. 예시 지도와 명세 → 인터페이스 설계(IOD) → 단위 테스트·E2E와 구현 → 품질 검사와 리팩토링 → 개발 완료 확인 → 버그의 회귀 테스트 → 코드 지도 갱신 순서로 진행한다.
 
 - 기능 명세는 `docs/specs/`에 둔다. 동작을 바꾸면 명세를 먼저 고친다.
 - 구현 전에 스킬의 규모별 설계 기준을 적용한다. 전체·변경 설계는 `docs/designs/`에 기록하고 GoF 패턴 선택 근거와 구현 진입 조건을 확인한다.
 - 테스트 제목에 증명하는 인수 조건이나 버그의 ID를 적는다.
+- 고급 E2E(`.ade/qa/`)를 쓰면 구현 단계에서 일반 테스트와 함께 작성하고 `ade project e2e <주소>`로 실행한다.
+- 브라우저 QA(`ade qa explore`, 일반 `ade qa run`)는 CI에서만 실행한다. 개발 중에는 지원 코드(`.ade/browser-qa/`)만 작성한다.
 - `docs/qa/`는 `ade qa`가 관리한다. 상태를 손으로 바꾸지 않는다.
 - 사내 npm registry에 게시할 때는 [npm-release skill](.agents/skills/npm-release/SKILL.md)을 따른다. `npm publish`를 직접 실행하지 않는다. 사람이 그 버전의 게시를 승인하기 전에는 `--publish`를 쓰지 않는다.
 
@@ -43,5 +45,5 @@
 
 ## 검증
 
-첫 구현 단위가 완성되면 `pnpm typecheck`와 `pnpm lint`를 실행한다. 작업을 마칠 때 `pnpm check`(typecheck, lint, format:check, check:deps)와 `pnpm build`, 변경 범위의 테스트를 실행하고 `ade qa check`로 남은 일이 없는지 확인한다. 구현을 변경한 경우 검증 후 `ade code-map`으로 코드 지도를 갱신한다.
+첫 구현 단위가 완성되면 `pnpm typecheck`와 `pnpm lint`를 실행한다. 작업을 마칠 때 `pnpm check`(typecheck, lint, format:check, check:deps)와 `pnpm build`, 변경 범위의 테스트를 실행하고 `ade qa check --development`로 개발에서 남은 일이 없는지 확인한다. `deferred` 항목은 CI에서 확인할 일로 나눠 알린다. 구현을 변경한 경우 검증 후 `ade code-map --development`로 코드 지도를 갱신한다.
 자동 검사 기준은 [ESLint 설정](eslint.config.mjs)과 [TypeScript 설정](tsconfig.base.json)을 따른다. 구조에 영향을 주는 기준이 바뀌면 이 문서도 함께 갱신한다.

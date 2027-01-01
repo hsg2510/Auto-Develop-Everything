@@ -1,6 +1,6 @@
 /** What the program sends first. `seen` is what an earlier process has observed. */
 export interface Order {
-    readonly mode: 'describe' | 'observe' | 'judge';
+    readonly mode: 'describe' | 'observe' | 'actions' | 'judge';
     readonly file: string;
     readonly seen?: unknown;
 }
@@ -75,10 +75,17 @@ export class Guest {
         if (typeof observe !== 'function' || typeof judge !== 'function')
             throw new Error('observe and judge must be functions');
         if (mode === 'describe') return card;
+        if (mode === 'actions') return this.#choose(card['actions'], seen);
         const answer: unknown =
             mode === 'observe'
                 ? observe.call(undefined, this.#tools())
                 : judge.call(undefined, seen);
+        return answer;
+    }
+    /** Only the browser QA code of a project has this function. */
+    #choose(actions: unknown, scene: unknown): unknown {
+        if (typeof actions !== 'function') throw new Error('actions must be a function');
+        const answer: unknown = actions.call(undefined, scene);
         return answer;
     }
     /** The parameter `qa` of `observe`. */

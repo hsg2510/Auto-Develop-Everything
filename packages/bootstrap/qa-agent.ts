@@ -1,14 +1,15 @@
 import path from 'node:path';
 import { Adoption } from '@ade/adoption';
-import type { AgentPlace, Provider } from '@ade/contracts';
+import { agentPlaceSchema, type AgentPlace, type Provider } from '@ade/contracts';
 import type {
     AgentEvent,
     OriginalsState,
     ProjectSourcesPort,
     QaAgentWorkshop,
+    QaProjectPort,
     QaAuthorPort,
 } from '@ade/ports';
-import { AgentWorkshop } from '@ade/qa-agent';
+import { AgentWorkshop, projectTests } from '@ade/qa-agent';
 import { AgentFiles, ProjectOriginals, ProjectSettings } from '@ade/qa-agent-files';
 import { QaBrowserRuntime } from '@ade/qa-browser';
 import { ProjectFiles } from '@ade/qa-files';
@@ -58,7 +59,7 @@ const sources: ProjectSourcesPort = {
     },
 };
 /** An agent that was given a place of its own is not looked for anywhere else. */
-function placeOf(given: string | undefined): { readonly home: string; readonly before?: string } {
+function placeOf(given?: string): { readonly home: string; readonly before?: string } {
     const chosen = given ?? process.env['ADE_QA_HOME'];
     if (chosen !== undefined && chosen !== '') return { home: chosen };
     // Version 0.6.0 kept them in the second folder.
@@ -94,6 +95,10 @@ export interface WorkshopParts {
     readonly ready: (place: AgentPlace) => Promise<void>;
     readonly close: () => Promise<void>;
 }
+function ownPlace({ project, name }: AgentPlace): AgentPlace {
+    return name === undefined ? { project } : { project, name };
+}
+
 /** Everything around the agent of one project, joined once for both entries. */
 export function workshopParts(options: QaWorkshopOptions): WorkshopParts {
     const { guide, home, mirror } = options;
@@ -114,9 +119,8 @@ export function workshopParts(options: QaWorkshopOptions): WorkshopParts {
         apps: new ProjectApps(adeHome()),
     });
     /** What an earlier version has registered is there before anything looks for it. */
-    const ready = async ({ project, name }: AgentPlace): Promise<void> => {
-        const own = name === undefined ? { project } : { project, name };
-        const { left } = await store.inherit(own);
+    const ready = async (place: AgentPlace): Promise<void> => {
+        const { left } = await store.inherit(ownPlace(place));
         if (left !== null) options.left?.(left);
     };
     return { store, workshop, archives, settings, adoption, ready, close };
@@ -126,14 +130,14 @@ export function workshopParts(options: QaWorkshopOptions): WorkshopParts {
 export function createQaWorkshop(options: QaWorkshopOptions): QaWorkshop {
     const { workshop, adoption, ready, close } = workshopParts(options);
     /** The checks of a fresh clone lie in the project. Its work folder gets them here. */
-    const prepared = async <T>(place: AgentPlace, work: () => Promise<T>): Promise<T> => {
-        const { project, name } = place;
+    const prepared = async <T>(
+        place: AgentPlace,
+        work: (state: OriginalsState) => Promise<T>
+    ): Promise<T> => {
         await ready(place);
-        const restored = await adoption.restore(
-            name === undefined ? { project } : { project, name }
-        );
+        const restored = await adoption.restore(ownPlace(place));
         options.restored?.(restored);
-        return work();
+        return work(restored);
     };
     return {
         setup: (place) => prepared(place, () => workshop.setup(place)),
@@ -142,8 +146,60 @@ export function createQaWorkshop(options: QaWorkshopOptions): QaWorkshop {
         enroll: (visit, files, signal) =>
             prepared(visit, () => workshop.enroll(visit, files, signal)),
         write: (visit, signal) => prepared(visit, () => workshop.write(visit, signal)),
-        sync: (request, signal) => prepared(request, () => workshop.sync(request, signal)),
+        sync: (request, signal, e2e) =>
+            prepared(request, ({ registered }) =>
+                e2e === true && (registered === 'unsaved' || registered === 'outdated')
+                    ? staleReceipt(workshop, request, registered)
+                    : workshop.sync(request, signal, e2e)
+            ),
         run: (request, signal) => prepared(request, () => workshop.run(request, signal)),
         close,
+    };
+}
+
+// Never reprove an old copy just because an address was supplied.
+async function staleReceipt(
+    workshop: AgentWorkshop,
+    request: AgentPlace,
+    registered: 'unsaved' | 'outdated'
+) {
+    const { folders, changes } = await workshop.setup(request, true);
+    const message =
+        registered === 'unsaved'
+            ? '등록한 검사를 검토하고 ade project save로 저장하세요.'
+            : '원본이 바뀌었습니다. ade project e2e로 최신 원본을 등록하세요.';
+    return {
+        current: false,
+        changes,
+        folders,
+        renewed: [],
+        problems: [{ check: '.ade/qa', message }],
+    };
+}
+
+export interface EvidenceOptions {
+    readonly agentHome?: string;
+    readonly agentName?: string;
+}
+
+/** Read only the sealed test descriptions. Never import project code or start a browser. */
+export function projectWithChecks(options: EvidenceOptions = {}): QaProjectPort {
+    const projectFiles = new ProjectFiles();
+    return {
+        saveBug: projectFiles.saveBug.bind(projectFiles),
+        saveLedger: projectFiles.saveLedger.bind(projectFiles),
+        async load(project) {
+            const place = agentPlaceSchema.parse({ project, name: options.agentName });
+            const state = await projectFiles.load(project);
+            const files = await new ProjectOriginals().read(project);
+            if (!files || ![...files.keys()].some((name) => name.startsWith('checks/')))
+                return state;
+            const store = new AgentFiles({ ...placeOf(options.agentHome), guide: '' });
+            const current = await store.current(place);
+            if (current?.id !== store.identify(files)) return state;
+            await store.open(place, current);
+            const e2e = await projectTests(project, state, current, sources);
+            return { ...state, tests: [...state.tests, ...e2e] };
+        },
     };
 }

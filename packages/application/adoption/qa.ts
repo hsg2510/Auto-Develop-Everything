@@ -26,13 +26,18 @@ export class ProjectQa {
         if (registered === 'unsaved') throw new Error('QA registration not saved');
         const app = await this.#app(place, request, signal);
         try {
-            const { only, ...visit } = agentRunSchema.parse({ ...request, url: app.url });
+            const { only, e2e, ...visit } = agentRunSchema.parse({ ...request, url: app.url });
             const enrolled =
                 registered === 'same'
                     ? null
                     : await this.deps.workshop.enroll(agentVisitSchema.parse(visit), files, signal);
             const refused = enrolled !== null && enrolled.registered === null;
-            const run = refused ? null : await this.deps.workshop.run({ ...visit, only }, signal);
+            const run = refused
+                ? null
+                : await this.deps.workshop.run(
+                      { ...visit, only, ...(e2e === true ? { e2e } : {}) },
+                      signal
+                  );
             return { restored, enrolled, run };
         } finally {
             await app.stop();

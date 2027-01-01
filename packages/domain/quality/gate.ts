@@ -58,9 +58,9 @@ function openBug(bug: Bug): readonly Blocker[] {
     const message = `${about(bug)} 버그가 남아 있습니다. 고친 뒤 QA로 다시 확인하세요.`;
     return [{ kind: 'open-bug', id: bug.id, message }];
 }
-function untestedBug(bug: Bug, { tests }: QaState): readonly Blocker[] {
+function untestedBug(bug: Bug, { tests }: QaState, requireLevel: boolean): readonly Blocker[] {
     const { id, status, testLevel } = bug;
-    const named = testsNaming(id, tests).length > 0;
+    const named = testsNaming(id, tests).some((test) => !requireLevel || test.level === testLevel);
     if (status === 'open' || (status === 'closed' && named)) return [];
     const lack = `버그가 다시 생기는지 확인하는 테스트가 없습니다. 제목에 이 ID를 적은 ${levels[testLevel]} 테스트를 추가하세요.`;
     const rest = '버그의 테스트가 생겼습니다. QA로 다시 확인해 버그를 닫으세요.';
@@ -88,6 +88,9 @@ function counts(state: QaState): QaGate['counts'] {
 }
 /** Whether the project may be called finished, and if not, everything that is still to do. */
 export function evaluateGate(state: QaState): QaGate {
+    return evaluate(state, false);
+}
+function evaluate(state: QaState, requireLevel: boolean): QaGate {
     const done = ready(state);
     const criteria = done.flatMap((spec) => spec.criteria);
     const bugs = livingBugs(state);
@@ -96,8 +99,34 @@ export function evaluateGate(state: QaState): QaGate {
         ...criteria.flatMap((criterion) => missingTest(criterion, state)),
         ...done.flatMap((spec) => unverified(spec, state)),
         ...bugs.flatMap((bug) => openBug(bug)),
-        ...bugs.flatMap((bug) => untestedBug(bug, state)),
+        ...bugs.flatMap((bug) => untestedBug(bug, state, requireLevel)),
     ];
     const { warnings } = state;
     return { ready: blockers.length === 0, blockers, warnings, counts: counts(state) };
+}
+
+/** Pending CI work stays visible. Development cannot discharge a bug without its regression test. */
+export function developmentGate(
+    state: QaState
+): QaGate & { readonly deferred: readonly Blocker[] } {
+    const gate = evaluate(state, true);
+    const pending = new Set(
+        livingBugs(state)
+            .filter(
+                (bug) =>
+                    bug.status !== 'closed' &&
+                    testsNaming(bug.id, state.tests).some((test) => test.level === bug.testLevel)
+            )
+            .map((bug) => bug.id)
+    );
+    const waits = (item: Blocker) =>
+        item.kind === 'unverified' ||
+        ((item.kind === 'open-bug' || item.kind === 'untested-bug') && pending.has(item.id));
+    const blockers = gate.blockers.filter((item) => !waits(item));
+    return {
+        ...gate,
+        blockers,
+        ready: blockers.length === 0,
+        deferred: gate.blockers.filter((item) => waits(item)),
+    };
 }

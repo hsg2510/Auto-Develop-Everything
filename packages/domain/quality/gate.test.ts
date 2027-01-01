@@ -1,6 +1,13 @@
 import { expect, it } from 'vitest';
 import { gateSchema } from '@ade/contracts';
-import { evaluateGate, planRetests, pruneLedger, recordResult, type QaState } from './index.js';
+import {
+    developmentGate,
+    evaluateGate,
+    planRetests,
+    pruneLedger,
+    recordResult,
+    type QaState,
+} from './index.js';
 import { bug, criterion, ledgerOf, probe, spec, state, testCase } from './testing/state.js';
 
 const kinds = (value: QaState) =>
@@ -167,4 +174,47 @@ it('does not ask for work on the bugs of a feature that was removed', () => {
     const value = state({ specs, bugs: bugs.map((item) => ({ ...item, specId: 'TODO' })) });
     expect(evaluateGate(value)).toMatchObject({ ready: true, blockers: [] });
     expect(planRetests(value, { only: [], all: false })).toEqual([]);
+});
+
+it('QA-CHECK-12 defers browser work only when regression tests are present', () => {
+    const specs = [
+        spec('TODO', {
+            criteria: [criterion('TODO-01'), criterion('TODO-02', { check: 'e2e' })],
+            probes: [probe('TODO-Q01')],
+        }),
+    ];
+    const bugs = [bug('1'), bug('2', { status: 'needs-test' })];
+    const before = state({ specs, bugs, tests: [testCase(['TODO-02', 'BUG-00000001'])] });
+    expect(developmentGate(before).blockers.map((b) => b.kind)).toEqual([
+        'missing-test',
+        'open-bug',
+        'untested-bug',
+    ]);
+    const fixed = {
+        ...before,
+        tests: [testCase(['TODO-02', 'BUG-00000001', 'BUG-00000002'], { level: 'e2e' })],
+    };
+    const gate = developmentGate(fixed);
+    expect(gate.ready).toBe(true);
+    expect(gate.deferred.map((b) => b.id)).toEqual([
+        'TODO-01',
+        'TODO-Q01',
+        'BUG-00000001',
+        'BUG-00000002',
+    ]);
+    expect(gate.counts.verified).toBe(0);
+    expect(evaluateGate(fixed).ready).toBe(false);
+    const closed = { ...fixed, bugs: [bug('3', { status: 'closed' })] };
+    const regression = (level: 'unit' | 'e2e') =>
+        developmentGate({
+            ...closed,
+            tests: [...fixed.tests, testCase(['BUG-00000003'], { level })],
+        });
+    expect(regression('unit').blockers).toMatchObject([
+        { kind: 'untested-bug', id: 'BUG-00000003' },
+    ]);
+    expect(regression('e2e').ready).toBe(true);
+    expect(
+        developmentGate({ ...fixed, problems: [{ file: 'bad', line: 1, message: 'broken' }] }).ready
+    ).toBe(false);
 });
