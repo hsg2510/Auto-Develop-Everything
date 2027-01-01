@@ -243,6 +243,11 @@ it('ADE-INIT-01 ADE-INIT-13 installs skills, a spec template and test examples f
     expect(await readFile(path.join(cwd, 'tests/e2e/ade.spec.mjs'), 'utf8')).toContain(
         '@playwright/test'
     );
+    expect(await readFile(path.join(cwd, '.ade/develop.md'), 'utf8')).toContain('npm run test');
+    for (const name of ['SKILL.md', 'references/quality-review.md', 'assets/develop-template.md']) {
+        const source = await readFile(path.join(agents[0][1], name), 'utf8');
+        expect(await readFile(path.join(folder, 'cli/workflow', name), 'utf8')).toBe(source);
+    }
     const template = await readFile(path.join(folder, 'spec-template.md'), 'utf8');
     expect(await readFile(path.join(cwd, 'docs/specs/_template.md'), 'utf8')).toBe(template);
     for (const [guide, skill] of agents) {
@@ -403,5 +408,49 @@ it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
         );
         const guide = await readFile(path.join(cwd, 'AGENTS.md'), 'utf8');
         expect(guide.split('## ADE 개발 절차')).toHaveLength(2);
+    }
+);
+
+it.each(['pin-first', 'rules-first', 'existing-data', 'private-rules'])(
+    'ADE-INIT-23 ADE-PROJECT-03 keeps rules visible with %s',
+    async (order) => {
+        await using bundle = await consumer();
+        await connectRuntime(bundle.modules);
+        const cli = path.join(bundle.folder, 'cli/index.js');
+        const archiveFiles = await readdir(bundle.cwd);
+        const name = archiveFiles.find((file) => file.endsWith('.tgz')) ?? '';
+        await using env = await temporaryProject();
+        const { cwd } = env;
+        const git = (...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' });
+        git('init', '-q');
+        const home = path.join(bundle.cwd, 'home');
+        const execute = (...args: string[]) =>
+            execFileSync(process.execPath, [cli, ...args], {
+                cwd,
+                stdio: 'pipe',
+                env: { ...process.env, ADE_HOME: home },
+            });
+        const pin = () =>
+            execute('project', 'init', '--no-install', '--archive', path.join(bundle.cwd, name));
+        if (order === 'pin-first') pin();
+        if (order === 'private-rules') {
+            await mkdir(path.join(cwd, '.ade'));
+            await writeFile(path.join(cwd, '.gitignore'), '/.ade/develop.md\n');
+            await writeFile(path.join(cwd, '.ade/develop.md'), 'custom');
+        }
+        if (order === 'existing-data') {
+            await mkdir(path.join(cwd, '.ade'));
+            await writeFile(path.join(cwd, '.ade/ade.sqlite'), 'history');
+        }
+        execute('init', '--skip-install');
+        const target = path.join(cwd, '.ade/develop.md');
+        await writeFile(target, 'custom');
+        if (order !== 'pin-first') pin();
+        execute('init', '--skip-install');
+        expect(await readFile(target, 'utf8')).toBe('custom');
+        const files = git('ls-files', '--others', '--exclude-standard', '.ade').split('\n');
+        expect(files).toEqual(expect.arrayContaining(['.ade/config.json', '.ade/qa/agent.json']));
+        expect(files.includes('.ade/develop.md')).toBe(order !== 'private-rules');
+        expect(files).not.toContain('.ade/ade.sqlite');
     }
 );

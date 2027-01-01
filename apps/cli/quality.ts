@@ -6,7 +6,13 @@ import { runners, testFiles, testScripts } from './test-setup.js';
 
 type Manager = 'npm' | 'pnpm' | 'yarn' | 'bun';
 type Manifest = Record<string, unknown>;
+export interface ProjectTools {
+    manager: Manager;
+    typescript: boolean;
+    scripts: readonly string[];
+}
 interface Setup {
+    project?: ProjectTools;
     changes: Change[];
     browser: boolean;
     installer?: { manager: Manager; modernYarn: boolean };
@@ -178,14 +184,21 @@ export function qualityPlan(): Setup {
         pkg['scripts'] = { ...defaults, ...scripts };
         changes.push(manifestChange(pkg, before));
     }
+    const project = {
+        manager,
+        typescript,
+        scripts: Object.entries({ ...defaults, ...scripts })
+            .filter(([, command]) => typeof command === 'string' && command.trim() !== '')
+            .map(([name]) => name),
+    };
     const missing = Object.keys(tools).some(
         (name) => !fs.existsSync(path.join('node_modules', name, 'package.json'))
     );
-    if (!added && !missing) return { changes, browser: true };
+    if (!added && !missing) return { changes, project, browser: true };
     const field = pkg['packageManager'];
     const modernYarn =
         typeof field === 'string' ? /^yarn@(?!1\.)/u.test(field) : fs.existsSync('.yarnrc.yml');
-    return { changes, browser: true, installer: { manager, modernYarn } };
+    return { changes, project, browser: true, installer: { manager, modernYarn } };
 }
 
 function addTools(

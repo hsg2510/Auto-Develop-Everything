@@ -2,25 +2,26 @@ import { copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import base from '../tsconfig.base.json' with { type: 'json' };
 
-// Share the portable guides with the repository skill. Keep ADE's own build rules local.
+// Only ship the shared skill, never the host project's .ade/develop.md.
 const shared = '.agents/skills/ade-develop';
 const portable = 'apps/cli/workflow';
-// The whole folder is shipped. A guide of another branch must not stay behind.
-rmSync('apps/cli/dist/workflow', { recursive: true, force: true });
-for (const [folder, file] of [
-    [portable, 'SKILL.md'],
-    [portable, 'references/quality-review.md'],
-    [shared, 'assets/spec-template.md'],
-    [shared, 'assets/design-template.md'],
-    [shared, 'references/gof.md'],
-    [shared, 'references/example-map.md'],
-    [shared, 'references/spec-format.md'],
-    [shared, 'references/qa.md'],
-    [shared, 'references/qa-agent.md'],
-] as const) {
-    const target = path.join('apps/cli/dist/workflow', file);
+const workflow = 'apps/cli/dist/workflow';
+rmSync(workflow, { recursive: true, force: true });
+for (const file of [
+    'SKILL.md',
+    'references/quality-review.md',
+    'assets/spec-template.md',
+    'assets/design-template.md',
+    'assets/develop-template.md',
+    'references/gof.md',
+    'references/example-map.md',
+    'references/spec-format.md',
+    'references/qa.md',
+    'references/qa-agent.md',
+]) {
+    const target = path.join(workflow, file);
     mkdirSync(path.dirname(target), { recursive: true });
-    copyFileSync(path.join(folder, folder === portable ? path.basename(file) : file), target);
+    copyFileSync(path.join(shared, file), target);
 }
 
 // Stands beside the compiled launcher, which is copied into projects together with it.

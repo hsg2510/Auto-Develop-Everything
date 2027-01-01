@@ -12,13 +12,13 @@ HTTP(S) 주소 하나로 Chromium을 열고 화면의 컨트롤을 찾아 기능
 
 ## 다른 프로젝트에 설치하기
 
-Linux에서 전용 QA와 내장 AI를 쓰려면 ADE 0.9.0, Bubblewrap, 사용자 네임스페이스가 필요합니다. [Linux 준비와 실행](docs/consumer.md#linux-준비와-실행)을 먼저 확인하세요. 게시 전에는 로컬 배포 파일로 시험하세요.
+Linux에서 전용 QA와 내장 AI를 쓰려면 ADE 0.9.0 이상, Bubblewrap, 사용자 네임스페이스가 필요합니다. [Linux 준비와 실행](docs/consumer.md#linux-준비와-실행)을 먼저 확인하세요. 게시 전에는 로컬 배포 파일로 시험하세요.
 
 팀에서는 사내 npm registry의 버전을 Git에 고정해 씁니다. 처음 한 사람이 도입하고 커밋합니다.
 
 ```sh
 R=https://artifactory.navercorp.com/artifactory/api/npm/npm-naver/
-VERSION=0.9.0                         # 사내 registry에 게시된 뒤 사용
+VERSION=0.10.0                         # 사내 registry에 게시된 뒤 사용
 npm exec --yes --registry="$R" --package="auto-develop-everything@$VERSION" -- \
     ade project init --project . --registry-version "$VERSION"
 git add .ade && git commit -m "ADE 버전 고정"
@@ -37,7 +37,7 @@ node .ade/ade.mjs project qa <폐기용 앱의 주소>  # QA 검사 등록과 �
 다른 방법도 있습니다.
 
 - **직접 설치** — `npm install --save-dev`로 설치하고 `npx ade init`을 실행하면 Codex와 Claude Code의 개발 절차와 스킬, JavaScript·TypeScript 프로젝트의 Vitest와 Playwright, TypeScript 품질 설정까지 넣습니다. 기존 설정과 스크립트는 유지합니다. [직접 설치하기](docs/consumer.md#직접-설치하기-선택)를 참고하세요.
-- **배포 파일** — 게시하지 않은 버전은 이 저장소에서 `pnpm pack:ade`로 만든 `dist/auto-develop-everything-0.9.0.tgz`를 복사해 씁니다.
+- **배포 파일** — 게시하지 않은 버전은 이 저장소에서 `pnpm pack:ade`로 만든 `dist/auto-develop-everything-0.10.0.tgz`를 복사해 씁니다.
 
 설치한 프로젝트의 코드에서 ADE를 불러올 때는 패키지 이름으로 `auto-develop-everything`을 씁니다. 아래 [Library API](#library-api) 예제는 이 저장소 안에서 쓰는 이름인 `@ade/bootstrap`으로 되어 있으니, `import` 줄의 이름만 바꾸세요.
 
@@ -46,6 +46,8 @@ node .ade/ade.mjs project qa <폐기용 앱의 주소>  # QA 검사 등록과 �
 `pnpm release:npm:prepare`로 후보를 만들고 `pnpm release:npm:publish`로 확인합니다. 두 번째 명령은 기본으로 dry-run만 하며, 사람이 승인한 버전을 `--publish --approve <버전>`으로 지정해야 게시합니다. 순서와 로그인 방법은 [npm-release 스킬](.agents/skills/npm-release/SKILL.md)에 있습니다. 공개 npm에는 올리지 않습니다.
 
 ## 개발 절차와 코드 지도
+
+이 저장소와 배포 패키지는 [같은 스킬 원본](.agents/skills/ade-develop/SKILL.md)을 사용합니다. [ADE 자체 실행 규칙](.ade/develop.md)은 이 저장소에서만 적용합니다. 다른 프로젝트에서는 `ade init`이 그 프로젝트의 도구와 검사 명령으로 `.ade/develop.md`를 한 번 만들고 이후 편집 내용을 유지합니다. `ade project init`과 `ade project update`는 실행기와 버전을 관리하며 스킬을 갱신하지 않습니다.
 
 1. 예시 지도로 동작을 정하고 `docs/specs/`에 인수 조건을 작성합니다.
 2. IOD로 인터페이스를 설계합니다. 새 기능은 전체 설계, 공개 계약 변경은 변경 설계, 내부 수정은 계약 유지 확인을 거칩니다. 스킬의 `assets/design-template.md`와 `references/gof.md`를 사용해 GoF 후보와 선택 근거를 기록하고 구현 진입 조건을 확인합니다.
@@ -59,7 +61,7 @@ node .ade/ade.mjs project qa <폐기용 앱의 주소>  # QA 검사 등록과 �
 
 AI 공급자는 `--provider claude` 또는 `--provider codex`, 환경 변수 `ADE_AI_PROVIDER`, 기본값 Claude 순으로 정합니다. 실패하더라도 다른 공급자로 바꾸지 않습니다. AI QA 중단이나 누락이 있으면 보고서와 실패 종료 코드를 확인하세요.
 
-기존 프로젝트에서도 새 패키지를 설치하고 `npx ade init`을 실행합니다. 수정하지 않은 0.4.0, 0.5.0, 0.6.0 배포 스킬은 자동 갱신됩니다. 사용자 수정본과 충돌하면 파일을 비교한 후 합쳐야 합니다.
+기존 프로젝트에서도 새 패키지를 설치하고 `npx ade init`을 실행합니다. 이전 배포본의 원본으로 확인된 스킬 파일은 자동 갱신됩니다. 사용자 수정본과 충돌하면 파일을 비교한 후 합쳐야 합니다.
 
 ## 설치와 첫 실행
 
@@ -139,7 +141,7 @@ claude auth status
 개발 절차까지 넣으려면 대상 프로젝트의 루트에서 ADE를 [직접 설치](docs/consumer.md#직접-설치하기-선택)하고 Claude Code를 엽니다. 게시하지 않은 버전은 패키지 이름 대신 `.tgz` 경로를 적습니다.
 
 ```sh
-npm install --save-dev --save-exact --registry=https://artifactory.navercorp.com/artifactory/api/npm/npm-naver/ auto-develop-everything@0.9.0
+npm install --save-dev --save-exact --registry=https://artifactory.navercorp.com/artifactory/api/npm/npm-naver/ auto-develop-everything@0.10.0
 npx ade init
 claude
 ```

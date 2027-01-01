@@ -86,6 +86,8 @@ code:
 | `ade.sqlite`, `sessions/member.json`, `cache/x`, `tmp/x`, `runs/x.json` | 제외된다  |
 | `qa/qa-1/report.json`, `qa/current.json`, `qa/checks/token.json`        | 제외된다  |
 
+- 기대: `ade init`으로 만든 `.ade/develop.md`는 나중에 버전을 고정해 기본 제외 규칙이 생겨도 Git에 남는다. 실행 규칙의 내용은 바뀌지 않는다.
+- 기대: 프로젝트가 이미 Git에서 제외한 `.ade/develop.md`는 첫 버전 고정 뒤에도 제외되며 내용이 그대로다.
 - 기대: `ade project save`는 저장한 검사만 한 줄씩 허용하고 이미 있는 규칙을 그대로 둔다.
 - 기대: `.ade/.gitignore`에 `!*.json`이나 `!*.mjs` 같은 넓은 예외가 있어도 도입과 저장 때문에 새로 보이는 파일은 요청한 파일뿐이다.
 - 기대: Git에서 제외된 검사는 원본으로 읽지 않으며 내용도 바꾸지 않는다.

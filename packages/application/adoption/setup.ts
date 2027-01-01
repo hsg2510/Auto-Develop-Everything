@@ -7,6 +7,7 @@ const LAUNCHER = 'ade.mjs';
 const LOCK = 'ade.lock.json';
 const CONFIG = 'config.json';
 const IGNORE = '.gitignore';
+const RULES = 'develop.md';
 const MANIFEST = 'qa/agent.json';
 /** Everything stays out of Git, unless a line of its own lets it in. */
 const ignore = [
@@ -67,9 +68,7 @@ export class ProjectSetup {
         const names = [...files.keys(), ...[...checks.keys()].map((file) => 'qa/' + file)];
         const before = await this.#texts(project, names);
         const pinned = await settings.config(project);
-        // Without rules of its own the project has shared everything in the folder so far.
-        const shared = before.get(IGNORE) === undefined ? await originals.read(project) : undefined;
-        const kept = [...(shared?.keys() ?? [])].map((file) => 'qa/' + file);
+        const kept = before.get(IGNORE) === undefined ? await this.#sharedFiles(project) : [];
         // A version that cannot be installed here must not be written down.
         const runtime = request.install ? await archives.install(archive) : null;
         if (edited) await records.backUp(place, 'launcher', new Map([[LAUNCHER, launcher]]));
@@ -81,6 +80,14 @@ export class ProjectSetup {
         const about = { version, sha256, registry: source?.registry ?? null, runtime };
         const urlToCheck = hasOldAddress(pinned?.ade, archive);
         return { ...about, ...lists, ignored: hidden, urlToCheck };
+    }
+    /** Keep existing sources visible when introducing the default allowlist. */
+    async #sharedFiles(project: string): Promise<string[]> {
+        const { originals, settings } = this.deps;
+        const shared = await originals.read(project);
+        const files = [...(shared?.keys() ?? [])].map((file) => 'qa/' + file);
+        if (await settings.isShared(project, RULES)) files.push(RULES);
+        return files;
     }
     /** The rules come first: when they cannot be extended, the version stays as it was. */
     async #write(project: string, files: ModuleFiles, shown: readonly string[]) {

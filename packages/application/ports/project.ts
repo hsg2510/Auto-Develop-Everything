@@ -51,6 +51,8 @@ export interface ProjectSettingsPort {
     config(project: string): Promise<ProjectConfig | undefined>;
     /** Text of a file, or undefined. Rejects when a link leads somewhere else. */
     text(project: string, name: string): Promise<string | undefined>;
+    /** Existing file visible to Git before the first project rules are installed. */
+    isShared(project: string, name: string): Promise<boolean>;
     write(project: string, files: ModuleFiles): Promise<void>;
     /** Adds what the ignore file of the folder needs, and tells what other rules still hide. */
     show(project: string, names: readonly string[]): Promise<readonly HiddenFile[]>;

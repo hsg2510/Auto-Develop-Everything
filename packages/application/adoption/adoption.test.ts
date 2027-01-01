@@ -43,6 +43,7 @@ class World {
                 generated: () => true,
             },
             settings: {
+                isShared: unused,
                 config: () => Promise.resolve(this.config),
                 text: () => Promise.resolve(''),
                 write: unused,

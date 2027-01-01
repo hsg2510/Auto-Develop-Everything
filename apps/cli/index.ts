@@ -62,7 +62,7 @@ function show(summary: RunSummary): void {
 }
 const cli = new Command()
     .name('ade')
-    .version('0.9.0')
+    .version('0.10.0')
     .description('Discover and document a web service');
 cli.option('--data-dir <path>', 'directory for SQLite and reports', '.ade').option(
     '--progress',

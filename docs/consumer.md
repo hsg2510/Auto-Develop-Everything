@@ -17,7 +17,7 @@ Node.js 24.22.1 이상, npm, Git과 사내망 연결이 필요합니다. 팀에�
 
 ```sh
 R=https://artifactory.navercorp.com/artifactory/api/npm/npm-naver/
-VERSION=0.9.0                         # 사내 registry에 게시된 뒤 사용
+VERSION=0.10.0                         # 사내 registry에 게시된 뒤 사용
 npm exec --yes --registry="$R" --package="auto-develop-everything@$VERSION" -- \
     ade project init --project . --registry-version "$VERSION"
 git add .ade && git commit -m "ADE 버전 고정"
@@ -45,7 +45,7 @@ node .ade/ade.mjs project qa <폐기용 앱의 주소>  # QA 검사 등록과 �
 
 ```sh
 R=https://artifactory.navercorp.com/artifactory/api/npm/npm-naver/
-VERSION=0.9.0
+VERSION=0.10.0
 npm exec --yes --registry="$R" --package="auto-develop-everything@$VERSION" -- \
     ade project init --project . --registry-version "$VERSION"
 node .ade/ade.mjs project browser     # 이 버전에 맞는 Chromium 설치
@@ -58,7 +58,7 @@ git add .ade && git commit            # 팀과 공유
 게시되지 않은 버전만 배포 파일로 도입하세요. 이때는 각 컴퓨터에 배포 파일이 있어야 합니다.
 
 ```sh
-TGZ=/절대/경로/auto-develop-everything-0.9.0.tgz
+TGZ=/절대/경로/auto-develop-everything-0.10.0.tgz
 npm exec --yes --package="$TGZ" -- ade project init --project . --archive "$TGZ"
 ```
 
@@ -188,6 +188,16 @@ npx ade qa check
 
 ## 초기화 결과
 
+### 공통 스킬과 프로젝트 실행 규칙
+
+Codex와 Claude Code는 같은 개발 절차를 쓰고 프로젝트 루트의 `.ade/develop.md`에서 실행 방법을 읽습니다. `ade init`은 파일이 없을 때만 만듭니다. 패키지 관리자, 설치 후 사용할 검사 명령, Python 관련 파일을 확인하며 스크립트 본문이나 환경 변수 값은 복사하지 않습니다. 처음 개발할 때 기존 지침과 CI를 대조해 `확인 필요`로 남은 구조, QA 환경, 안전 제약과 완료 기준을 보완하세요. 변경한 명령도 이 파일에 반영하세요.
+
+팀에서 공유할 때는 `.ade/develop.md`와 생성되거나 변경된 `.ade/.gitignore`를 Git에 포함합니다. Git이 실행 규칙을 제외한다는 경고가 나오면 `git check-ignore -v .ade/develop.md`로 원인을 확인하고 이 파일만 허용하세요. 인증 정보, 임시 파일과 실행 이력은 제외합니다.
+
+`ade project init`과 `ade project update`는 스킬이나 실행 규칙을 설치하지 않습니다. 스킬을 갱신하려면 새 CLI에서 `ade init`을 실행합니다. 기존 `.ade/develop.md`는 그대로 유지하고, 사용자가 직접 고친 스킬 파일은 충돌을 알립니다.
+
+### 설치 위치
+
 `ade init`은 현재 폴더에만 설치합니다. 기존 지침은 유지하고 ADE 절차를 끝에 한 번 추가합니다. 설치 후 프로젝트에서 새 세션을 열어 Codex에서는 `$ade-develop`, Claude Code에서는 `/ade-develop`으로 직접 호출할 수도 있습니다.
 
 | 도구        | 프로젝트 지침 | 스킬                                  |
@@ -215,7 +225,7 @@ Claude Code는 기본적으로 `CLAUDE.md`가 있으면 `AGENTS.md`를 읽지 �
 
 AI 공급자는 `--provider claude` 또는 `--provider codex`, 환경 변수 `ADE_AI_PROVIDER`, 기본값 Claude 순으로 정합니다. 실패하더라도 다른 공급자로 바꾸지 않습니다. AI QA 중단이나 누락이 있으면 보고서와 실패 종료 코드를 확인하세요.
 
-기존 프로젝트에서도 새 패키지를 설치하고 `npx ade init`을 실행합니다. 수정하지 않은 0.4.0, 0.5.0, 0.6.0 배포 스킬은 자동 갱신됩니다. 사용자 수정본과 충돌하면 파일을 비교한 후 합쳐야 합니다.
+기존 프로젝트에서도 새 패키지를 설치하고 `npx ade init`을 실행합니다. 이전 배포본의 원본으로 확인된 스킬 파일은 자동 갱신됩니다. 사용자 수정본과 충돌하면 파일을 비교한 후 합쳐야 합니다.
 
 ## Vitest와 Playwright
 

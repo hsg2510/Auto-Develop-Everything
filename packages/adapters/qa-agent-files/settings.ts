@@ -39,6 +39,12 @@ export class ProjectSettings implements ProjectSettingsPort {
         const own = await settingsOf(project);
         return own.text(name);
     }
+    async isShared(project: string, name: string): Promise<boolean> {
+        const own = await settingsOf(project);
+        if (!(await own.has(name))) return false;
+        const file = inFolder(name);
+        return hiddenBy(path.dirname(own.root), [file])?.has(file) === false;
+    }
     async write(project: string, files: ModuleFiles): Promise<void> {
         const own = await settingsOf(project);
         // Links are found before the first file is written.

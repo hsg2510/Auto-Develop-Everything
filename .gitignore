@@ -7,6 +7,9 @@ dist/
 worktrees/
 .claude/worktrees/
 .ade/
+!/.ade/
+/.ade/*
+!/.ade/develop.md
 test-results/
 playwright-report/
 coverage/
