@@ -3,6 +3,7 @@ import { appendFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'no
 import os from 'node:os';
 import path from 'node:path';
 import { breachSchema, browserQaCardSchema, exploreActionsSchema } from '@ade/contracts';
+import { suggestedActions } from '@ade/quality';
 import { expect, it } from 'vitest';
 
 const cli = path.resolve('apps/cli/dist/index.js');
@@ -225,6 +226,36 @@ it('ADE-INIT-24 leaves browser QA to the CI in every installed instruction', asy
     }
 });
 
+it('ADE-INIT-26 distinguishes engine duties from project rules in both skills', async () => {
+    await using env = await project();
+    env.init();
+    for (const [, folder] of agents) {
+        const read = (file: string) => readFile(path.join(env.cwd, folder, file), 'utf8');
+        const skill = await read('SKILL.md');
+        const implementation = skill.split('## 3. 테스트와 구현')[1]?.split('## 4.')[0];
+        const heading = '공통 엔진과 프로젝트 코드의 역할';
+        const link = 'browser-qa.md#' + heading.replaceAll(' ', '-');
+        expect(implementation).toContain('references/' + link);
+        const guide = await read('references/browser-qa.md');
+        const roles = guide.split('## ' + heading)[1]?.split('\n## ')[0];
+        for (const term of [
+            '이력',
+            '재현',
+            '보고',
+            'page-error',
+            'server-error',
+            'allow',
+            'observe',
+            'actions',
+            'judge',
+            'ADE 본체',
+        ])
+            expect(roles).toContain(term);
+        const review = await read('references/quality-review.md');
+        expect(review).toContain(link);
+    }
+});
+
 interface Example {
     default: {
         observe: unknown;
@@ -232,25 +263,43 @@ interface Example {
         judge: (transition: unknown) => unknown[];
     };
 }
-function isExample(value: unknown): value is Example {
+function hasActions(value: unknown): value is { default: Pick<Example['default'], 'actions'> } {
     if (typeof value !== 'object' || value === null || !('default' in value)) return false;
     const module = value.default;
     if (typeof module !== 'object' || module === null) return false;
-    return (
-        'observe' in module &&
-        'actions' in module &&
-        typeof module.actions === 'function' &&
-        'judge' in module &&
-        typeof module.judge === 'function'
-    );
+    return 'actions' in module && typeof module.actions === 'function';
 }
 
-it('ADE-INIT-24 ships an example that follows the contract of browser QA', async () => {
+function isExample(value: unknown): value is Example {
+    if (!hasActions(value)) return false;
+    const module = value.default;
+    return 'observe' in module && 'judge' in module && typeof module.judge === 'function';
+}
+
+async function browserExample(section: string): Promise<unknown> {
     const guide = await readFile(path.join(agents[0][1], 'references/browser-qa.md'), 'utf8');
-    const code = guide.split('```js\n')[1]?.split('```')[0] ?? '';
-    const loaded: unknown = await import(
-        'data:text/javascript;base64,' + Buffer.from(code).toString('base64')
-    );
+    const code = guide.split(section)[1]?.split('```js\n')[1]?.split('```')[0];
+    if (code === undefined || code === '')
+        throw new Error('Missing browser QA example in ' + section);
+    return import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+}
+
+it('ADE-INIT-26 filters engine suggestions by explicit action ID', async () => {
+    const example = await browserExample('### 중복을 피하는 예');
+    if (!hasActions(example)) throw new Error('Missing actions');
+    const suggested = suggestedActions([
+        { role: 'button', name: '목록 보기', disabled: false },
+        { role: 'button', name: '전체 삭제', disabled: false },
+        { role: 'link', name: '완료', disabled: false },
+        { role: 'tab', name: '완료', disabled: false },
+    ]);
+    expect(suggested).toHaveLength(4);
+    const offered = exploreActionsSchema.parse(example.default.actions({ suggested }));
+    expect(offered).toEqual([suggested[0], suggested[3]]);
+});
+
+it('ADE-INIT-24 ships an example that follows the contract of browser QA', async () => {
+    const loaded = await browserExample('## 파일과 모듈');
     if (!isExample(loaded)) throw new Error('The example is not a browser QA module');
     const { observe, actions, judge, ...card } = loaded.default;
     expect(observe).toBeTypeOf('function');
@@ -262,7 +311,8 @@ it('ADE-INIT-24 ships an example that follows the contract of browser QA', async
         { role: 'button', name: '추가', disabled: false },
         { role: 'button', name: '전체 삭제', disabled: false },
     ];
-    const offered = exploreActionsSchema.parse(actions({ state, controls, suggested: [] }));
+    const suggested = suggestedActions(controls);
+    const offered = exploreActionsSchema.parse(actions({ state, controls, suggested }));
     expect(offered.map(({ id }) => id)).toEqual(['reload', 'add-empty', 'add']);
     for (const { kind } of offered.flatMap(({ steps }) => steps))
         expect(allow.steps).toContain(kind);
