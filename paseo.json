@@ -1,7 +1,7 @@
 {
-    "worktree": {
-        "setup": [
-            "export PATH=\"/opt/homebrew/bin:$PATH\" && . \"$HOME/.nvm/nvm.sh\" --no-use && nvm use && pnpm install --frozen-lockfile && pnpm exec playwright install chromium && pnpm build && pnpm exec ade --help"
-        ]
-    }
+  "worktree": {
+    "setup": [
+      "bash scripts/setup-worktree.sh"
+    ]
+  }
 }

@@ -5,6 +5,9 @@ pnpm-workspace.yaml
 # Standalone architecture document with embedded styles and scripts.
 docs/architecture.html
 
+# Keeps the 2-space indentation that Paseo writes.
+/paseo.json
+
 .ade/
 test-results/
 playwright-report/

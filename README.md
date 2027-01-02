@@ -82,6 +82,22 @@ ade --help
 
 Corepack이 없는 환경에서는 `npm install --global pnpm@10.33.0`으로 준비할 수 있습니다. PATH를 바꾸지 않아도 `pnpm exec ade` 또는 `pnpm ade`로 실행할 수 있습니다. 코드를 바꾸면 `pnpm build`로 다시 빌드하세요. 관리 화면도 이 명령으로 함께 만들어집니다.
 
+### Paseo worktree 준비
+
+Paseo로 worktree를 만들면 `paseo.json`이 `bash scripts/setup-worktree.sh`를 실행합니다. macOS와 Linux에서 똑같이 동작하며, Paseo 없이 직접 실행해도 됩니다.
+
+| 미리 준비할 것        | 찾는 순서                                                                                      |
+| --------------------- | ---------------------------------------------------------------------------------------------- |
+| Node.js 24.22.1 이상  | PATH → nvm의 `.nvmrc` 버전 → nvm에서 주 버전이 같은 가장 높은 버전 → Homebrew(macOS)           |
+| pnpm 10 이상          | PATH → `PNPM_HOME` → `~/.local/share/pnpm` 또는 `~/Library/pnpm` → Homebrew(macOS) → Corepack  |
+| Chromium의 라이브러리 | Linux에서만 필요합니다. 스크립트가 확인하지 않으므로 아래 명령으로 컴퓨터마다 한 번 설치하세요 |
+
+```sh
+pnpm exec playwright install-deps chromium   # Linux. 관리자 권한을 요청할 수 있습니다
+```
+
+스크립트는 의존성 설치, Chromium 내려받기, 빌드, `ade --help` 확인을 차례로 실행하고 하나라도 실패하면 멈춥니다. Node.js와 pnpm, 시스템 패키지는 설치하지 않으며 쉘 프로필도 바꾸지 않습니다. 필요한 도구가 없으면 설치할 버전을 알려 줍니다. AI 로그인은 아래 안내에 따라 따로 준비하세요.
+
 ### AI 설정
 
 `ade explore`와 `ade qa run --ai`는 설치된 Claude Code나 Codex CLI에 화면 분석을 맡깁니다. 기본값은 Claude이고 `--provider codex`로 바꿀 수 있습니다. macOS는 sandbox-exec, Linux는 Bubblewrap으로 실행 환경을 격리합니다. 두 CLI 모두 프로젝트와 사용자 홈을 직접 읽을 수 없습니다. 선택한 공급자에게 보낼 입력과 인증 자료만 전달합니다.
