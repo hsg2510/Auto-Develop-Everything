@@ -18,7 +18,7 @@ Linux에서 전용 QA와 내장 AI를 쓰려면 ADE 0.9.0 이상, Bubblewrap, �
 
 ```sh
 R=https://artifactory.navercorp.com/artifactory/api/npm/npm-naver/
-VERSION=1.1.0
+VERSION=1.2.0
 npm exec --yes --registry="$R" --package="auto-develop-everything@$VERSION" -- \
     ade project init --project . --registry-version "$VERSION"
 git add .ade && git commit -m "ADE 버전 고정"
@@ -37,7 +37,7 @@ node .ade/ade.mjs project e2e <폐기용 앱의 주소>  # 고급 E2E 등록과 
 다른 방법도 있습니다.
 
 - **직접 설치** — `npm install --save-dev`로 설치하고 `npx ade init`을 실행하면 Codex와 Claude Code의 개발 절차와 스킬, JavaScript·TypeScript 프로젝트의 Vitest와 Playwright, [TypeScript 파일별 검사 기준](docs/consumer.md#typescript-파일별-검사-기준)까지 넣습니다. React나 Next.js를 선언한 TypeScript 프로젝트에서는 [Hooks 검사와 JSX 설정](docs/consumer.md#react-및-nextjs)도 준비합니다. 기존 설정과 스크립트는 유지합니다. [직접 설치하기](docs/consumer.md#직접-설치하기-선택)를 참고하세요.
-- **배포 파일** — 게시하지 않은 버전은 이 저장소에서 `pnpm pack:ade`로 만든 `dist/auto-develop-everything-1.1.0.tgz`를 복사해 씁니다.
+- **배포 파일** — 게시하지 않은 버전은 이 저장소에서 `pnpm pack:ade`로 만든 `dist/auto-develop-everything-1.2.0.tgz`를 복사해 씁니다.
 
 설치한 프로젝트의 코드에서 ADE를 불러올 때는 패키지 이름으로 `auto-develop-everything`을 씁니다. 아래 [Library API](#library-api) 예제는 이 저장소 안에서 쓰는 이름인 `@ade/bootstrap`으로 되어 있으니, `import` 줄의 이름만 바꾸세요.
 
@@ -143,7 +143,7 @@ claude auth status
 개발 절차까지 넣으려면 대상 프로젝트의 루트에서 ADE를 [직접 설치](docs/consumer.md#직접-설치하기-선택)하고 Claude Code를 엽니다. 게시하지 않은 버전은 패키지 이름 대신 `.tgz` 경로를 적습니다.
 
 ```sh
-npm install --save-dev --save-exact --registry=https://artifactory.navercorp.com/artifactory/api/npm/npm-naver/ auto-develop-everything@1.1.0
+npm install --save-dev --save-exact --registry=https://artifactory.navercorp.com/artifactory/api/npm/npm-naver/ auto-develop-everything@1.2.0
 npx ade init
 claude
 ```
@@ -446,6 +446,8 @@ ade qa run http://127.0.0.1:3000 --only BUG-3F9A1C2E
 테스트 파일은 JavaScript와 TypeScript의 `test`, `it` 제목만 읽습니다. Playwright나 Cypress를 가져오는 파일과 `e2e` 폴더의 파일은 e2e 테스트로, 나머지는 단위 테스트로 셉니다. 테스트를 실행하지는 않으므로 QA 전에 테스트가 통과하는지 먼저 확인하세요.
 
 ## Library API
+
+브라우저 없이 한 번만 AI에 묻고 정해진 형식의 응답을 받으려면 [공개 SDK의 askStructured](docs/structured-ai.md)를 사용합니다. 파일로 여는 화면의 일반 E2E는 [정적 HTML과 오프라인 문서 점검](docs/consumer.md#정적-html과-오프라인-문서-점검)에 따라 연결합니다.
 
 같은 워크스페이스에서 빌드한 뒤 다음과 같이 호출합니다. `createAgent`가 실제 어댑터를 조립하고 SDK의 `FeatureMapAgentFacade`를 반환합니다. 종료 시 SQLite 연결을 닫아야 합니다.
 

@@ -324,3 +324,4 @@ export type * from './qa.js';
 export type * from './qa-agent.js';
 export type * from './project.js';
 export type * from './browser-qa.js';
+export type * from './structured.js';

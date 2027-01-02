@@ -17,7 +17,7 @@ Node.js 24.22.1 이상, npm, Git과 사내망 연결이 필요합니다. 팀에�
 
 ```sh
 R=https://artifactory.navercorp.com/artifactory/api/npm/npm-naver/
-VERSION=1.1.0
+VERSION=1.2.0
 npm exec --yes --registry="$R" --package="auto-develop-everything@$VERSION" -- \
     ade project init --project . --registry-version "$VERSION"
 git add .ade && git commit -m "ADE 버전 고정"
@@ -45,7 +45,7 @@ Git에는 버전 정보, 실행기, 프로젝트 개발 규칙, 고급 E2E와 �
 
 ```sh
 R=https://artifactory.navercorp.com/artifactory/api/npm/npm-naver/
-VERSION=1.1.0
+VERSION=1.2.0
 npm exec --yes --registry="$R" --package="auto-develop-everything@$VERSION" -- \
     ade project init --project . --registry-version "$VERSION"
 node .ade/ade.mjs project browser     # 이 버전에 맞는 Chromium 설치
@@ -58,7 +58,7 @@ git add .ade && git commit            # 팀과 공유
 게시되지 않은 버전만 배포 파일로 도입하세요. 이때는 각 컴퓨터에 배포 파일이 있어야 합니다.
 
 ```sh
-TGZ=/절대/경로/auto-develop-everything-1.1.0.tgz
+TGZ=/절대/경로/auto-develop-everything-1.2.0.tgz
 npm exec --yes --package="$TGZ" -- ade project init --project . --archive "$TGZ"
 ```
 
@@ -451,6 +451,26 @@ try {
 }
 ```
 
+### 구조화된 단일 요청
+
+패키지 루트에서 `askStructured`와 `StructuredRequest` 타입을 가져온다. 기본 공급자는 Claude다. Codex를 쓰려면 `provider: 'codex'`를 지정한다. 설치한 공급자 CLI로 입력과 스키마를 전송하므로 승인된 데이터만 사용한다. 이 호출은 실행 기록이나 브라우저 세션을 생성하지 않는다.
+
+```js
+import { askStructured } from 'auto-develop-everything';
+
+const result = await askStructured({
+    input: '이 기능의 이름을 정해 주세요. 주문 내역을 날짜별로 보여 줍니다.',
+    schema: {
+        type: 'object',
+        properties: { title: { type: 'string' } },
+        required: ['title'],
+        additionalProperties: false,
+    },
+});
+```
+
+모든 속성을 필수로 지정한 객체와 문자열, 문자열 열거형을 지원한다. 응답이 스키마와 다르거나 격리, 인증, 호출에 실패하면 요청을 거부한다. 다른 공급자에 다시 보내지 않는다. 이 함수와 아래 오프라인 선언은 1.2.0부터 지원한다.
+
 ## 기존 기능까지 도입하는 방법
 
 1.1.0 이상 CLI의 `project init`과 `project update`는 버전 고정 뒤 화면과 검사, 품질 파일 개수를 안내한다. 같은 명령에 `--onboard`를 더하면 아래 적용 단계까지 진행한다. 버전 고정은 독립적으로 완료되므로 도입 도중 충돌을 해결한 뒤 바로 다시 시도할 수 있다. 1.0.0에서 올릴 때는 먼저 버전을 갱신하고 새 실행기에서 `node .ade/ade.mjs project onboard --check`를 실행한다.
@@ -466,3 +486,25 @@ ade project onboard --check
 공통 스킬과 없는 실행 규칙을 준비한다. 알려진 이전 원본만 교체하며 팀에서 고친 스킬은 직접 병합한다. 경로가 확정된 ready 화면에는 탐색 시작 예제를 만들며 예제는 미완료로 표시한다. 빈 자리에는 검토된 `index.mjs`와 선택적인 `lib/*.mjs`를 `--browser-source <폴더>`로 제공할 수 있다. macOS 또는 Bubblewrap이 동작하는 Linux에서 격리된 카드 검증을 거친다. 브라우저를 열거나 AI를 호출하지 않는다.
 
 기존 품질 설정과 의존성은 보존한다. 경로와 내용의 지문은 링크 대상, 비밀 파일, 숨김 폴더와 생성물을 제외한다. 관리 설정은 `ade quality check` 계획을 검토하고 이관한다. 팀 설정은 실제 TS 파일 목록과 적용 옵션, ESLint 규칙, 테스트 수집 범위를 비교한다. 개발 에이전트가 기존 기능까지 맞춤 검사를 보완하는 절차는 공통 스킬의 '도입과 버전 갱신 직후'를 따른다.
+
+### 정적 HTML과 오프라인 문서 점검
+
+웹 서버에서 제공하는 `/help/map.html` 같은 주소는 다른 화면과 마찬가지로 탐색 시작 경로에 포함한다. 서버를 거치지 않고 파일로 여는 화면은 `.ade/onboard.json`에 별도로 선언한다. 예를 들어 다음 선언은 명세의 `DOC-MAP` 화면을 일반 Playwright 시험과 연결한다.
+
+```json
+{
+    "version": 1,
+    "offlineScreens": [
+        {
+            "id": "DOC-MAP",
+            "route": "/help/map.html",
+            "document": "docs/map.html",
+            "test": "tests/e2e/map.spec.ts"
+        }
+    ]
+}
+```
+
+- `id`와 `route`는 ready 명세와 일치해야 한다. 문서와 시험은 프로젝트 상대 경로로 지정한다. 외부 주소, 상위 경로와 심볼릭 링크는 허용하지 않는다.
+- 명세에 `검증: e2e` 조건이 하나 이상 있어야 한다. 지정한 시험 파일에서 해당 조건 ID를 모두 활성 E2E 제목으로 확인한다. 문서, 시험과 선언을 Git에서 공유한다. `.ade/.gitignore`에서는 필요할 때 `!/onboard.json` 한 줄만 추가한다.
+- `project onboard --check`의 `features`에는 모든 화면이 남고 `routes`에는 서버 화면만 들어간다. `offlineScreens`에는 별도로 확인할 문서와 시험이 나온다. 선언을 확인할 수 없으면 쓰기 전에 중단한다. 점검은 시험을 실행하지 않으므로 실제 통과 여부는 별도로 확인한다.

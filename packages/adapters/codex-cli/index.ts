@@ -1,4 +1,4 @@
-import { CliAdvisor, CliAnalyst, CliAuthor, CliSummary } from '@ade/model-cli';
+import { CliAdvisor, CliAnalyst, CliAuthor, CliStructured, CliSummary } from '@ade/model-cli';
 import { CodexCli } from './process.js';
 
 export class CodexCliAdapter extends CliAnalyst {
@@ -17,6 +17,11 @@ export class CodexQaAuthor extends CliAuthor {
     }
 }
 export class CodexSummary extends CliSummary {
+    constructor() {
+        super(new CodexCli());
+    }
+}
+export class CodexStructured extends CliStructured {
     constructor() {
         super(new CodexCli());
     }

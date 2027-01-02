@@ -14,7 +14,7 @@ import { arch, homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { execute } from '@ade/model-cli';
-import { ClaudeCliAdapter } from './index.js';
+import { ClaudeCliAdapter, ClaudeStructured } from './index.js';
 import { ClaudeCli, flags } from './process.js';
 import * as sandbox from './sandbox.js';
 import { findToken } from './token.js';
@@ -290,4 +290,26 @@ it('AI-PROVIDER-11 checks an analysis against the real contract', async () => {
         answers(bad);
         await expect(adapter.propose(page)).rejects.toThrow(/^CLAUDE_MALFORMED_RESPONSE$/u);
     }
+});
+it('AI-ASK-07 asks an isolated Claude for an answer in the chosen form', async () => {
+    vi.stubEnv(NAME, 'token-value');
+    const schema = {
+        type: 'object',
+        properties: { purpose: { type: 'string' } },
+        required: ['purpose'],
+        additionalProperties: false,
+    };
+    // The program answers with what it got on stdin and with its arguments.
+    const isolated = pretend(
+        "const t=require('fs').readFileSync(0,'utf8');const purpose=JSON.stringify([t,process.argv]);" +
+            "console.log(JSON.stringify({type:'result',is_error:false,structured_output:{purpose}}))"
+    );
+    const question = { input: 'secret', schema, effort: 'medium', timeoutMs: 5000 } as const;
+    const { purpose } = await new ClaudeStructured().ask(question);
+    const [stdin, args] = JSON.parse(String(purpose)) as [string, string[]];
+    expect(isolated).toHaveBeenCalledOnce();
+    expect(stdin).toBe('secret');
+    expect(args.join(' ')).not.toContain('secret');
+    expect(args[args.indexOf('--effort') + 1]).toBe('medium');
+    expect(JSON.parse(args[args.indexOf('--json-schema') + 1] ?? '')).toEqual(schema);
 });

@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { CodexStructured } from './index.js';
 import { CodexCli, flags } from './process.js';
 import * as sandbox from './sandbox.js';
 
@@ -123,4 +124,27 @@ it('reports a timeout, a cancellation and a failing CLI by a bare code', async (
     await expect(task).rejects.toThrow(/^CODEX_CANCELLED$/u);
     pretend('process.exit(1)');
     await expect(cli.ask(question, identity)).rejects.toThrow(/^CODEX_UNAVAILABLE$/u);
+});
+it('AI-ASK-07 asks an isolated Codex for an answer in the chosen form', async () => {
+    const schema = {
+        type: 'object',
+        properties: { purpose: { type: 'string' } },
+        required: ['purpose'],
+        additionalProperties: false,
+    };
+    // The program answers with what it got on stdin and with its arguments.
+    const isolated = pretend(
+        "const t=require('fs').readFileSync(0,'utf8');const purpose=JSON.stringify([t,process.argv]);" +
+            "const item={type:'agent_message',text:JSON.stringify({purpose})};" +
+            "console.log(JSON.stringify({type:'item.completed',item}));" +
+            "console.log(JSON.stringify({type:'turn.completed'}))"
+    );
+    const asked = { input: 'secret', schema, effort: 'medium', timeoutMs: 5000 } as const;
+    const { purpose } = await new CodexStructured().ask(asked);
+    const [stdin, args] = JSON.parse(String(purpose)) as [string, string[]];
+    const file = path.join(home, 'auth.json');
+    expect(isolated).toHaveBeenCalledExactlyOnceWith(expect.any(Function), schema, file);
+    expect(stdin).toBe('secret');
+    expect(args.join(' ')).not.toContain('secret');
+    expect(args).toContain('model_reasoning_effort=medium');
 });

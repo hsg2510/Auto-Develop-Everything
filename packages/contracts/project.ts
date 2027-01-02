@@ -64,3 +64,29 @@ export const projectRunSchema = z
     })
     .readonly();
 export type ProjectRun = z.infer<typeof projectRunSchema>;
+
+/** Offline pages have an explicit local document and ordinary browser test. */
+export const htmlRouteSchema = z
+    .string()
+    .max(1024)
+    .regex(/^\/(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.html?$/iu);
+const relativeFile = z
+    .string()
+    .min(1)
+    .max(1024)
+    .regex(/^(?:[\w-][\w.-]*\/)*[\w-][\w.-]*$/u);
+const offlineScreenSchema = z
+    .strictObject({
+        id: text.min(1),
+        route: htmlRouteSchema,
+        document: relativeFile.regex(/\.html?$/iu),
+        test: relativeFile,
+    })
+    .readonly();
+export const onboardingSchema = z
+    .strictObject({
+        version: z.literal(1),
+        offlineScreens: z.array(offlineScreenSchema).readonly(),
+    })
+    .readonly();
+export type OfflineScreen = z.infer<typeof offlineScreenSchema>;

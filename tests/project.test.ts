@@ -494,6 +494,87 @@ describe('project onboarding', () => {
         expect(existsSync(path.join(app, '.ade'))).toBe(false);
     });
     const confined = it.skipIf(hostForChecks() !== 'works');
+    const page = '/help/map.html';
+    const doc = 'docs/map.html';
+    const testFile = 'tests/e2e/map.spec.ts';
+    const rule = { id: 'FLOW', route: page, document: doc, test: testFile };
+    const declaration = (item = rule) => JSON.stringify({ version: 1, offlineScreens: [item] });
+    const offline = {
+        '.ade/develop.md': 'our rules',
+        '.ade/onboard.json': declaration(),
+        'docs/specs/flow.md': spec.replace('/flow', page).replace('검증: unit', '검증: e2e'),
+        'flow.ts': 'export {};',
+        [doc]: '<h1>Map</h1>',
+        [testFile]: "test('FLOW-01 opens', async () => {});",
+    };
+    it('ADE-ONBOARD-05 separates offline documents with active E2E evidence', async () => {
+        await write(offline);
+        expect(cmd().value).toMatchObject({ configured: true, routes: [], offlineScreens: [rule] });
+        const before = await everything(app);
+        expect(cmd('--check')).toMatchObject({
+            status: 0,
+            value: { tasks: [], browser: { status: 'absent' }, evidence: { missing: [] } },
+        });
+        expect(await everything(app)).toEqual(before);
+        await write({ '.ade/.gitignore': 'onboard.json\n' });
+        expect(cmd('--check').value).toMatchObject({ tasks: ['review-ignored'] });
+    });
+    it.each([
+        { [testFile]: "test.skip('FLOW-01 opens', async () => {});" },
+        { [testFile]: "test('FLOW-02 wrong', async () => {});" },
+        { [doc]: '' },
+        { '.ade/onboard.json': declaration({ ...rule, document: '../map.html' }) },
+        { '.ade/onboard.json': declaration({ ...rule, test: '/tmp/map.spec.ts' }) },
+        { '.ade/onboard.json': declaration({ ...rule, route: '/another.html' }) },
+        { '.ade/onboard.json': declaration({ ...rule, id: 'UNKNOWN' }) },
+        { '.ade/onboard.json': declaration({ ...rule, document: 'absent.html' }) },
+    ])('ADE-ONBOARD-05 refuses invalid offline evidence before writing %#', async (changes) => {
+        await write({ ...offline, ...changes });
+        const before = await everything(app);
+        expect(cmd().status).toBe(1);
+        expect(await everything(app)).toEqual(before);
+    });
+    it('ADE-ONBOARD-05 refuses linked documents', async () => {
+        await write({
+            ...offline,
+            '.ade/onboard.json': declaration({ ...rule, document: 'link/map.html' }),
+        });
+        await symlink(path.join(app, 'docs'), path.join(app, 'link'));
+        expect(cmd('--check').status).toBe(1);
+    });
+    it.each([
+        '/../map.html',
+        '//host/map.html',
+        '/a/./map.html',
+        '/%2e%2e/map.html',
+        '/map.html?x=1',
+    ])('ADE-ONBOARD-05 does not suggest unsafe addresses %s', async (route) => {
+        await write({
+            'docs/specs/flow.md': spec.replace('/flow', route),
+            'flow.ts': 'export {};',
+        });
+        expect(cmd('--check')).toMatchObject({
+            status: 1,
+            value: { routes: [], configured: false },
+        });
+    });
+    confined(
+        'ADE-ONBOARD-05 retains hosted HTML while omitting offline HTML from starters',
+        async () => {
+            await write({
+                ...offline,
+                'docs/specs/live.md': spec
+                    .replaceAll('FLOW', 'LIVE')
+                    .replace('/flow', '/live.html'),
+            });
+            const { value } = cmd();
+            expect(value).toMatchObject({
+                routes: ['/live.html'],
+                browser: { starts: ['/live.html'] },
+            });
+            expect(value['tasks']).toContain('author-browser-qa');
+        }
+    );
     confined('ADE-ONBOARD-03 refuses to count a broken check as coverage', async () => {
         await write({
             '.ade/qa/agent.json': manifest,
@@ -506,6 +587,21 @@ describe('project onboarding', () => {
             value: { evidence: { invalid: true, missing: ['FLOW-01'], checks: [] } },
         });
     });
+    confined(
+        'ADE-ONBOARD-05 still flags missing hosted screens even with another offline page',
+        async () => {
+            const card =
+                "export default {version:1,starts:['/'],allow:{steps:['reload'],paths:['/']},invariants:[{id:'demo',title:'demo'}],observe(){},actions(){return []},judge(){}}";
+            await write({
+                ...offline,
+                'docs/specs/live.md': spec
+                    .replaceAll('FLOW', 'LIVE')
+                    .replace('/flow', '/live.html'),
+                '.ade/browser-qa/index.mjs': card,
+            });
+            expect(cmd('--check').value['tasks']).toContain('review-routes');
+        }
+    );
     confined(
         'ADE-ONBOARD-03 distinguishes starters from application rules and keeps the settings',
         async () => {

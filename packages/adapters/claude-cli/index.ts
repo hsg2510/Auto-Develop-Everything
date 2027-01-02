@@ -1,4 +1,4 @@
-import { CliAdvisor, CliAnalyst, CliAuthor, CliSummary } from '@ade/model-cli';
+import { CliAdvisor, CliAnalyst, CliAuthor, CliStructured, CliSummary } from '@ade/model-cli';
 import { ClaudeCli } from './process.js';
 
 /** The token may be written in a file of the folder in which the user works. */
@@ -18,6 +18,11 @@ export class ClaudeQaAuthor extends CliAuthor {
     }
 }
 export class ClaudeSummary extends CliSummary {
+    constructor() {
+        super(new ClaudeCli(process.cwd()));
+    }
+}
+export class ClaudeStructured extends CliStructured {
     constructor() {
         super(new ClaudeCli(process.cwd()));
     }

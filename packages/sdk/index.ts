@@ -37,6 +37,7 @@ export type {
     RunDetail,
     RunEvent,
     RunSummary,
+    StructuredRequest,
 } from '@ade/contracts';
 
 export interface RunCommands {

@@ -113,6 +113,56 @@ it('ADE-PACK-02 uses the standalone CLI and SDK from the same consumer', async (
     expect(result).toEqual({ runs: [], gate });
 });
 
+it('AI-ASK-08 asks for structured answers through the root of the archive', async () => {
+    await using project = await consumer();
+    const { cwd, modules } = project;
+    await connectRuntime(modules);
+    // No case reaches a model: each is refused or cancelled before a CLI or a login is looked for.
+    const script = `
+        import { askStructured } from 'auto-develop-everything';
+        const text = { type: 'string' };
+        const schema = { type: 'object', properties: { text }, required: ['text'], additionalProperties: false };
+        const signal = AbortSignal.abort();
+        const cases = [
+            { schema, signal },
+            { schema, signal, provider: 'codex' },
+            { schema, signal, provider: 'gemini' },
+            { schema: { type: 'object' }, signal },
+        ];
+        const codes = cases.map((options) =>
+            askStructured({ input: 'secret', ...options }).then(() => 'answer', (error) => error.message)
+        );
+        console.log(JSON.stringify(await Promise.all(codes)));
+    `;
+    expect(JSON.parse(run(cwd, '--input-type=module', '--eval', script))).toEqual([
+        'CLAUDE_CANCELLED',
+        'CODEX_CANCELLED',
+        'INVALID_STRUCTURED_REQUEST',
+        'UNSUPPORTED_ANSWER_SCHEMA',
+    ]);
+});
+
+it('AI-ASK-08 declares the request and the answer for TypeScript', async () => {
+    await using project = await consumer();
+    const { cwd, modules } = project;
+    await connectRuntime(modules);
+    const program = `
+        import { askStructured, type StructuredRequest } from 'auto-develop-everything';
+        const request: StructuredRequest = { input: 'x', schema: {}, provider: 'codex', effort: 'low', timeoutMs: 1 };
+        const answer: Promise<Record<string, unknown>> = askStructured(request);
+        // @ts-expect-error The values of an answer are unknown.
+        const wrong: Promise<Record<string, string>> = askStructured(request);
+        // @ts-expect-error There is no such provider.
+        const other: StructuredRequest = { ...request, provider: 'gemini' };
+        export { answer, wrong, other };
+    `;
+    await writeFile(path.join(cwd, 'use.mts'), program);
+    const options = ['--noEmit', '--strict', '--skipLibCheck', '--module', 'nodenext'];
+    const compiler = path.join(modules, 'typescript/bin/tsc');
+    // A failure throws together with what the compiler has printed.
+    expect(run(cwd, compiler, ...options, '--lib', 'esnext,dom', 'use.mts')).toBe('');
+});
+
 it('ADE-PACK-04 QA-AGENT-25 prepares a QA agent of a project from the archive alone', async () => {
     await using project = await consumer();
     const { cwd, modules, folder } = project;

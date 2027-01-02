@@ -11,3 +11,4 @@ export * from './qa.js';
 export * from './qa-agent.js';
 export * from './browser-qa.js';
 export * from './project.js';
+export * from './structured.js';

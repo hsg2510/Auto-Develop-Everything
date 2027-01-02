@@ -8,6 +8,7 @@ import { developPlan } from './develop.js';
 import { existing, InitError, type Change } from './init-files.js';
 import { migrateQuality, skillPlan, writeChanges } from './init.js';
 import { browserPlan, allowBrowser } from './onboard-browser.js';
+import { declarationFile, offlineScreens, safeRoute } from './onboard-offline.js';
 import { inspectQuality } from './onboard-quality.js';
 import { print } from './qa-agent.js';
 
@@ -17,17 +18,15 @@ interface Options {
     browserSource?: string;
 }
 
-function screens(specs: readonly Spec[]) {
+function screens(specs: readonly Spec[], offline: ReadonlySet<string>) {
     return specs
         .filter((s) => s.status === 'ready' && s.route !== null)
         .map((spec) => ({
             id: spec.id,
             file: spec.file,
             code: spec.code,
-            route:
-                spec.route !== null && /^\/(?!\/)[a-zA-Z0-9_/-]*$/u.test(spec.route)
-                    ? spec.route
-                    : null,
+            route: safeRoute(spec.route),
+            offline: offline.has(spec.id),
             criteria: spec.criteria.map(({ id, check, risk }) => ({ id, check, risk })),
             questions: spec.probes.map(({ id }) => id),
         }));
@@ -57,9 +56,11 @@ function ignored(files: string[]): string[] | null {
 async function inventory() {
     const quality = inspectQuality('.');
     const { specs, problems, tests } = await onboardingState('.');
-    const features = screens(specs);
+    const offline = offlineScreens(specs, tests);
+    const features = screens(specs, new Set(offline.map((s) => s.id)));
+    const hosted = features.filter((f) => !f.offline);
     const routes = [
-        ...new Set(features.flatMap((item) => (item.route === null ? [] : [item.route]))),
+        ...new Set(hosted.flatMap((item) => (item.route === null ? [] : [item.route]))),
     ];
     const e2e = testsInProject();
     return {
@@ -68,6 +69,7 @@ async function inventory() {
             .filter((test) => test.active && test.level === 'e2e')
             .flatMap((test) => test.ids),
         features,
+        offlineScreens: offline,
         routes,
         problems: problems.length,
         e2e,
@@ -91,10 +93,11 @@ function pending(
         )
     )
         tasks.push('document-screens');
-    if (info.features.length > 0) {
+    const hosted = info.features.filter((f) => !f.offline);
+    if (hosted.length > 0) {
         if (info.e2e.length === 0) tasks.push('author-e2e');
         if (status !== 'validated') tasks.push('author-browser-qa');
-        if (info.features.some((f) => f.route === null || !starts.includes(f.route)))
+        if (hosted.some((f) => f.route === null || !starts.includes(f.route)))
             tasks.push('review-routes');
     }
     return tasks;
@@ -145,6 +148,8 @@ function review(info: Inventory, prepared: Awaited<ReturnType<typeof prepare>>) 
         tasks.push('complete-develop');
     const hidden = ignored([
         ...plan.map((item) => item.file),
+        ...(info.offlineScreens.length > 0 ? [declarationFile] : []),
+        ...info.offlineScreens.flatMap((s) => [s.document, s.test]),
         ...info.e2e.map((name) => '.ade/qa/checks/' + name),
     ]);
     if (hidden === null) tasks.push('verify-git');

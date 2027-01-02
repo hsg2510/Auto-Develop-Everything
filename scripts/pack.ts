@@ -115,7 +115,8 @@ function assemble(): void {
     fs.cpSync('apps/web/dist/app', path.join(stage, 'web/app'), { recursive: true });
     fs.accessSync(path.join(stage, 'web/app/index.html'));
     fs.writeFileSync(path.join(stage, 'package.json'), JSON.stringify(manifest, null, 2));
-    const entry = "export { createAgent, createQaAgent } from './bootstrap/index.js';\n";
+    const entry =
+        "export { askStructured, createAgent, createQaAgent } from './bootstrap/index.js';\n";
     fs.writeFileSync(path.join(stage, 'index.js'), entry);
     fs.writeFileSync(
         path.join(stage, 'index.d.ts'),
