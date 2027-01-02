@@ -17,7 +17,7 @@ Node.js 24.22.1 이상, npm, Git과 사내망 연결이 필요합니다. 팀에�
 
 ```sh
 R=https://artifactory.navercorp.com/artifactory/api/npm/npm-naver/
-VERSION=1.2.0
+VERSION=1.2.1
 npm exec --yes --registry="$R" --package="auto-develop-everything@$VERSION" -- \
     ade project init --project . --registry-version "$VERSION"
 git add .ade && git commit -m "ADE 버전 고정"
@@ -45,7 +45,7 @@ Git에는 버전 정보, 실행기, 프로젝트 개발 규칙, 고급 E2E와 �
 
 ```sh
 R=https://artifactory.navercorp.com/artifactory/api/npm/npm-naver/
-VERSION=1.2.0
+VERSION=1.2.1
 npm exec --yes --registry="$R" --package="auto-develop-everything@$VERSION" -- \
     ade project init --project . --registry-version "$VERSION"
 node .ade/ade.mjs project browser     # 이 버전에 맞는 Chromium 설치
@@ -58,7 +58,7 @@ git add .ade && git commit            # 팀과 공유
 게시되지 않은 버전만 배포 파일로 도입하세요. 이때는 각 컴퓨터에 배포 파일이 있어야 합니다.
 
 ```sh
-TGZ=/절대/경로/auto-develop-everything-1.2.0.tgz
+TGZ=/절대/경로/auto-develop-everything-1.2.1.tgz
 npm exec --yes --package="$TGZ" -- ade project init --project . --archive "$TGZ"
 ```
 
