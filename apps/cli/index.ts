@@ -62,7 +62,7 @@ function show(summary: RunSummary): void {
 }
 const cli = new Command()
     .name('ade')
-    .version('1.0.0')
+    .version('1.1.0')
     .description('Discover and document a web service');
 cli.option('--data-dir <path>', 'directory for SQLite and reports', '.ade').option(
     '--progress',
@@ -329,7 +329,7 @@ cli.command('init')
     .action((options: { skipInstall?: boolean; skipBrowser?: boolean }) => {
         print(initialize(options));
         log(
-            'ade: 이 프로젝트에 맞는 QA 검사를 만들려면 ade qa setup을 실행하세요. 검사는 프로젝트 밖에 만듭니다.'
+            'ade: ade project onboard --check로 기존 화면과 검사, 품질 설정을 확인하세요. 고급 E2E 초안은 ade qa setup으로 준비합니다.'
         );
     });
 const quality = cli.command('quality').description('inspect and migrate managed project settings');

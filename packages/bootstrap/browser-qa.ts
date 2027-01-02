@@ -1,7 +1,8 @@
-import type { ExploreApp, ExploreEvent } from '@ade/ports';
-import { ExploreAppHandler } from '@ade/qa';
+import type { ExploreApp, ExploreEvent, QaProjectState } from '@ade/ports';
+import { describeBrowserQa, ExploreAppHandler } from '@ade/qa';
 import { QaBrowserRuntime } from '@ade/qa-browser';
-import { BrowserQaFiles } from '@ade/qa-files';
+import type { BrowserQaCard } from '@ade/contracts';
+import { ProjectFiles, BrowserQaFiles } from '@ade/qa-files';
 import { SandboxedChecks, SandboxedExplorer } from '@ade/qa-sandbox';
 import { EnvironmentAccounts } from './credentials.js';
 import { NetworkTargetGuard } from './target.js';
@@ -34,4 +35,21 @@ export function createBrowserQa({ root, observe }: BrowserQaOptions): BrowserQa 
         execute: (request, signal) => handler.execute(request, signal),
         close: () => browsers.close(),
     };
+}
+
+export function onboardingState(project: string): Promise<QaProjectState> {
+    return new ProjectFiles().load(project);
+}
+
+/** Use the same sealed modules, sandbox and card validation as CI, without a browser. */
+export async function inspectBrowserQa(project: string): Promise<BrowserQaCard> {
+    const sandbox = new SandboxedChecks();
+    const host = new SandboxedExplorer(() => sandbox.ready());
+    await host.ready();
+    const sealed = await new BrowserQaFiles(project).seal(project);
+    try {
+        return await describeBrowserQa(host, sealed.folder);
+    } finally {
+        await sealed.close();
+    }
 }

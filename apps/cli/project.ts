@@ -9,6 +9,7 @@ import {
     setupRequestSchema,
 } from '@ade/contracts';
 import type { HiddenFile, SetupResult } from '@ade/ports';
+import { addOnboard, afterPin, onboard } from './onboard.js';
 import { interruptible } from './interrupt.js';
 import { mirrorOf } from './place.js';
 import {
@@ -33,6 +34,7 @@ interface SetupOptions {
     readonly from?: string;
     readonly replace?: boolean;
     readonly install: boolean;
+    readonly onboard?: boolean;
 }
 interface PlaceOptions {
     readonly project: string;
@@ -75,8 +77,8 @@ function hiddenFiles(files: readonly HiddenFile[]): void {
     log('ade: Git이 아래 파일을 제외합니다. 다른 컴퓨터의 clone에는 들어가지 않습니다.');
     for (const { file, rule } of files) log(`  ${file}  (${rule})`);
 }
-function setUp(result: SetupResult): void {
-    print(result);
+function setUp(result: SetupResult, adoption?: Awaited<ReturnType<typeof onboard>>): void {
+    print(adoption ? { ...result, onboarding: adoption } : result);
     hiddenFiles(result.ignored);
     if (result.urlToCheck)
         log('ade: .ade/config.json의 ade.url이 이 버전의 배포 파일을 가리키는지 확인하세요.');
@@ -95,6 +97,22 @@ function setUp(result: SetupResult): void {
     }
 }
 
+function pinRequest(options: SetupOptions) {
+    const { archive, registryVersion } = options;
+    if (archive !== undefined && registryVersion !== undefined)
+        throw new Error('ADE source ambiguous');
+    if (registryVersion !== undefined && !adeVersionSchema.safeParse(registryVersion).success)
+        throw new Error('ADE registry version inexact');
+    const { onboard: apply, ...pin } = options;
+    return {
+        apply,
+        request: setupRequestSchema.parse({
+            ...pin,
+            project: path.resolve(options.project),
+        }),
+    };
+}
+
 function addSetup(cli: Command, project: Command, kind: 'init' | 'update'): void {
     const about = {
         init: 'pin a version of ADE in .ade and share it through Git; changes nothing else',
@@ -108,20 +126,20 @@ function addSetup(cli: Command, project: Command, kind: 'init' | 'update'): void
         .option('--registry-version <version>', 'exact version in the npm registry of the company')
         .option('--from <folder>', 'agent folder whose checks become .ade/qa')
         .option('--replace', 'replace an edited .ade/ade.mjs and keep a copy of it')
+        .option('--onboard', 'also prepare the common skill and project QA')
         .option('--no-install', 'write the files without installing the version');
     command.action(async () => {
         const options = command.opts<SetupOptions>();
-        const { archive, registryVersion } = options;
-        if (archive !== undefined && registryVersion !== undefined)
-            throw new Error('ADE source ambiguous');
-        if (registryVersion !== undefined && !adeVersionSchema.safeParse(registryVersion).success)
-            throw new Error('ADE registry version inexact');
-        const request = setupRequestSchema.parse({
-            ...options,
-            project: path.resolve(options.project),
-        });
+        const { apply, request } = pinRequest(options);
         await use(cli, options, async (desk) => {
-            setUp(await desk[kind](request));
+            const result = await desk[kind](request);
+            if (apply === true) {
+                log('ade: 버전 고정 완료. 공통 설정을 준비합니다.');
+                setUp(result, await onboard({ project: request.project }));
+            } else {
+                setUp(result);
+                await afterPin(request.project);
+            }
         });
     });
 }
@@ -194,20 +212,11 @@ export function addProjectCommands(cli: Command): void {
         .description('share the version of ADE and the QA checks of a project through Git');
     addSetup(cli, project, 'init');
     addSetup(cli, project, 'update');
+    addOnboard(project);
     addChecks(cli, project);
     addRun(cli, project, 'e2e');
     addRun(cli, project, 'qa');
-    const status = placed(project.command('status')).description(
-        'show the version, the state of the checks and where results are kept'
-    );
-    status.action(async () => {
-        const options = status.opts<PlaceOptions>();
-        await use(cli, options, async (desk) => {
-            const found = await desk.status(placeOf(options));
-            print({ version: cli.version(), ...found });
-            describeRestored({ ...found.checks, draft: 'same' });
-        });
-    });
+    addStatus(cli, project);
     project
         .command('browser')
         .description('download the Chromium that this version uses')
@@ -221,4 +230,18 @@ export function addProjectCommands(cli: Command): void {
                 log('ade: Chromium을 사용할 수 있습니다.');
             });
         });
+}
+
+function addStatus(cli: Command, project: Command): void {
+    const status = placed(project.command('status')).description(
+        'show the version, the state of the checks and where results are kept'
+    );
+    status.action(async () => {
+        const options = status.opts<PlaceOptions>();
+        await use(cli, options, async (desk) => {
+            const found = await desk.status(placeOf(options));
+            print({ version: cli.version(), ...found });
+            describeRestored({ ...found.checks, draft: 'same' });
+        });
+    });
 }

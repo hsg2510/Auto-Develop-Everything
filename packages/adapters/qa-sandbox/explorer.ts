@@ -40,7 +40,7 @@ export class SandboxedExplorer implements ExplorerHostPort {
         return this.able();
     }
     async describe(folder: string): Promise<CheckAnswer<BrowserQaCard>> {
-        return checked(await this.#think(folder, 'describe'), browserQaCardSchema);
+        return checked(await this.#think(folder, 'browser-card'), browserQaCardSchema);
     }
     async observe(
         folder: string,

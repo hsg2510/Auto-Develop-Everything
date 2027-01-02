@@ -58,7 +58,7 @@ function ignorePlan(extra: string[]): Change[] {
     return [{ file: ignore, action: 'updated', text }];
 }
 
-export function developPlan(tools: ProjectTools | undefined): Change[] {
+export function developPlan(tools?: ProjectTools): Change[] {
     const before = existing(file);
     const extra: string[] = [];
     if (before === undefined) extra.push('!/develop.md');

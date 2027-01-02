@@ -34,7 +34,13 @@ import { NetworkTargetGuard } from './target.js';
 
 export { DEFAULT_PROVIDER } from './providers.js';
 export { createQaAgent, type QaAgent, type QaAgentOptions } from './qa.js';
-export { createBrowserQa, type BrowserQa, type BrowserQaOptions } from './browser-qa.js';
+export {
+    onboardingState,
+    inspectBrowserQa,
+    createBrowserQa,
+    type BrowserQa,
+    type BrowserQaOptions,
+} from './browser-qa.js';
 export {
     createQaWorkshop,
     type QaWorkshop,
@@ -143,3 +149,5 @@ export function createAgent(options: AgentOptions = {}): FeatureMapAgentFacade {
 }
 export { summaryOf, mapSnapshot, checkDevelopment } from './map.js';
 export { saveMap } from '@ade/qa-files';
+
+export { inspectOriginalChecks } from './qa-agent.js';

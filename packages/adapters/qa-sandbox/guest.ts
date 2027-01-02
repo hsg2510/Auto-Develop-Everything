@@ -1,6 +1,6 @@
 /** What the program sends first. `seen` is what an earlier process has observed. */
 export interface Order {
-    readonly mode: 'describe' | 'observe' | 'actions' | 'judge';
+    readonly mode: 'describe' | 'browser-card' | 'observe' | 'actions' | 'judge';
     readonly file: string;
     readonly seen?: unknown;
 }
@@ -74,6 +74,11 @@ export class Guest {
         const { observe, judge, ...card } = check;
         if (typeof observe !== 'function' || typeof judge !== 'function')
             throw new Error('observe and judge must be functions');
+        if (mode === 'browser-card') {
+            if (typeof card['actions'] !== 'function')
+                throw new Error('actions must be a function');
+            return card;
+        }
         if (mode === 'describe') return card;
         if (mode === 'actions') return this.#choose(card['actions'], seen);
         const answer: unknown =

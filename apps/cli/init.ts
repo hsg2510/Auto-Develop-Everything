@@ -51,6 +51,7 @@ const previous = new Map([
     [
         'SKILL.md',
         [
+            '7028a53f4760eae3c96031f9e7d3cd4ba91a23f22b88c514d9771e5959338b10',
             'ec8f5903327022bc76185b3af4c049a170e02fa0173562120f9540dc73e6b896',
             'a95a6e8d501750cb093b35ab90809fa921f3e4752d2f02c9661eeb49f1839b3a',
             '1d5c89dcd19083662e057c34e97e2994edde5f5a27cfc18b59ae0f72032185b3',
@@ -176,6 +177,31 @@ function importRules(claude: Change): Change {
     return rules === '' ? claude : { ...claude, text: '@' + guide + '\n\n' + claude.text };
 }
 
+// Do not write through links, including a link in a parent directory.
+function sameSkill(folder: string): boolean {
+    if (folder !== skills[1][1]) return false;
+    existing('.claude/skills/.ade-probe');
+    const stat = fs.lstatSync(folder, { throwIfNoEntry: false });
+    return (
+        stat?.isSymbolicLink() === true &&
+        path.resolve(path.dirname(folder), fs.readlinkSync(folder)) === path.resolve(skills[0][1])
+    );
+}
+
+export function skillPlan(): Change[] {
+    return skills.flatMap(([, folder]) =>
+        sameSkill(folder)
+            ? []
+            : resources.map((resource) => {
+                  const text = fs.readFileSync(
+                      new URL('./workflow/' + resource, import.meta.url),
+                      'utf8'
+                  );
+                  return resourceChange(folder + '/' + resource, text, resource);
+              })
+    );
+}
+
 function changes(): Change[] {
     const files = new Map<string, string>();
     for (const file of resources) {
@@ -216,7 +242,7 @@ export function initialize(options: InitOptions): InitResult {
     }
 }
 
-function writeChanges(plan: Change[]): InitResult {
+export function writeChanges(plan: Change[]): InitResult {
     const result: InitResult = { created: [], updated: [], unchanged: [] };
     for (const { file, action, text } of plan) {
         if (action === 'created') {
@@ -242,7 +268,7 @@ function install({ skipInstall = false, skipBrowser = false }: InitOptions): Ini
     return result;
 }
 
-interface QualityReport {
+export interface QualityReport {
     current: boolean;
     files: string[];
     manual: string[];

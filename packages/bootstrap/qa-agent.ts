@@ -1,3 +1,5 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Adoption } from '@ade/adoption';
 import { agentPlaceSchema, type AgentPlace, type Provider } from '@ade/contracts';
@@ -202,4 +204,27 @@ export function projectWithChecks(options: EvidenceOptions = {}): QaProjectPort 
             return { ...state, tests: [...state.tests, ...e2e] };
         },
     };
+}
+
+/** Describe shared originals in an ephemeral store. Do not read or modify any registration. */
+export async function inspectOriginalChecks(project: string): Promise<{
+    checks: { id: string; covers: readonly string[] }[];
+    invalid: boolean;
+}> {
+    const files = await new ProjectOriginals().read(project);
+    if (!files) return { checks: [], invalid: true };
+    const host = new SandboxedChecks();
+    await host.ready();
+    const home = await mkdtemp(path.join(tmpdir(), 'ade-onboard-checks-'));
+    try {
+        const store = new AgentFiles({ home, guide: '' });
+        const sealed = await store.seal(agentPlaceSchema.parse({ project }), files);
+        const { cards, problems } = await host.describe(sealed.folder);
+        return {
+            checks: cards.map(({ id, covers }) => ({ id, covers })),
+            invalid: problems.length > 0,
+        };
+    } finally {
+        await rm(home, { recursive: true, force: true });
+    }
 }

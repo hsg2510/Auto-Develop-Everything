@@ -17,7 +17,7 @@ Node.js 24.22.1 이상, npm, Git과 사내망 연결이 필요합니다. 팀에�
 
 ```sh
 R=https://artifactory.navercorp.com/artifactory/api/npm/npm-naver/
-VERSION=1.0.0
+VERSION=1.1.0
 npm exec --yes --registry="$R" --package="auto-develop-everything@$VERSION" -- \
     ade project init --project . --registry-version "$VERSION"
 git add .ade && git commit -m "ADE 버전 고정"
@@ -37,7 +37,7 @@ node .ade/ade.mjs project e2e <폐기용 앱의 주소>  # 고급 E2E 등록과 
 
 ## 버전과 QA 검사를 Git으로 공유하기
 
-Git에는 버전 정보, 실행기, 프로젝트 개발 규칙, 고급 E2E와 브라우저 QA 지원 코드의 원본을 둡니다. ADE와 등록본, 실행 기록은 각 컴퓨터의 `~/.ade`에 있습니다. AGENTS.md, CLAUDE.md, 개발 스킬, 앱의 코드와 package.json은 바꾸지 않습니다.
+Git에는 버전 정보, 실행기, 프로젝트 개발 규칙, 고급 E2E와 브라우저 QA 지원 코드의 원본을 둡니다. ADE와 등록본, 실행 기록은 각 컴퓨터의 `~/.ade`에 있습니다. 기본 버전 고정은 AGENTS.md, CLAUDE.md, 개발 스킬, 앱의 코드와 package.json을 바꾸지 않습니다.
 
 ### 도입
 
@@ -45,7 +45,7 @@ Git에는 버전 정보, 실행기, 프로젝트 개발 규칙, 고급 E2E와 �
 
 ```sh
 R=https://artifactory.navercorp.com/artifactory/api/npm/npm-naver/
-VERSION=1.0.0
+VERSION=1.1.0
 npm exec --yes --registry="$R" --package="auto-develop-everything@$VERSION" -- \
     ade project init --project . --registry-version "$VERSION"
 node .ade/ade.mjs project browser     # 이 버전에 맞는 Chromium 설치
@@ -58,7 +58,7 @@ git add .ade && git commit            # 팀과 공유
 게시되지 않은 버전만 배포 파일로 도입하세요. 이때는 각 컴퓨터에 배포 파일이 있어야 합니다.
 
 ```sh
-TGZ=/절대/경로/auto-develop-everything-1.0.0.tgz
+TGZ=/절대/경로/auto-develop-everything-1.1.0.tgz
 npm exec --yes --package="$TGZ" -- ade project init --project . --archive "$TGZ"
 ```
 
@@ -198,7 +198,7 @@ Codex와 Claude Code는 같은 개발 절차를 쓰고 프로젝트 루트의 `.
 
 팀에서 공유할 때는 `.ade/develop.md`와 생성되거나 변경된 `.ade/.gitignore`를 Git에 포함합니다. Git이 실행 규칙을 제외한다는 경고가 나오면 `git check-ignore -v .ade/develop.md`로 원인을 확인하고 이 파일만 허용하세요. 인증 정보, 임시 파일과 실행 이력은 제외합니다.
 
-`ade project init`과 `ade project update`는 스킬이나 실행 규칙을 설치하지 않습니다. 스킬을 갱신하려면 새 CLI에서 `ade init`을 실행합니다. 기존 `.ade/develop.md`는 그대로 유지하고, 사용자가 직접 고친 스킬 파일은 충돌을 알립니다.
+기본 `ade project init`과 `ade project update`는 스킬이나 실행 규칙을 설치하지 않습니다. 품질 설정을 보존하면서 공통 스킬을 갱신하려면 [프로젝트 도입 명령](#기존-기능까지-도입하는-방법)을 사용합니다. 기존 `.ade/develop.md`는 그대로 유지하고, 사용자가 직접 고친 스킬 파일은 충돌을 알립니다.
 
 ### 설치 위치
 
@@ -335,7 +335,7 @@ npx ade serve
 
 ## 개발 E2E와 CI 브라우저 QA
 
-기존 0.10.0 사용자는 1.0.0으로 갱신하고 공통 스킬도 함께 갱신해야 합니다.
+기존 0.10.0 사용자는 1.0.0 이상으로 갱신하고 공통 스킬도 함께 갱신해야 합니다.
 
 **개발 단계**에서는 `.ade/qa`의 고급 E2E를 단위·일반 E2E 테스트와 함께 관리합니다. `ade project e2e <주소>`로 입증·등록·전체 실행을 하고 `ade qa sync --e2e`로 다시 확인합니다. 검사가 없는 QA 항목과 질문은 `deferred`에 남고, 이미 작성한 검사의 실패나 입증 만료는 해결해야 합니다. `ready`는 실행과 정적 검사에서 각각 확인합니다. 원본과 같고 입증이 유효한 검사에서 `covers`의 조건 ID와 검사 제목의 `BUG-XXXXXXXX`를 E2E 테스트로 인정합니다. 개발 검사, 전체 검사와 코드 지도가 같은 등록본을 읽습니다. 지정한 `--agent-home`과 `--agent-name`은 각 명령에 동일하게 붙이세요. 테스트가 존재해도 최근 실행의 성공 여부는 따로 확인해야 합니다.
 
@@ -450,3 +450,19 @@ try {
     await qa.close();
 }
 ```
+
+## 기존 기능까지 도입하는 방법
+
+1.1.0 이상 CLI의 `project init`과 `project update`는 버전 고정 뒤 화면과 검사, 품질 파일 개수를 안내한다. 같은 명령에 `--onboard`를 더하면 아래 적용 단계까지 진행한다. 버전 고정은 독립적으로 완료되므로 도입 도중 충돌을 해결한 뒤 바로 다시 시도할 수 있다. 1.0.0에서 올릴 때는 먼저 버전을 갱신하고 새 실행기에서 `node .ade/ade.mjs project onboard --check`를 실행한다.
+
+```sh
+ade project onboard --check
+ade project onboard
+ade project onboard --check
+```
+
+점검은 저장소에 쓰지 않고 계획과 남은 과제를 JSON으로 반환한다. 미적용이나 미완료면 점검 종료 코드는 1이다. 적용 모드의 0은 파일 작업 성공이다. `evidence.missing`은 일반 E2E와 고급 E2E 카드 양쪽에 없는 e2e 조건이다. `complete-develop`은 팀의 실행 규칙을 보완하라는 뜻이다. `configured`는 파일과 계약 준비 상태이며 실제 통과 여부는 고급 E2E 실행 결과와 CI가 각각 판단한다.
+
+공통 스킬과 없는 실행 규칙을 준비한다. 알려진 이전 원본만 교체하며 팀에서 고친 스킬은 직접 병합한다. 경로가 확정된 ready 화면에는 탐색 시작 예제를 만들며 예제는 미완료로 표시한다. 빈 자리에는 검토된 `index.mjs`와 선택적인 `lib/*.mjs`를 `--browser-source <폴더>`로 제공할 수 있다. macOS 또는 Bubblewrap이 동작하는 Linux에서 격리된 카드 검증을 거친다. 브라우저를 열거나 AI를 호출하지 않는다.
+
+기존 품질 설정과 의존성은 보존한다. 경로와 내용의 지문은 링크 대상, 비밀 파일, 숨김 폴더와 생성물을 제외한다. 관리 설정은 `ade quality check` 계획을 검토하고 이관한다. 팀 설정은 실제 TS 파일 목록과 적용 옵션, ESLint 규칙, 테스트 수집 범위를 비교한다. 개발 에이전트가 기존 기능까지 맞춤 검사를 보완하는 절차는 공통 스킬의 '도입과 버전 갱신 직후'를 따른다.

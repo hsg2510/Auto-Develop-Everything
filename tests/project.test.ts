@@ -6,6 +6,7 @@ import {
     mkdir,
     mkdtemp,
     readdir,
+    symlink,
     readFile,
     realpath,
     rm,
@@ -14,6 +15,7 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { hostForChecks } from '../packages/adapters/qa-sandbox/testing/host.js';
 import { AgentFiles } from '@ade/qa-agent-files';
 import { projectKey } from '@ade/runtime';
 import { lockOf, release, type Release } from '../packages/adapters/runtime/testing/release.js';
@@ -437,4 +439,138 @@ describe('data of a project', () => {
         expect(ade(['qa', 'setup'], { ADE_QA_HOME: agents }).status).toBe(0);
         expect(await readdir(agents)).toEqual([projectKey(app)]);
     });
+});
+
+const cmd = (...args: string[]) => ade(['project', 'onboard', '--project', app, ...args], {}, base);
+describe('project onboarding', () => {
+    const skill = '.agents/skills/ade-develop';
+    it('ADE-ONBOARD-01 checks pinning and applies a common workflow on request', async () => {
+        const own = {
+            'package.json': '{}',
+            'ui/tsconfig.json': '{"compilerOptions":{"strict":true}}',
+            'CLAUDE.md': 'keep',
+            '.ade/develop.md': 'our rules',
+            [skill + '/scripts/own.py']: 'custom',
+        };
+        await write(own);
+        await mkdir(path.join(app, '.claude/skills'), { recursive: true });
+        await symlink(
+            '../../.agents/skills/ade-develop',
+            path.join(app, '.claude/skills/ade-develop')
+        );
+        expect(init('--no-install').stderr).toContain('project onboard');
+        expect(cmd('--check').status).toBe(1);
+        expect(existsSync(path.join(app, skill, 'SKILL.md'))).toBe(false);
+        const updated = ade([
+            'project',
+            'update',
+            '--archive',
+            next.file,
+            '--no-install',
+            '--onboard',
+        ]);
+        expect(updated.status, updated.stderr).toBe(0);
+        expect(updated.value).toMatchObject({ onboarding: { configured: true } });
+        expect(await read(skill + '/SKILL.md')).toContain('project onboard');
+        expect(await everything(app)).toMatchObject(own);
+        expect(cmd('--check')).toMatchObject({ status: 0, value: { files: [], configured: true } });
+    });
+    it('ADE-ONBOARD-04 rejects local edits and links before writing', async () => {
+        await write({ [skill + '/SKILL.md']: 'mine' });
+        expect(cmd().status).toBe(1);
+        expect(await read(skill + '/SKILL.md')).toBe('mine');
+        await rm(path.join(app, '.agents'), { recursive: true });
+        await mkdir(path.join(app, '.ade'));
+        await symlink(base, path.join(app, '.ade/browser-qa'));
+        expect(cmd().status).toBe(1);
+        expect(existsSync(path.join(app, '.agents'))).toBe(false);
+    });
+    it('ADE-ONBOARD-03 calls out a nested UI without screen specifications', async () => {
+        await write({ 'ui/package.json': '{"dependencies":{"react":"19"}}' });
+        expect(cmd('--check')).toMatchObject({
+            status: 1,
+            value: { tasks: ['document-screens', 'complete-develop'], configured: false },
+        });
+        expect(existsSync(path.join(app, '.ade'))).toBe(false);
+    });
+    const confined = it.skipIf(hostForChecks() !== 'works');
+    confined('ADE-ONBOARD-03 refuses to count a broken check as coverage', async () => {
+        await write({
+            '.ade/qa/agent.json': manifest,
+            '.ade/qa/checks/empty.mjs': 'export default {};',
+            'docs/specs/flow.md': spec.replace('검증: unit', '검증: e2e'),
+            'flow.ts': 'export {}',
+        });
+        expect(cmd('--check')).toMatchObject({
+            status: 1,
+            value: { evidence: { invalid: true, missing: ['FLOW-01'], checks: [] } },
+        });
+    });
+    confined(
+        'ADE-ONBOARD-03 distinguishes starters from application rules and keeps the settings',
+        async () => {
+            await write({
+                'docs/specs/flow.md': spec,
+                'flow.ts': 'export {};',
+                'ui/eslint.config.js': 'keep',
+            });
+            const before = await everything(app);
+            expect(cmd('--check')).toMatchObject({ status: 1, value: { routes: ['/flow'] } });
+            expect(await everything(app)).toEqual(before);
+            const created = cmd();
+            expect(created.status, created.stderr).toBe(0);
+            expect(created.value).toMatchObject({
+                browser: { status: 'starter' },
+                tasks: ['author-e2e', 'author-browser-qa', 'complete-develop'],
+                configured: false,
+            });
+            const first = await read('.ade/browser-qa/index.mjs');
+            await write({
+                '.ade/browser-qa/index.mjs': first.replaceAll(
+                    'ade-starter-visible',
+                    'flow-visible'
+                ),
+            });
+            expect(cmd()).toMatchObject({
+                status: 0,
+                value: {
+                    browser: { status: 'validated' },
+                    files: [],
+                    tasks: ['author-e2e', 'complete-develop'],
+                },
+            });
+            expect(await read('ui/eslint.config.js')).toBe('keep');
+        }
+    );
+    confined(
+        'ADE-ONBOARD-04 only installs validated modules and allows exact Git names',
+        async () => {
+            const dir = path.join(base, 'modules');
+            const flag = ['--browser-source', dir];
+            const card =
+                "export default {version:1,starts:['/'],allow:{steps:['reload'],paths:['/']},invariants:[{id:'demo',title:'demo'}],observe(){},judge(){}}";
+            await write({ 'index.mjs': card }, dir);
+            expect(cmd(...flag).status).toBe(1);
+            expect(existsSync(path.join(app, '.ade'))).toBe(false);
+            await write(
+                {
+                    'index.mjs': card.replace('judge()', 'actions(){return []},judge()'),
+                    'lib/demo.mjs': 'export const x=1;',
+                },
+                dir
+            );
+            expect(cmd(...flag)).toMatchObject({
+                status: 0,
+                value: { browser: { status: 'validated' }, ignored: [] },
+            });
+            expect(cmd(...flag)).toMatchObject({ status: 0, value: { files: [] } });
+            const hidden = '.ade/browser-qa/lib/token.mjs';
+            await write({ [hidden]: 'ignored' });
+            expect(git(app, 'check-ignore', hidden).trim()).toBe(hidden);
+            expect(cmd('--check').value).toMatchObject({ configured: false, ignored: [hidden] });
+            await write({ 'index.mjs': 'changed' }, dir);
+            expect(cmd(...flag).status).toBe(1);
+            expect(await read('.ade/browser-qa/index.mjs')).toContain('actions');
+        }
+    );
 });

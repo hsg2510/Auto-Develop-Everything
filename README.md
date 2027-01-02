@@ -18,7 +18,7 @@ Linux에서 전용 QA와 내장 AI를 쓰려면 ADE 0.9.0 이상, Bubblewrap, �
 
 ```sh
 R=https://artifactory.navercorp.com/artifactory/api/npm/npm-naver/
-VERSION=1.0.0
+VERSION=1.1.0
 npm exec --yes --registry="$R" --package="auto-develop-everything@$VERSION" -- \
     ade project init --project . --registry-version "$VERSION"
 git add .ade && git commit -m "ADE 버전 고정"
@@ -37,7 +37,7 @@ node .ade/ade.mjs project e2e <폐기용 앱의 주소>  # 고급 E2E 등록과 
 다른 방법도 있습니다.
 
 - **직접 설치** — `npm install --save-dev`로 설치하고 `npx ade init`을 실행하면 Codex와 Claude Code의 개발 절차와 스킬, JavaScript·TypeScript 프로젝트의 Vitest와 Playwright, [TypeScript 파일별 검사 기준](docs/consumer.md#typescript-파일별-검사-기준)까지 넣습니다. React나 Next.js를 선언한 TypeScript 프로젝트에서는 [Hooks 검사와 JSX 설정](docs/consumer.md#react-및-nextjs)도 준비합니다. 기존 설정과 스크립트는 유지합니다. [직접 설치하기](docs/consumer.md#직접-설치하기-선택)를 참고하세요.
-- **배포 파일** — 게시하지 않은 버전은 이 저장소에서 `pnpm pack:ade`로 만든 `dist/auto-develop-everything-1.0.0.tgz`를 복사해 씁니다.
+- **배포 파일** — 게시하지 않은 버전은 이 저장소에서 `pnpm pack:ade`로 만든 `dist/auto-develop-everything-1.1.0.tgz`를 복사해 씁니다.
 
 설치한 프로젝트의 코드에서 ADE를 불러올 때는 패키지 이름으로 `auto-develop-everything`을 씁니다. 아래 [Library API](#library-api) 예제는 이 저장소 안에서 쓰는 이름인 `@ade/bootstrap`으로 되어 있으니, `import` 줄의 이름만 바꾸세요.
 
@@ -47,7 +47,7 @@ node .ade/ade.mjs project e2e <폐기용 앱의 주소>  # 고급 E2E 등록과 
 
 ## 개발 절차와 코드 지도
 
-이 저장소와 배포 패키지는 [같은 스킬 원본](.agents/skills/ade-develop/SKILL.md)을 사용합니다. [ADE 자체 실행 규칙](.ade/develop.md)은 이 저장소에서만 적용합니다. 다른 프로젝트에서는 `ade init`이 그 프로젝트의 도구와 검사 명령으로 `.ade/develop.md`를 한 번 만들고 이후 편집 내용을 유지합니다. `ade project init`과 `ade project update`는 실행기와 버전을 관리하며 스킬을 갱신하지 않습니다.
+이 저장소와 배포 패키지는 [같은 스킬 원본](.agents/skills/ade-develop/SKILL.md)을 사용합니다. [ADE 자체 실행 규칙](.ade/develop.md)은 이 저장소에서만 적용합니다. 다른 프로젝트에서는 `ade init`이 그 프로젝트의 도구와 검사 명령으로 `.ade/develop.md`를 한 번 만들고 이후 편집 내용을 유지합니다. `ade project init`과 `ade project update`는 기본적으로 실행기와 버전을 관리합니다. 1.1.0 이상에서 공통 스킬과 프로젝트별 QA 설정도 준비하려면 [도입 절차](docs/consumer.md#기존-기능까지-도입하는-방법)에 따라 `--onboard`를 사용합니다.
 
 1. 예시 지도로 동작을 정하고 `docs/specs/`에 인수 조건을 작성합니다.
 2. IOD로 인터페이스를 설계합니다. 새 기능은 전체 설계, 공개 계약 변경은 변경 설계, 내부 수정은 계약 유지 확인을 거칩니다. 스킬의 `assets/design-template.md`와 `references/gof.md`를 사용해 GoF 후보와 선택 근거를 기록하고 구현 진입 조건을 확인합니다.
@@ -143,7 +143,7 @@ claude auth status
 개발 절차까지 넣으려면 대상 프로젝트의 루트에서 ADE를 [직접 설치](docs/consumer.md#직접-설치하기-선택)하고 Claude Code를 엽니다. 게시하지 않은 버전은 패키지 이름 대신 `.tgz` 경로를 적습니다.
 
 ```sh
-npm install --save-dev --save-exact --registry=https://artifactory.navercorp.com/artifactory/api/npm/npm-naver/ auto-develop-everything@1.0.0
+npm install --save-dev --save-exact --registry=https://artifactory.navercorp.com/artifactory/api/npm/npm-naver/ auto-develop-everything@1.1.0
 npx ade init
 claude
 ```

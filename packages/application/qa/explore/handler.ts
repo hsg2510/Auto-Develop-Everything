@@ -47,7 +47,7 @@ export class ExploreAppHandler implements ExploreApp {
         const sealed = await files.seal(request.project);
         try {
             const { folder } = sealed;
-            const card = await this.#card(folder);
+            const card = await describeBrowserQa(this.deps.host, folder);
             const startedAt = clock.now();
             const runId = 'browser-qa-' + randomUUID();
             const seed = request.seed ?? randomInt(0x1_00_00_00_00);
@@ -63,16 +63,6 @@ export class ExploreAppHandler implements ExploreApp {
         }
     }
 
-    async #card(folder: string): Promise<BrowserQaCard> {
-        const described = await this.deps.host.describe(folder);
-        if (described.status === 'failed')
-            throw new Error('Browser QA invalid: ' + described.reason);
-        const { value: card } = described;
-        const outside = card.starts.find((start) => !inScope(card, start));
-        if (outside !== undefined)
-            throw new Error(`Browser QA invalid: allow.paths 밖의 시작 화면입니다: ${outside}`);
-        return card;
-    }
     async #explore(
         { request, target, folder, card, runId, cancel }: Task,
         seed: number
@@ -91,4 +81,17 @@ export class ExploreAppHandler implements ExploreApp {
         if (request.history) await files.remember(scope, map.history);
         return { explored, screens: map.screens };
     }
+}
+
+export async function describeBrowserQa(
+    host: ExplorerHostPort,
+    folder: string
+): Promise<BrowserQaCard> {
+    const described = await host.describe(folder);
+    if (described.status === 'failed') throw new Error('Browser QA invalid: ' + described.reason);
+    const { value: card } = described;
+    const outside = card.starts.find((start) => !inScope(card, start));
+    if (outside !== undefined)
+        throw new Error(`Browser QA invalid: allow.paths 밖의 시작 화면입니다: ${outside}`);
+    return card;
 }
