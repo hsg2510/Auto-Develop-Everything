@@ -1,6 +1,20 @@
 import { defineConfig } from '@playwright/test';
 
+// prettier-ignore
+const suites = /* PLAYWRIGHT_MATCH */;
+// prettier-ignore
+const excluded = /* PLAYWRIGHT_IGNORE */;
+
+// Playwright matches absolute paths. Only directories below this project count.
+const root = process
+    .cwd()
+    .replaceAll('\\', '/')
+    .replaceAll(/[.*+?^$\u007B\u007D()|[\]\\]/gu, String.raw`\$&`);
+const base = '^' + root + '/';
+
 export default defineConfig({
-    testDir: './tests/e2e',
+    testDir: '.',
+    testMatch: suites.map((pattern) => new RegExp(base + pattern, 'u')),
+    testIgnore: excluded.map((pattern) => new RegExp(base + pattern, 'u')),
     use: { browserName: 'chromium', trace: 'retain-on-failure' },
 });

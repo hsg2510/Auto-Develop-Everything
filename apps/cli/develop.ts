@@ -5,7 +5,7 @@ import type { ProjectTools } from './quality.js';
 
 const file = '.ade/develop.md';
 const ignore = '.ade/.gitignore';
-const allow = '!/develop.md';
+const profile = '.ade/quality.json';
 
 function describe(tools: ProjectTools | undefined): string {
     const environment: string[] = [];
@@ -37,12 +37,12 @@ function describe(tools: ProjectTools | undefined): string {
 }
 
 // Never change the visibility of pre-existing project files.
-function ignorePlan(): Change[] {
+function ignorePlan(extra: string[]): Change[] {
     const before = existing(ignore);
     if (before === undefined) {
         if (fs.existsSync('.ade') && fs.readdirSync('.ade').length > 0) return [];
         // Allow directory traversal for a later project init, but no QA files yet.
-        const text = ['*', '!/.gitignore', allow, '!/qa/', '!/qa/checks/', '!/qa/lib/', ''].join(
+        const text = ['*', '!/.gitignore', ...extra, '!/qa/', '!/qa/checks/', '!/qa/lib/', ''].join(
             '\n'
         );
         return [{ file: ignore, action: 'created', text }];
@@ -50,22 +50,32 @@ function ignorePlan(): Change[] {
     // A lossy rewrite could change a pattern that protects an unrelated file.
     if (before.includes('\uFFFD')) return [];
     const lines = before.split(/\r?\n/u);
-    if (!lines.includes('*') || lines.some((line) => line.includes('develop.md'))) return [];
+    const additions = extra.filter((rule) => !lines.some((line) => line.includes(rule.slice(2))));
+    if (!lines.includes('*') || additions.length === 0) return [];
     const newline = before.includes('\r\n') ? '\r\n' : '\n';
-    const text = before + (before.endsWith('\n') ? '' : newline) + allow + newline;
+    const text =
+        before + (before.endsWith('\n') ? '' : newline) + additions.join(newline) + newline;
     return [{ file: ignore, action: 'updated', text }];
 }
 
 export function developPlan(tools: ProjectTools | undefined): Change[] {
     const before = existing(file);
-    if (before !== undefined) return [{ file, action: 'unchanged', text: before }];
-    return [...ignorePlan(), { file, action: 'created', text: describe(tools) }];
+    const extra: string[] = [];
+    if (before === undefined) extra.push('!/develop.md');
+    if (tools && !fs.existsSync(profile)) extra.push('!/quality.json');
+    const changes = extra.length === 0 ? [] : ignorePlan(extra);
+    if (before === undefined) changes.push({ file, action: 'created', text: describe(tools) });
+    else changes.push({ file, action: 'unchanged', text: before });
+    return changes;
 }
 
 export function warnIfIgnored(): void {
-    const result = spawnSync('git', ['check-ignore', '-q', '--', file], { stdio: 'ignore' });
-    if (result.status === 0)
-        console.error(
-            'ade: Git에서 .ade/develop.md가 제외됩니다. 팀에 공유하려면 제외 규칙을 확인하세요.'
-        );
+    for (const name of [file, profile]) {
+        if (!fs.existsSync(name)) continue;
+        const result = spawnSync('git', ['check-ignore', '-q', '--', name], { stdio: 'ignore' });
+        if (result.status === 0)
+            console.error(
+                'ade: Git에서 ' + name + '가 제외됩니다. 팀에 공유하려면 제외 규칙을 확인하세요.'
+            );
+    }
 }

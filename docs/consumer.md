@@ -17,7 +17,7 @@ Node.js 24.22.1 이상, npm, Git과 사내망 연결이 필요합니다. 팀에�
 
 ```sh
 R=https://artifactory.navercorp.com/artifactory/api/npm/npm-naver/
-VERSION=0.10.0                         # 사내 registry에 게시된 뒤 사용
+VERSION=1.0.0
 npm exec --yes --registry="$R" --package="auto-develop-everything@$VERSION" -- \
     ade project init --project . --registry-version "$VERSION"
 git add .ade && git commit -m "ADE 버전 고정"
@@ -28,7 +28,7 @@ git add .ade && git commit -m "ADE 버전 고정"
 ```sh
 node .ade/ade.mjs --version
 node .ade/ade.mjs project browser                # Chromium 설치. 컴퓨터마다 한 번
-node .ade/ade.mjs project qa <폐기용 앱의 주소>  # 0.10.0의 검사 등록과 실행
+node .ade/ade.mjs project e2e <폐기용 앱의 주소>  # 고급 E2E 등록과 실행
 ```
 
 **버전을 올리는 사람** — `node .ade/ade.mjs project update --registry-version <새 버전>`을 실행하고 커밋합니다.
@@ -45,7 +45,7 @@ Git에는 버전 정보, 실행기, 프로젝트 개발 규칙, 고급 E2E와 �
 
 ```sh
 R=https://artifactory.navercorp.com/artifactory/api/npm/npm-naver/
-VERSION=0.10.0
+VERSION=1.0.0
 npm exec --yes --registry="$R" --package="auto-develop-everything@$VERSION" -- \
     ade project init --project . --registry-version "$VERSION"
 node .ade/ade.mjs project browser     # 이 버전에 맞는 Chromium 설치
@@ -58,7 +58,7 @@ git add .ade && git commit            # 팀과 공유
 게시되지 않은 버전만 배포 파일로 도입하세요. 이때는 각 컴퓨터에 배포 파일이 있어야 합니다.
 
 ```sh
-TGZ=/절대/경로/auto-develop-everything-0.10.0.tgz
+TGZ=/절대/경로/auto-develop-everything-1.0.0.tgz
 npm exec --yes --package="$TGZ" -- ade project init --project . --archive "$TGZ"
 ```
 
@@ -231,6 +231,27 @@ AI 공급자는 `--provider claude` 또는 `--provider codex`, 환경 변수 `AD
 
 기존 프로젝트에서도 새 패키지를 설치하고 `npx ade init`을 실행합니다. 이전 배포본의 원본으로 확인된 스킬 파일은 자동 갱신됩니다. 사용자 수정본과 충돌하면 파일을 비교한 후 합쳐야 합니다.
 
+## 프로젝트별 품질 설정 이관
+
+`ade init`은 JavaScript·TypeScript 프로젝트의 파일과 패키지 선언을 읽습니다. 공통 타입 엄격도와 함수 복잡도 기준은 설정 파일에 유지합니다. 검사할 소스와 테스트 위치, React 적용 범위는 분석 결과로 정합니다.
+
+프로젝트 루트에서 실행합니다. 고정 실행기를 쓴다면 `ade` 대신 `node .ade/ade.mjs`를 쓰세요.
+
+```sh
+ade quality check
+ade quality sync
+git diff
+ade quality check
+```
+
+- 설계 단계에서는 `check`로 현재 설정을 읽습니다. 종료 코드 0은 관리 범위가 최신이라는 뜻입니다. 1이면 JSON의 `files`에서 갱신할 파일을, `error`에서 오류 원인을 확인합니다. `detected`는 감지한 구조이고 `layout`은 팀의 선택을 반영한 결과입니다.
+- 소스·테스트를 추가하거나 옮기거나 삭제하면 첫 테스트 전에 `sync`를 실행합니다. 프레임워크 선언을 바꿔도 같은 절차를 따릅니다. 수정하지 않은 생성 설정과 관리 스크립트를 갱신하고 누락된 의존성을 선언합니다. 자동 설치는 하지 않습니다. `installRequired`가 참이면 팀의 설치 절차와 잠금 파일을 확인하세요.
+- `manual`에 표시된 사용자 설정과 스크립트는 보존합니다. 품질 검사와 완료 시점에는 `check`를 다시 실행합니다. 대표 파일에 `tsc --listFilesOnly`, `eslint --print-config <파일>`, `vitest list --filesOnly`, `playwright test --list`로 실제 범위를 확인하세요. 품질 설정 파일이 없는 기존 프로젝트는 기존 도구의 설정에서 직접 이관합니다.
+
+`.ade/quality.json`과 생성한 설정은 Git으로 공유합니다. 생성 설정을 직접 편집하면 덮어쓰기를 거부합니다. 팀의 수정 내용을 보존한 뒤 경로 선택을 `overrides`로 옮기고 생성본을 복원하세요. 팀이 직접 관리할 파일은 `managed`에서 해당 항목만 제거하고 직접 갱신합니다.
+
+`overrides`에는 `source`, `react`, `unitTests`, `e2eTests`, `exclude`를 폴더 배열로 지정할 수 있습니다. 지정한 항목은 감지 목록을 대체합니다. 예를 들어 `"e2eTests": ["tests/e2e", "browser"]`는 두 폴더를 Playwright에 배정하고 Vitest에서 제외합니다. 프로젝트 안의 상대 폴더명만 허용하며 와일드카드, 상위 폴더와 심볼릭 링크는 거부합니다.
+
 ## Vitest와 Playwright
 
 `package.json`이나 JavaScript·TypeScript 소스, `tsconfig.json`이 있는 프로젝트에서 `ade init`을 실행하면 Vitest와 @playwright/test를 개발 의존성에 추가하고 프로젝트의 Playwright 버전에 맞는 Chromium을 준비합니다. 첫 실행에는 다운로드가 필요할 수 있습니다. 빈 폴더라면 개발 절차만 설치합니다.
@@ -238,7 +259,7 @@ AI 공급자는 `--provider claude` 또는 `--provider codex`, 환경 변수 `AD
 | 실행 명령                             | 새 프로젝트의 동작                                                          |
 | ------------------------------------- | --------------------------------------------------------------------------- |
 | `npm run test:unit` 또는 `npm test`   | Vitest로 단위 테스트를 한 번 실행합니다. e2e 폴더는 제외합니다.             |
-| `npm run test:e2e` 또는 `npm run e2e` | Playwright로 tests/e2e의 테스트를 Chromium에서 실행합니다.                  |
+| `npm run test:e2e` 또는 `npm run e2e` | Playwright로 분석한 E2E 경로의 테스트를 Chromium에서 실행합니다.            |
 | `npx ade init --skip-browser`         | 패키지는 설치하고 Chromium 설치는 미룹니다.                                 |
 | `npx ade init --skip-install`         | 설정과 의존성 선언만 작성합니다. 패키지와 브라우저를 다운로드하지 않습니다. |
 
@@ -246,13 +267,13 @@ pnpm 프로젝트에서는 `pnpm run test:unit`과 `pnpm run test:e2e`를 사용
 
 새 TypeScript 프로젝트에서는 `vitest.config.mts`와 `playwright.config.ts`, `tests/unit/ade.test.ts`와 `tests/e2e/ade.spec.ts`를 생성합니다. JavaScript 프로젝트에는 같은 이름의 .mjs 파일을 사용합니다. 단위 예제는 중복 제거를 확인하고 브라우저 예제는 서버 없이 체크박스를 클릭합니다. 예제가 통과하면 테스트 도구가 작동하는 것입니다. 앱 동작을 검증하려면 실제 코드와 테스트용 앱에 맞게 예제를 바꾸고 테스트 제목에 명세의 인수 조건 ID를 넣으세요.
 
-새 Vitest 설정은 다른 작업 사본의 테스트가 섞이지 않도록 프로젝트 루트의 `.claude/worktrees/`, `.worktrees/`, `worktrees/`를 제외합니다. 기존 실행 스크립트와 도구 버전은 유지합니다. 기존에 별도 설정이 있는 실행기는 해당 설정과 테스트를 그대로 사용합니다. Vite 설정이 있으면 새 Vitest 설정으로 가리지 않습니다. 기존 tsconfig가 src만 포함해도 테스트를 린트할 수 있도록 ESLint를 새로 설정할 때 `tsconfig.ade-tests.json`을 추가할 수 있습니다. 기존 ESLint 설정을 쓰는 프로젝트는 해당 설정이 테스트 경로를 포함하는지 확인하세요.
+새 Vitest 설정은 다른 작업 사본의 테스트가 섞이지 않도록 프로젝트 루트의 `.claude/worktrees/`, `.worktrees/`, `worktrees/`를 제외합니다. 기존 실행 스크립트와 도구 버전은 유지합니다. 기존에 별도 설정이 있는 실행기는 해당 설정과 테스트를 그대로 사용합니다. Vite 설정이 있으면 새 Vitest 설정으로 가리지 않습니다. 기존 tsconfig가 src만 포함해도 테스트를 린트할 수 있도록 테스트와 설정 파일을 포함하는 `tsconfig.ade-tests.json`을 만들고 새 typecheck 명령에 연결합니다. 이 파일이 이미 사용자 소유이면 `tsconfig.ade-tests-managed.json`을 사용합니다. 기존 ESLint 설정을 쓰는 프로젝트는 해당 설정이 테스트 경로를 포함하는지 확인하세요.
 
 ## TypeScript 자동 설정
 
-현재 폴더에 `tsconfig.json`이 있거나 `package.json`의 dependencies 또는 devDependencies에 typescript가 있으면 자동으로 설정합니다. 하위 폴더를 포함해 `.ts`, `.tsx`, `.mts`, `.cts` 소스만 있어도 적용합니다. 선언 파일, 숨김 폴더, node_modules, dist, build, coverage 등은 감지에서 제외합니다. JavaScript 전용 프로젝트는 아래 TypeScript 품질 설정을 생략합니다.
+현재 폴더에 `tsconfig.json`이 있거나 `package.json`의 dependencies 또는 devDependencies에 typescript가 있으면 자동으로 설정합니다. 하위 폴더를 포함해 `.ts`, `.tsx`, `.mts`, `.cts`, `.vue` 소스만 있어도 적용합니다. Vue 파일은 포맷 대상에 포함합니다. Vue 컴포넌트의 타입 검사는 루트에 `vue-tsc`가 선언돼 있어야 하며, 없으면 안내를 출력합니다. 선언 파일, 숨김 폴더, node_modules, dist, build, coverage 등은 감지에서 제외합니다. JavaScript 전용 프로젝트는 아래 TypeScript 품질 설정을 생략합니다.
 
-- `tsconfig.json`이 없으면 strict, noEmit, noUncheckedIndexedAccess, exactOptionalPropertyTypes를 포함하는 설정을 만듭니다.
+- `tsconfig.json`이 없으면 strict, noEmit, noUncheckedIndexedAccess, exactOptionalPropertyTypes를 포함하는 설정을 만듭니다. `allowUnreachableCode`와 `allowUnusedLabels`를 끕니다. TypeScript 5.6 이상을 확인할 수 있으면 `noUncheckedSideEffectImports`도 켭니다. 구버전이나 버전을 확인할 수 없는 선언은 유지하고 해당 옵션을 생략합니다. CSS 등 번들러가 처리하는 파일을 불러올 때는 해당 도구의 타입 선언을 포함하세요.
 - ESLint 설정이 없으면 `eslint.config.mjs`를 만들어 타입 정보에 기반한 규칙과 함수 크기·복잡도 제한을 적용합니다. 새 설정은 ESLint 10을 사용합니다. 구형 .eslintrc 또는 eslintConfig만 있고 ESLint 버전이 없을 때는 호환을 위해 지원이 종료된 8.57.1을 지정합니다. 이 경우 기존 설정을 최신 형식으로 이전하는 것을 권장합니다.
 - Prettier 설정이 없으면 `.prettierrc`에 들여쓰기 4칸, 작은따옴표, 줄 너비 100을 설정합니다. `.prettierignore`가 없으면 빌드 결과와 QA 기록 등을 제외합니다.
 - 기존 설정 파일, 스크립트와 도구 버전이 우선합니다. 기존 설정끼리의 호환성은 확인해야 합니다. package.json이 없으면 private으로 생성합니다.
@@ -267,6 +288,30 @@ pnpm 프로젝트에서는 `pnpm run test:unit`과 `pnpm run test:e2e`를 사용
 | `npm run format:check` / `npm run format` | TypeScript 파일의 포맷 확인 / 변경                |
 
 `init`은 소스를 자동 수정하지 않습니다. 초기화 후 프로젝트에 맞는 패키지 관리자로 `check`와 기존 테스트를 실행하고, 개발 중 명세 상태는 `ade qa check --development`로 확인하세요.
+
+### React 및 Next.js
+
+TypeScript 프로젝트 루트와 하위 패키지의 `package.json`에서 dependencies, devDependencies, peerDependencies를 확인합니다. `react` 또는 `react-dom`이 있으면 새 tsconfig의 JSX 변환을 `react-jsx`로 설정합니다. `next`가 있으면 Next.js용 TypeScript 플러그인도 등록합니다. TSX 파일만으로는 React로 판단하지 않습니다. 모노레포에서 앱마다 기술 스택이 다르면 각 앱의 설정을 확인하세요.
+
+- 새 ESLint 설정에는 `eslint-plugin-react-hooks`의 flat 추천 규칙을 적용합니다. `.tsx`와 사용자 정의 Hook이 있는 `.ts`, `.mts`, `.cts`도 검사합니다. 조건부 Hook 호출과 Effect 의존성 누락 등을 확인하며, 기본 lint는 경고도 실패로 처리합니다.
+- React와 타입 선언은 앱이 관리합니다. Next.js의 `next-env.d.ts`는 생성 파일이므로 기본 린트에서 제외합니다. 기존에 선언한 Hooks 플러그인의 버전을 7 이상으로 확인할 수 없으면 버전을 보존하고 추천 규칙을 자동 추가하지 않습니다.
+- 사용자 ESLint 설정이 있으면 보존하고 확인할 항목을 표준 오류에 안내합니다. 기존 설정을 직접 병합할 때는 실제 컴포넌트와 Hook 파일 각각에 `eslint --print-config <파일>`을 실행해 `react-hooks/rules-of-hooks`와 `react-hooks/exhaustive-deps`가 켜져 있는지 확인하세요. 기존 lint와 check 스크립트가 검사 경로와 경고를 빠뜨리지 않는지도 확인하세요.
+
+### TypeScript 파일별 검사 기준
+
+새 ESLint 설정은 타입 기반 strict·stylistic, Unicorn, Vue 추천 규칙과 Prettier 호환 설정을 사용합니다. 함수별 상한은 다음과 같습니다.
+
+| 파일                                           | 복잡도 | 중첩 깊이 |   문장 수 |     줄 수 | 매개변수 |
+| ---------------------------------------------- | -----: | --------: | --------: | --------: | -------: |
+| 분석으로 정한 제품 코드                        |     10 |         3 |        12 |        30 |        5 |
+| 그 밖의 일반 TypeScript 코드                   |     15 |         4 | 제한 없음 |        30 |        5 |
+| 테스트(`*.test.*`, `*.spec.*`, `__tests__/**`) |     23 |         5 | 제한 없음 | 제한 없음 |        6 |
+
+선언 파일과 `tests/`, `testing/`, `temp/`의 보조 파일은 제품 코드용 함수 상한에서 제외합니다. 함수 줄 수는 빈 줄과 주석을 빼고 셉니다. 클래스는 빈 줄을 포함하고 주석 전용 줄만 제외해 500줄까지 허용합니다. 모듈 해석 조건은 프로젝트에 맞게 정하세요.
+
+기존 설정이나 도구 버전이 있으면 위 기준이 자동으로 적용되지 않을 수 있습니다. `tsc --showConfig`와 `eslint --print-config src/index.ts`로 실제 설정을 확인하세요. 파일 경로는 프로젝트에 맞게 바꾸세요.
+
+새 설정은 타입 전용 import·export와 디버거, 중복 import를 검사합니다. 제품 코드 경로에서 안전하지 않은 타입 단언과 `void`로만 무시한 Promise를 추가로 검사합니다. 테스트 파일과 `tests/`, `__tests__/`에는 이 두 가지 강화 규칙을 적용하지 않으며 `it.only`, `test.only`, `describe.only`를 막습니다. 전역 접근 제한과 패키지별 의존 방향은 프로젝트의 실제 경계를 확인한 뒤 설정하세요.
 
 ## 실행 중인 앱 탐색
 
@@ -290,7 +335,7 @@ npx ade serve
 
 ## 개발 E2E와 CI 브라우저 QA
 
-기존 0.10.0 사용자는 아래 명령이 포함된 버전으로 갱신하고 공통 스킬도 함께 갱신해야 합니다.
+기존 0.10.0 사용자는 1.0.0으로 갱신하고 공통 스킬도 함께 갱신해야 합니다.
 
 **개발 단계**에서는 `.ade/qa`의 고급 E2E를 단위·일반 E2E 테스트와 함께 관리합니다. `ade project e2e <주소>`로 입증·등록·전체 실행을 하고 `ade qa sync --e2e`로 다시 확인합니다. 검사가 없는 QA 항목과 질문은 `deferred`에 남고, 이미 작성한 검사의 실패나 입증 만료는 해결해야 합니다. `ready`는 실행과 정적 검사에서 각각 확인합니다. 원본과 같고 입증이 유효한 검사에서 `covers`의 조건 ID와 검사 제목의 `BUG-XXXXXXXX`를 E2E 테스트로 인정합니다. 개발 검사, 전체 검사와 코드 지도가 같은 등록본을 읽습니다. 지정한 `--agent-home`과 `--agent-name`은 각 명령에 동일하게 붙이세요. 테스트가 존재해도 최근 실행의 성공 여부는 따로 확인해야 합니다.
 

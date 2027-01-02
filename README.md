@@ -18,7 +18,7 @@ Linux에서 전용 QA와 내장 AI를 쓰려면 ADE 0.9.0 이상, Bubblewrap, �
 
 ```sh
 R=https://artifactory.navercorp.com/artifactory/api/npm/npm-naver/
-VERSION=0.10.0                         # 사내 registry에 게시된 뒤 사용
+VERSION=1.0.0
 npm exec --yes --registry="$R" --package="auto-develop-everything@$VERSION" -- \
     ade project init --project . --registry-version "$VERSION"
 git add .ade && git commit -m "ADE 버전 고정"
@@ -29,15 +29,15 @@ git add .ade && git commit -m "ADE 버전 고정"
 ```sh
 node .ade/ade.mjs --version
 node .ade/ade.mjs project browser                # Chromium 설치. 컴퓨터마다 한 번
-node .ade/ade.mjs project qa <폐기용 앱의 주소>  # 0.10.0의 검사 등록과 실행
+node .ade/ade.mjs project e2e <폐기용 앱의 주소>  # 고급 E2E 등록과 실행
 ```
 
 이 방법은 `.ade` 폴더에 버전 정보와 실행기, 전용 검사의 원본만 둡니다. 버전 올리기와 결과 위치는 [외부 프로젝트 사용법](docs/consumer.md)에 있습니다.
 
 다른 방법도 있습니다.
 
-- **직접 설치** — `npm install --save-dev`로 설치하고 `npx ade init`을 실행하면 Codex와 Claude Code의 개발 절차와 스킬, JavaScript·TypeScript 프로젝트의 Vitest와 Playwright, TypeScript 품질 설정까지 넣습니다. 기존 설정과 스크립트는 유지합니다. [직접 설치하기](docs/consumer.md#직접-설치하기-선택)를 참고하세요.
-- **배포 파일** — 게시하지 않은 버전은 이 저장소에서 `pnpm pack:ade`로 만든 `dist/auto-develop-everything-0.10.0.tgz`를 복사해 씁니다.
+- **직접 설치** — `npm install --save-dev`로 설치하고 `npx ade init`을 실행하면 Codex와 Claude Code의 개발 절차와 스킬, JavaScript·TypeScript 프로젝트의 Vitest와 Playwright, [TypeScript 파일별 검사 기준](docs/consumer.md#typescript-파일별-검사-기준)까지 넣습니다. React나 Next.js를 선언한 TypeScript 프로젝트에서는 [Hooks 검사와 JSX 설정](docs/consumer.md#react-및-nextjs)도 준비합니다. 기존 설정과 스크립트는 유지합니다. [직접 설치하기](docs/consumer.md#직접-설치하기-선택)를 참고하세요.
+- **배포 파일** — 게시하지 않은 버전은 이 저장소에서 `pnpm pack:ade`로 만든 `dist/auto-develop-everything-1.0.0.tgz`를 복사해 씁니다.
 
 설치한 프로젝트의 코드에서 ADE를 불러올 때는 패키지 이름으로 `auto-develop-everything`을 씁니다. 아래 [Library API](#library-api) 예제는 이 저장소 안에서 쓰는 이름인 `@ade/bootstrap`으로 되어 있으니, `import` 줄의 이름만 바꾸세요.
 
@@ -52,7 +52,7 @@ node .ade/ade.mjs project qa <폐기용 앱의 주소>  # 0.10.0의 검사 등�
 1. 예시 지도로 동작을 정하고 `docs/specs/`에 인수 조건을 작성합니다.
 2. IOD로 인터페이스를 설계합니다. 새 기능은 전체 설계, 공개 계약 변경은 변경 설계, 내부 수정은 계약 유지 확인을 거칩니다. 스킬의 `assets/design-template.md`와 `references/gof.md`를 사용해 GoF 후보와 선택 근거를 기록하고 구현 진입 조건을 확인합니다.
 3. 테스트를 먼저 작성하고 구현합니다. 일반 E2E와 고급 E2E를 이 단계에서 작성하고 실행합니다. 화면이 바뀌면 CI가 사용할 행동 후보와 판정 규칙도 고칩니다.
-4. 품질 검사와 리팩토링 후 테스트를 실행합니다.
+4. 품질 설정이 실제 경로와 맞는지 재확인하고 품질 검사와 리팩토링 후 테스트를 실행합니다.
 5. `ade qa check --development`로 테스트 누락을 확인합니다. 자율 브라우저 QA는 개발 절차에서 실행하지 않습니다.
 6. 버그를 회귀 테스트로 남기고 수정합니다. 브라우저 재확인은 CI에서 진행합니다.
 7. 검사와 테스트가 끝나면 `npx ade code-map --development`으로 명세, 구현 파일과 테스트를 연결하는 `docs/code-map.html`을 갱신합니다. 프로젝트에 전용 지도 생성기가 있으면 그 절차를 유지합니다.
@@ -60,6 +60,8 @@ node .ade/ade.mjs project qa <폐기용 앱의 주소>  # 0.10.0의 검사 등�
 기본 지도 생성은 AI를 사용하지 않습니다. `npx ade code-map --ai`는 기능 제목과 인수 조건 제목만 선택한 공급자에 보내 설명을 추가합니다. QA 판정이 준비되지 않았거나 설명 생성이 실패하면 기존 지도를 보존합니다. 테스트 제목 대조만으로 실행 결과를 보장할 수 없으므로 프로젝트 테스트를 별도로 실행하세요.
 
 AI 공급자는 `--provider claude` 또는 `--provider codex`, 환경 변수 `ADE_AI_PROVIDER`, 기본값 Claude 순으로 정합니다. 실패하더라도 다른 공급자로 바꾸지 않습니다. AI QA 중단이나 누락이 있으면 보고서와 실패 종료 코드를 확인하세요.
+
+소스나 테스트 위치가 바뀌면 개발 스킬이 설계 단계에서 영향 범위를 확인합니다. 구현 중에는 테스트 전에 설정을 이관하고 완료 직전까지 다시 검사합니다. [프로젝트별 품질 설정 이관](docs/consumer.md#프로젝트별-품질-설정-이관)에서 명령과 수동 설정 보존 방법을 확인하세요.
 
 기존 프로젝트에서도 새 패키지를 설치하고 `npx ade init`을 실행합니다. 이전 배포본의 원본으로 확인된 스킬 파일은 자동 갱신됩니다. 사용자 수정본과 충돌하면 파일을 비교한 후 합쳐야 합니다.
 
@@ -141,7 +143,7 @@ claude auth status
 개발 절차까지 넣으려면 대상 프로젝트의 루트에서 ADE를 [직접 설치](docs/consumer.md#직접-설치하기-선택)하고 Claude Code를 엽니다. 게시하지 않은 버전은 패키지 이름 대신 `.tgz` 경로를 적습니다.
 
 ```sh
-npm install --save-dev --save-exact --registry=https://artifactory.navercorp.com/artifactory/api/npm/npm-naver/ auto-develop-everything@0.10.0
+npm install --save-dev --save-exact --registry=https://artifactory.navercorp.com/artifactory/api/npm/npm-naver/ auto-develop-everything@1.0.0
 npx ade init
 claude
 ```
@@ -414,6 +416,10 @@ ade explore https://example.com --source ../my-service --source-build 4f2c1ab
 
 `ade qa check --development`와 `ade code-map --development`는 CI 대기 항목을 개발 단계에서 분리합니다. 기존 `project qa`와 `qa run --agent`도 사용할 수 있습니다. 옵션 없는 `qa check`는 고급 E2E를 테스트로 인정하고, CI 대기 항목까지 모두 확인해야 통과합니다. 이미 게시한 0.10.0에는 새 명령이 없습니다.
 
+### 리팩토링 CI
+
+GitHub Actions의 **Quality refactor**를 직접 실행하거나 다른 워크플로에서 호출할 수 있습니다. 등록한 과제로 코드 변경 전후와 오류 검출력을 비교하고 검토용 패치를 제공합니다. [실행 방법과 평가표](docs/quality-refactor.md)를 참고하세요.
+
 ### 기존 명세 기반 QA를 별도로 실행하기
 
 지금까지의 명령은 처음 보는 서비스를 탐색합니다. `ade qa`는 **직접 개발하는 프로젝트**를 그 프로젝트의 기능 명세와 비교합니다. 테스트가 증명하지 못한 부분만 브라우저로 써 보고, 명세와 다르면 버그 보고서와 테스트 초안을 프로젝트에 남깁니다.
@@ -539,6 +545,7 @@ Linux 서버에서 실제 창을 여는 로그인 시험에는 X 서버가 필�
 | `tests/e2e`, `tests/benchmark`                                           | 실제 CLI와 Chromium, 관리 화면, 강제 종료, 포털·심층 분석·소스 분석 채점 |
 
 ```sh
+pnpm lint:strict  # ADE 본체의 강화 기준 위반 전체 확인. 기존 위반도 보고하며 check와 별도로 실행
 pnpm check        # typecheck, 그다음 lint·format:check·check:deps를 동시에
 pnpm build
 pnpm test

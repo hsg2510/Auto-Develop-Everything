@@ -6,17 +6,18 @@ ADE 자체를 개발할 때만 적용한다. 공통 절차는 [ade-develop 스�
 
 Node.js는 `.nvmrc`, pnpm은 `package.json`의 `packageManager`에 적힌 버전을 쓴다. 저장소 루트에서 실행한다. npm이나 yarn으로 설치하지 않는다.
 
-| 용도               | 명령                                                                            |
-| ------------------ | ------------------------------------------------------------------------------- |
-| 첫 구현 단위 확인  | `pnpm typecheck`, `pnpm lint`                                                   |
-| 전체 정적 검사     | `pnpm check`. typecheck 다음에 lint, format:check, check:deps를 동시에 실행한다 |
-| 아키텍처 검사      | `pnpm check:deps`. 의존 방향, 공개 진입점, 순환 참조와 `launcher.ts`의 독립성   |
-| 형식과 린트 정리   | `pnpm format`, `pnpm lint:fix`. 다른 사람이 고치던 파일까지 바뀌지 않는지 본다  |
-| 단위·통합 테스트   | `pnpm test`. 빌드한 뒤 Vitest를 실행한다                                        |
-| 일부 테스트        | `pnpm build` 후 `pnpm exec vitest run <파일>`                                   |
-| 일반 E2E           | `pnpm e2e`. 화면, 탐색, QA 실행을 바꿨을 때 실행한다                            |
-| 빌드               | `pnpm build`. 패키지, 배포용 스킬과 관리 화면을 함께 만든다                     |
-| 설치·브라우저 준비 | `pnpm install --frozen-lockfile`, `pnpm exec playwright install chromium`       |
+| 용도               | 명령                                                                                                                       |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| 첫 구현 단위 확인  | `pnpm typecheck`, `pnpm lint`                                                                                              |
+| 강화 기준 검사     | `pnpm lint:strict`. 제품 코드의 함수 한도와 React Hooks 등을 검사한다. 기존 위반까지 보고하며 기본 check와 별도로 실행한다 |
+| 전체 정적 검사     | `pnpm check`. typecheck 다음에 lint, format:check, check:deps를 동시에 실행한다                                            |
+| 아키텍처 검사      | `pnpm check:deps`. 의존 방향, 공개 진입점, 순환 참조와 `launcher.ts`의 독립성                                              |
+| 형식과 린트 정리   | `pnpm format`, `pnpm lint:fix`. 다른 사람이 고치던 파일까지 바뀌지 않는지 본다                                             |
+| 단위·통합 테스트   | `pnpm test`. 빌드한 뒤 Vitest를 실행한다                                                                                   |
+| 일부 테스트        | `pnpm build` 후 `pnpm exec vitest run <파일>`                                                                              |
+| 일반 E2E           | `pnpm e2e`. 화면, 탐색, QA 실행을 바꿨을 때 실행한다                                                                       |
+| 빌드               | `pnpm build`. 패키지, 배포용 스킬과 관리 화면을 함께 만든다                                                                |
+| 설치·브라우저 준비 | `pnpm install --frozen-lockfile`, `pnpm exec playwright install chromium`                                                  |
 
 설치와 브라우저 준비는 사용자가 승인했을 때만 실행한다. 린트는 경고도 실패로 처리한다. 규칙을 끄거나 `eslint-disable`로 덮지 않는다.
 
@@ -33,6 +34,8 @@ Node.js는 `.nvmrc`, pnpm은 `package.json`의 `packageManager`에 적힌 버전
 - 패키지를 추가하거나 의존 방향을 바꾸면 [검사 규칙](../scripts/check-deps.ts)과 TypeScript 프로젝트 참조를 함께 고친다.
 - 함수와 클래스의 크기, 복잡도 상한은 AGENTS.md의 표와 [ESLint 설정](../eslint.config.mjs)을 따른다.
 - 이 저장소가 채택한 GoF 패턴과 이유는 [설계 21장](../docs/architecture.html#ch21)에 있다. 2단계와 품질 검토에서 대조한다.
+
+- ADE 자체는 수동 품질 설정을 쓴다. 경로를 바꿀 때는 해당 패키지의 tsconfig, 루트 ESLint와 테스트 수집 범위를 확인한다. 소비자 설정 이관은 임시 프로젝트에서만 검사한다.
 
 ### 공통 스킬과 배포
 

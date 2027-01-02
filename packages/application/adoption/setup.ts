@@ -87,6 +87,7 @@ export class ProjectSetup {
         const shared = await originals.read(project);
         const files = [...(shared?.keys() ?? [])].map((file) => 'qa/' + file);
         if (await settings.isShared(project, RULES)) files.push(RULES);
+        if (await settings.isShared(project, 'quality.json')) files.push('quality.json');
         return files;
     }
     /** The rules come first: when they cannot be extended, the version stays as it was. */

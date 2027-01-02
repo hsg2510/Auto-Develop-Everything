@@ -1,16 +1,11 @@
 import { configDefaults, defineConfig } from 'vitest/config';
 
+// prettier-ignore
+const excluded = /* VITEST_EXCLUDE */;
+
 export default defineConfig({
     test: {
         environment: 'node',
-        exclude: [
-            '.claude/worktrees/**',
-            '.worktrees/**',
-            'worktrees/**',
-            ...configDefaults.exclude,
-            '**/e2e/**',
-            '**/dist/**',
-            '**/build/**',
-        ],
+        exclude: [...configDefaults.exclude, ...excluded],
     },
 });

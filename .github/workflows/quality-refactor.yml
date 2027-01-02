@@ -1,0 +1,85 @@
+name: Quality refactor
+
+on:
+    workflow_dispatch:
+        inputs:
+            task:
+                description: Registered benchmark task
+                type: string
+                default: finished-transition
+                required: true
+    workflow_call:
+        inputs:
+            task:
+                type: string
+                default: finished-transition
+                required: false
+
+permissions:
+    contents: read
+
+jobs:
+    benchmark:
+        runs-on: ubuntu-latest
+        timeout-minutes: 45
+        steps:
+            - uses: actions/checkout@v4
+              with:
+                  persist-credentials: false
+            - uses: pnpm/action-setup@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version-file: .nvmrc
+                  cache: pnpm
+            - run: pnpm install --frozen-lockfile
+            - run: pnpm exec playwright install --with-deps chromium
+            - run: pnpm build
+            - name: Compare the original and candidate
+              id: experiment
+              env:
+                  TASK_ID: ${{ inputs.task }}
+              run: pnpm quality:refactor "$TASK_ID" --full
+            - name: Retain review evidence
+              if: always() && steps.experiment.outputs.directory != ''
+              uses: actions/upload-artifact@v4
+              with:
+                  name: quality-refactor-${{ github.run_id }}-${{ github.run_attempt }}
+                  path: |
+                      ${{ steps.experiment.outputs.directory }}/report.json
+                      ${{ steps.experiment.outputs.directory }}/*.evidence.json
+                      ${{ steps.experiment.outputs.directory }}/*.tests.json
+                      ${{ steps.experiment.outputs.directory }}/candidate.patch
+                  retention-days: 7
+                  if-no-files-found: warn
+            - name: Show the benchmark in the run summary
+              if: always() && steps.experiment.outputs.directory != ''
+              env:
+                  RESULTS: ${{ steps.experiment.outputs.directory }}
+              run: |
+                  node <<'JS'
+                  const fs = require('node:fs');
+                  const dir = process.env.RESULTS;
+                  const read = name => JSON.parse(fs.readFileSync(dir + '/' + name + '.json', 'utf8'));
+                  const out = line => fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, line + '\n');
+                  if (!fs.existsSync(dir + '/report.json')) {
+                    out('리팩토링 결과가 없어 실행 로그 확인이 필요합니다.');
+                    process.exit(0);
+                  }
+                  const report = read('report');
+                  if (report.status !== 'review') {
+                    out(report.status === 'unchanged' ? '이미 적용된 과제입니다.' : '검토 보류 — report.json과 단계별 시험 기록을 확인하세요.');
+                    process.exit(0);
+                  }
+                  const names = ['정책 변경', '규칙 구현', '기능 추가', '함수 책임', '변경 범위', '추상화', '구현 교체', '오류 검출'];
+                  const score = s => s.score === null ? (s.unmeasured ? '미측정' : '해당 없음') : s.score + '% (' + s.passed + '/' + s.valid + ')';
+                  const before = read('before.evidence');
+                  const after = read('after.evidence');
+                  out('## 검토 후보 · ' + report.task.id);
+                  out(report.task.policy + '  ');
+                  out('독립 편집 지점 ' + before.lines.length + ' → ' + after.lines.length + '개 · 정상 시험 통과 ' + before.passed + ' → ' + after.passed + '건');
+                  out('\n| 항목 | 변경 전 | 변경 후 | 차이 (%p) |\n|---|---:|---:|---:|');
+                  for (const row of report.scores.items) {
+                    out(['', names[row.item - 1], score(row.before), score(row.after), row.difference ?? '—', ''].join('|'));
+                  }
+                  out('\n기준 커밋 `' + report.revision + '` · 검토용 candidate.patch는 자동 반영되지 않습니다.');
+                  JS

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { existing, InitError, replaceFile, type Change } from './init-files.js';
 import { developPlan, warnIfIgnored } from './develop.js';
 import { installChromium } from './test-setup.js';
+import type { Layout } from './quality-layout.js';
 import { qualityPlan, installTools } from './quality.js';
 
 const skills = [
@@ -25,11 +26,12 @@ const resources = [
     'references/browser-qa.md',
 ];
 
-// Only exact matches from released archives or the 0e62fd4 checkout are safe to replace.
+// Only exact matches from released archives or known source snapshots are safe to replace.
 const previous = new Map([
     [
         'assets/design-template.md',
         [
+            '61fc577c39104918e25b7f6d558a0198bf6c32b22366238366ea35965aae9227',
             'a6d701cd13789a0219b0a80cb7644476f35a24b100a97ec3c41f84bad179a519',
             '583203f0f46cc8352f8f934d93f166f77008483b147af8f02a5b8702660406c4',
         ],
@@ -49,6 +51,7 @@ const previous = new Map([
     [
         'SKILL.md',
         [
+            'ec8f5903327022bc76185b3af4c049a170e02fa0173562120f9540dc73e6b896',
             'a95a6e8d501750cb093b35ab90809fa921f3e4752d2f02c9661eeb49f1839b3a',
             '1d5c89dcd19083662e057c34e97e2994edde5f5a27cfc18b59ae0f72032185b3',
             '20895d4fddfa2d9f3026d97a94f1252ef15957bada64b72c6914fcf73413a838',
@@ -61,9 +64,11 @@ const previous = new Map([
     [
         'references/quality-review.md',
         [
+            '8c7edb48cb60328461d7526dd8c60597ce87f07ddb60394d4a36b7a1c117c1ee',
             'fe999c83dd20bcff6465e8f274dd27140c5d76d08d2710817fcaf52756be27b6',
             'bb4961735c40b220814255eb94ed7bed5a6891343d10fe97fac3d31df2e7497c',
             '317df380e117aad71d380d99a5b53c9bb654dfa90daf1480ea84f0c20e821e70',
+            '4eb7b611ab65fa18bacc5fa0ced0684c5d6751ae9d0304e20733fb36140e30ee',
         ],
     ],
     [
@@ -211,13 +216,9 @@ export function initialize(options: InitOptions): InitResult {
     }
 }
 
-function install({ skipInstall = false, skipBrowser = false }: InitOptions): InitResult {
+function writeChanges(plan: Change[]): InitResult {
     const result: InitResult = { created: [], updated: [], unchanged: [] };
-    // Validate the entire tree before creating even the first directory.
-    const workflow = changes();
-    const quality = qualityPlan();
-    const rules = developPlan(quality.project);
-    for (const { file, action, text } of [...workflow, ...quality.changes, ...rules]) {
+    for (const { file, action, text } of plan) {
         if (action === 'created') {
             fs.mkdirSync(path.dirname(file), { recursive: true });
             fs.writeFileSync(file, text, { flag: 'wx' });
@@ -226,8 +227,41 @@ function install({ skipInstall = false, skipBrowser = false }: InitOptions): Ini
         }
         result[action].push(file);
     }
+    return result;
+}
+
+function install({ skipInstall = false, skipBrowser = false }: InitOptions): InitResult {
+    // Validate the entire tree before creating even the first directory.
+    const workflow = changes();
+    const quality = qualityPlan();
+    const rules = developPlan(quality.project);
+    const result = writeChanges([...workflow, ...quality.changes, ...rules]);
     warnIfIgnored();
     if (!skipInstall && quality.installer) installTools(quality.installer);
     if (!skipInstall && !skipBrowser && quality.browser) installChromium();
     return result;
+}
+
+interface QualityReport {
+    current: boolean;
+    files: string[];
+    manual: string[];
+    installRequired: boolean;
+    detected: Layout;
+    layout: Layout;
+}
+
+export function migrateQuality(sync: boolean): QualityReport {
+    const quality = qualityPlan(false);
+    if (!quality.analysis) throw new InitError('품질 검사 대상 프로젝트를 확인하세요.');
+    const pending = quality.changes.filter((change) => change.action !== 'unchanged');
+    if (sync) writeChanges(pending);
+    return {
+        current: sync || pending.length === 0,
+        files: pending.map((change) => change.file),
+        manual: quality.manual ?? [],
+        detected: quality.analysis.detected,
+        layout: quality.analysis.layout,
+        installRequired: quality.installer !== undefined,
+    };
 }

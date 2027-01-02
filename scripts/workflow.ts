@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import base from '../tsconfig.base.json' with { type: 'json' };
 
@@ -34,38 +34,36 @@ copyFileSync(
 const quality = 'apps/cli/dist/workflow/quality';
 mkdirSync(quality, { recursive: true });
 copyFileSync('.prettierrc', path.join(quality, 'prettier.json'));
-for (const file of ['eslint.txt', 'vitest.txt', 'playwright.txt', 'unit.txt', 'browser.txt']) {
+for (const file of ['vitest.txt', 'playwright.txt', 'unit.txt', 'browser.txt']) {
     copyFileSync(path.join(portable, file), path.join(quality, file));
 }
 
+/** A silent mismatch would ship a config that fails in every new project. */
+function replaceOnce(text: string, from: string, to: string): string {
+    const parts = text.split(from);
+    if (parts.length !== 2) throw new Error('Expected exactly one: ' + from);
+    return parts.join(to);
+}
+
+// Projects get a single config file, so the rule ADE lints itself with is written into it.
+const classRule = replaceOnce(
+    readFileSync(new URL('eslint/max-lines-per-class.mjs', import.meta.url), 'utf8'),
+    'export default {',
+    'const maxLinesPerClass = {'
+);
 writeFileSync(
-    path.join(quality, 'tsconfig.json'),
-    JSON.stringify(
-        {
-            compilerOptions: { ...base.compilerOptions, jsx: 'preserve' },
-            include: ['**/*.ts', '**/*.tsx', '**/*.mts', '**/*.cts'],
-            exclude: ['node_modules', 'dist', 'build', 'coverage', '.ade'],
-        },
-        null,
-        4
-    ) + '\n'
+    path.join(quality, 'eslint.txt'),
+    replaceOnce(
+        readFileSync(path.join(portable, 'eslint.txt'), 'utf8'),
+        '// ADE_MAX_LINES_PER_CLASS',
+        classRule.trimEnd()
+    )
 );
 
-writeFileSync(
-    path.join(quality, 'tsconfig-tests.json'),
-    JSON.stringify(
-        {
-            compilerOptions: { ...base.compilerOptions, jsx: 'preserve' },
-            include: [
-                'vitest.config.mts',
-                'playwright.config.ts',
-                'tests/**/*.ts',
-                'tests/**/*.tsx',
-                'tests/**/*.mts',
-                'tests/**/*.cts',
-            ],
-        },
-        null,
-        4
-    ) + '\n'
-);
+const compilerOptions = {
+    ...base.compilerOptions,
+    jsx: 'preserve',
+};
+
+for (const name of ['tsconfig.json', 'tsconfig-tests.json'])
+    writeFileSync(path.join(quality, name), JSON.stringify({ compilerOptions }, null, 4) + '\n');

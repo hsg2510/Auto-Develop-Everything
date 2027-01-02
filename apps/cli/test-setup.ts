@@ -4,41 +4,64 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { existing, InitError, type Change } from './init-files.js';
 
+import { suiteConfig } from './quality-render.js';
+import type { Layout } from './quality-layout.js';
+import type { QualityState } from './quality-state.js';
+
 export const runners = { vitest: '4.1.12', '@playwright/test': '1.66.1' };
 
-export function testScripts(manager: string): Record<string, string> {
+export function testScripts(manager: string, manual: boolean): Record<string, string> {
     return {
         test: manager + ' run test:unit',
-        'test:unit': 'vitest run --exclude "**/e2e/**"',
+        'test:unit': manual ? 'vitest run --exclude "**/e2e/**"' : 'vitest run',
         e2e: manager + ' run test:e2e',
         'test:e2e': 'playwright test',
     };
 }
 
-export function testFiles(typescript: boolean): Change[] {
+function resource(name: string): string {
+    return fs.readFileSync(new URL('./workflow/quality/' + name + '.txt', import.meta.url), 'utf8');
+}
+
+function useConfig(
+    runner: string,
+    file: string,
+    state: QualityState
+): 'vite' | 'managed' | 'custom' {
     const names = fs.readdirSync('.');
+    const other = names.find((name) => name.startsWith(runner + '.config.') && name !== file);
+    if (other !== undefined) {
+        state.manual.add(other);
+        return 'custom';
+    }
+    if (state.userFile(file) !== undefined) return 'custom';
+    const vite = names.find((name) => name.startsWith('vite.config.'));
+    if (runner === 'vitest' && vite !== undefined && !names.includes(file)) {
+        state.manual.add(vite);
+        return 'vite';
+    }
+    return 'managed';
+}
+
+export function testFiles(
+    typescript: boolean,
+    layout: Layout,
+    state: QualityState,
+    samples: boolean
+): Change[] {
     const changes: Change[] = [];
     const extension = typescript ? '.ts' : '.mjs';
-    function resource(name: string): string {
-        return fs.readFileSync(
-            new URL('./workflow/quality/' + name + '.txt', import.meta.url),
-            'utf8'
-        );
-    }
     function suite(runner: string, sample: string, example: string): void {
         const prefix = runner + '.config';
-        const configName = prefix + (runner === 'vitest' && typescript ? '.mts' : extension);
-        const config = names.find((name) => name.startsWith(prefix + '.'));
-        const file = sample + extension;
-        const before = existing(file);
-        const text = resource(runner);
-        // Recover a missing example only for our own config, never for a custom testDir.
-        if (config !== undefined && (config !== configName || existing(config) !== text)) return;
-        if (before === undefined)
-            changes.push({ file, text: resource(example), action: 'created' });
-        const vite = runner === 'vitest' && names.some((name) => name.startsWith('vite.config.'));
-        if (config === undefined && !vite)
-            changes.push({ file: configName, text, action: 'created' });
+        const standard = runner === 'vitest' && typescript ? '.mts' : extension;
+        const file = prefix + (state.owns(prefix + '.mjs') ? '.mjs' : standard);
+        const config = useConfig(runner, file, state);
+        if (config === 'custom') return;
+        const test = sample + extension;
+        if (samples && existing(test) === undefined)
+            changes.push({ file: test, text: resource(example), action: 'created' });
+        if (config === 'managed')
+            changes.push({ file, text: suiteConfig(resource(runner), layout), action: 'created' });
     }
     suite('vitest', 'tests/unit/ade.test', 'unit');
     suite('playwright', 'tests/e2e/ade.spec', 'browser');

@@ -14,6 +14,19 @@ const TEST_FILE_GLOBS = [
     '**/*.spec.{ts,tsx,mts,cts}',
 ];
 
+const restrictedSyntax = [
+    {
+        selector: 'TSAsExpression > TSAsExpression',
+        message:
+            'Double assertion (as unknown as T) is forbidden. Use proper generic typing instead.',
+    },
+    {
+        selector: 'TSEnumDeclaration',
+        message:
+            'Do not use TypeScript enums. Use plain objects with "as const" or union types instead.',
+    },
+];
+
 export default defineConfig(
     includeIgnoreFile(fileURLToPath(new URL('.gitignore', import.meta.url)), {
         gitignoreResolution: true,
@@ -71,6 +84,11 @@ export default defineConfig(
             },
         },
         rules: {
+            'no-debugger': 'error',
+            'no-unreachable-loop': 'error',
+            'no-constant-binary-expression': 'error',
+            'no-self-compare': 'error',
+            '@typescript-eslint/consistent-type-exports': 'error',
             '@typescript-eslint/no-floating-promises': 'error',
             '@typescript-eslint/no-misused-promises': 'error',
 
@@ -96,19 +114,7 @@ export default defineConfig(
             'unicorn/prevent-abbreviations': 'off',
             'unicorn/no-null': 'off',
 
-            'no-restricted-syntax': [
-                'error',
-                {
-                    selector: 'TSAsExpression > TSAsExpression',
-                    message:
-                        'Double assertion (as unknown as T) is forbidden. Use proper generic typing instead.',
-                },
-                {
-                    selector: 'TSEnumDeclaration',
-                    message:
-                        'Do not use TypeScript enums. Use plain objects with "as const" or union types instead.',
-                },
-            ],
+            'no-restricted-syntax': ['error', ...restrictedSyntax],
             '@typescript-eslint/no-restricted-types': [
                 'error',
                 {
@@ -143,8 +149,36 @@ export default defineConfig(
         },
     },
     {
+        files: ['packages/domain/**/*.{ts,tsx,mts,cts}'],
+        ignores: [...TEST_FILE_GLOBS, '**/testing/**', '**/tests/**'],
+        rules: {
+            'no-restricted-globals': [
+                'error',
+                { globals: ['fetch', 'process'], checkGlobalObject: true },
+            ],
+            'no-restricted-properties': [
+                'error',
+                { object: 'Math', property: 'random' },
+                { object: 'Date', property: 'now' },
+            ],
+            'no-restricted-syntax': [
+                'error',
+                ...restrictedSyntax,
+                {
+                    selector:
+                        'CallExpression[callee.name="Date"], NewExpression[callee.name="Date"][arguments.length=0]',
+                    message: '현재 시각은 주입한 시계를 사용하세요.',
+                },
+            ],
+        },
+    },
+    {
         files: TEST_FILE_GLOBS,
         rules: {
+            'no-restricted-properties': [
+                'error',
+                ...['test', 'describe', 'it'].map((object) => ({ object, property: 'only' })),
+            ],
             '@typescript-eslint/no-non-null-assertion': 'off',
             'no-restricted-syntax': 'off',
             'unicorn/prefer-global-this': 'off',

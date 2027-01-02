@@ -15,7 +15,7 @@ import type { RunObserver } from '@ade/ports';
 import { startServer } from '@ade/server';
 import { interruptible } from './interrupt.js';
 import { afterPause, describeRun, explain, nextSteps } from './messages.js';
-import { initialize } from './init.js';
+import { initialize, migrateQuality } from './init.js';
 import { InitError } from './init-files.js';
 import { providerOption, type ProviderOptions } from './provider.js';
 import { addCodeMap } from './code-map.js';
@@ -62,7 +62,7 @@ function show(summary: RunSummary): void {
 }
 const cli = new Command()
     .name('ade')
-    .version('0.10.0')
+    .version('1.0.0')
     .description('Discover and document a web service');
 cli.option('--data-dir <path>', 'directory for SQLite and reports', '.ade').option(
     '--progress',
@@ -332,6 +332,29 @@ cli.command('init')
             'ade: 이 프로젝트에 맞는 QA 검사를 만들려면 ade qa setup을 실행하세요. 검사는 프로젝트 밖에 만듭니다.'
         );
     });
+const quality = cli.command('quality').description('inspect and migrate managed project settings');
+for (const name of ['check', 'sync']) {
+    quality
+        .command(name)
+        .description(
+            name === 'check'
+                ? 'report settings drift without writing'
+                : 'update unmodified ADE settings without installing'
+        )
+        .action(() => {
+            try {
+                const report = migrateQuality(name === 'sync');
+                print(report);
+                if (!report.current) process.exitCode = 1;
+            } catch (error) {
+                print({
+                    current: false,
+                    error: error instanceof InitError ? error.message : explain(error),
+                });
+                process.exitCode = 1;
+            }
+        });
+}
 addQaCommands(cli);
 addProjectCommands(cli);
 addCodeMap(cli);

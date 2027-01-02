@@ -1,49 +1,175 @@
-import tseslint from 'typescript-eslint';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { includeIgnoreFile } from '@eslint/config-helpers';
+import { defineConfig } from 'eslint/config';
+// ADE_REACT_IMPORT
 import prettier from 'eslint-config-prettier';
+import unicorn from 'eslint-plugin-unicorn';
+import vue from 'eslint-plugin-vue';
+import tseslint from 'typescript-eslint';
+import vueParser from 'vue-eslint-parser';
 
 const files = ['**/*.{ts,tsx,mts,cts}'];
+const tests = ['**/__tests__/**/*.{ts,tsx,mts,cts}', '**/*.{spec,test,cy,e2e-spec}.{ts,tsx,mts,cts}'];
+const testFolders = /* TEST_TREE */;
+const testTree = [...tests, ...testFolders];
+const excluded = /* IGNORES */;
+const products = /* PRODUCTS */;
+const gitignore = fileURLToPath(new URL('.gitignore', import.meta.url));
 
-export default [
-    { ignores: ['**/dist/**', '**/build/**', '**/coverage/**', '**/.*/**', '**/node_modules/**'] },
-    ...tseslint.configs.strictTypeChecked.map((config) => ({ ...config, files })),
+// ADE_MAX_LINES_PER_CLASS
+
+export default defineConfig(
+    existsSync(gitignore) ? includeIgnoreFile(gitignore, { gitignoreResolution: true }) : [],
     {
-        files,
-        languageOptions: {
-            parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
-        },
+        ignores: [...excluded, '**/next-env.d.ts'],
+    },
+    tseslint.configs.strictTypeChecked,
+    tseslint.configs.stylisticTypeChecked,
+    unicorn.configs.recommended,
+    vue.configs['flat/recommended'],
+    {
+        files: ['**/*.{js,mjs,cjs,jsx,ts,tsx,mts,cts,vue}'],
+        plugins: { ade: { rules: { 'max-lines-per-class': maxLinesPerClass } } },
         rules: {
-            '@typescript-eslint/no-floating-promises': 'error',
-            '@typescript-eslint/no-misused-promises': 'error',
-            '@typescript-eslint/switch-exhaustiveness-check': 'error',
-            '@typescript-eslint/explicit-module-boundary-types': 'error',
-            '@typescript-eslint/no-unused-vars': [
+            // 주석만 있는 줄은 빼고 빈 줄은 센다.
+            'ade/max-lines-per-class': [
                 'error',
-                { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' },
+                { max: 500, skipComments: true, skipBlankLines: false },
             ],
-            'no-restricted-syntax': [
-                'error',
-                'TSAsExpression > TSAsExpression',
-                'TSEnumDeclaration',
-            ],
-            complexity: ['error', 15],
-            'max-depth': ['error', 4],
-            'max-lines-per-function': ['error', { max: 30, skipBlankLines: true, skipComments: true }],
-            'max-params': ['error', 5],
         },
     },
     {
-        files: ['**/__tests__/**/*.{ts,tsx,mts,cts}', '**/*.{spec,test}.{ts,tsx,mts,cts}'],
+        files: ['**/*.vue'],
+        languageOptions: {
+            parser: vueParser,
+            parserOptions: { parser: tseslint.parser },
+        },
+    },
+    {
+        files: [...files, '**/*.vue'],
+        languageOptions: {
+            parserOptions: {
+                projectService: true,
+                tsconfigRootDir: import.meta.dirname,
+                // TS와 Vue의 값이 다르면 타입 정보를 읽는 프로젝트를 매번 다시 불러온다.
+                extraFileExtensions: ['.vue'],
+            },
+        },
+        rules: {
+            'no-debugger': 'error',
+            'no-duplicate-imports': ['error', { allowSeparateTypeImports: true }],
+            'no-unreachable-loop': 'error',
+            'no-promise-executor-return': 'error',
+            'no-constant-binary-expression': 'error',
+            'no-template-curly-in-string': 'error',
+            'no-self-compare': 'error',
+            '@typescript-eslint/no-import-type-side-effects': 'error',
+            '@typescript-eslint/consistent-type-imports': 'error',
+            '@typescript-eslint/consistent-type-exports': 'error',
+            '@typescript-eslint/consistent-type-assertions': 'error',
+            '@typescript-eslint/no-floating-promises': 'error',
+            '@typescript-eslint/no-misused-promises': 'error',
+            '@typescript-eslint/strict-boolean-expressions': 'error',
+            '@typescript-eslint/switch-exhaustiveness-check': 'error',
+            '@typescript-eslint/prefer-readonly': 'error',
+            '@typescript-eslint/explicit-module-boundary-types': 'error',
+            '@typescript-eslint/no-inferrable-types': 'error',
+            '@typescript-eslint/no-unused-vars': [
+                'error',
+                {
+                    argsIgnorePattern: '^_',
+                    varsIgnorePattern: '^_',
+                    caughtErrorsIgnorePattern: '^_',
+                },
+            ],
+            '@typescript-eslint/no-restricted-types': [
+                'error',
+                {
+                    types: {
+                        Function: {
+                            message:
+                                'Avoid using the `Function` type. Prefer a specific function type, like `() => void`.',
+                        },
+                        Object: {
+                            message:
+                                'Avoid using the `Object` type. Did you mean `object` or `Record<string, unknown>`?',
+                        },
+                        '{}': {
+                            message: 'Avoid using `{}`. Did you mean `Record<string, unknown>`?',
+                        },
+                    },
+                },
+            ],
+            'no-restricted-syntax': [
+                'error',
+                {
+                    selector: 'TSAsExpression > TSAsExpression',
+                    message:
+                        'Double assertion (as unknown as T) is forbidden. Use proper generic typing instead.',
+                },
+                {
+                    selector: 'TSEnumDeclaration',
+                    message:
+                        'Do not use TypeScript enums. Use plain objects with "as const" or union types instead.',
+                },
+            ],
+            'unicorn/prevent-abbreviations': 'off',
+            'unicorn/no-null': 'off',
+        },
+    },
+    {
+        files,
+        rules: {
+            complexity: ['error', { max: 15 }],
+            'max-depth': ['error', 4],
+            'max-lines-per-function': [
+                'error',
+                { max: 30, skipBlankLines: true, skipComments: true },
+            ],
+            'max-params': ['error', 5],
+        },
+    },
+    ...(products.length === 0 ? [] : [{
+        files: products,
+        ignores: [...testTree, '**/testing/**', '**/temp/**', '**/*.d.{ts,mts,cts}'],
+        rules: {
+            complexity: ['error', { max: 10 }],
+            'max-depth': ['error', 3],
+            'max-statements': ['error', 12],
+        },
+    },
+    {
+        files: products,
+        ignores: testTree,
+        rules: {
+            '@typescript-eslint/no-unsafe-type-assertion': 'error',
+            '@typescript-eslint/no-floating-promises': ['error', { ignoreVoid: false }],
+        },
+    }]),
+    {
+        files: testTree,
+        rules: {
+            'no-restricted-properties': [
+                'error',
+                ...['test', 'describe', 'it'].map((object) => ({ object, property: 'only' })),
+            ],
+        },
+    },
+    {
+        files: tests,
         rules: {
             '@typescript-eslint/no-non-null-assertion': 'off',
             'no-restricted-syntax': 'off',
-            complexity: ['error', 23],
+            'unicorn/prefer-global-this': 'off',
+            complexity: ['error', { max: 23 }],
             'max-depth': ['error', 5],
             'max-lines-per-function': 'off',
             'max-params': ['error', 6],
         },
     },
     {
-        files: ['vitest.config.mts', 'playwright.config.ts', 'tests/**/*.{ts,tsx,mts,cts}'],
+        files: [...testTree, '**/*.config.{ts,tsx,mts,cts}'],
         languageOptions: {
             parserOptions: {
                 projectService: false,
@@ -51,5 +177,16 @@ export default [
             },
         },
     },
-    prettier,
-];
+    {
+        files: ['**/*.vue'],
+        rules: { 'unicorn/filename-case': 'off' },
+    },
+    {
+        // JS 파일은 tsconfig에 없을 수 있어 타입 정보가 필요한 규칙만 끈다.
+        files: ['**/*.{js,jsx,mjs,cjs}'],
+        extends: [tseslint.configs.disableTypeChecked],
+        languageOptions: { parserOptions: { tsconfigRootDir: import.meta.dirname } },
+    },
+    // ADE_REACT_RULES
+    prettier
+);
